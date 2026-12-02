@@ -1071,6 +1071,70 @@ function randomSeed() {
 return { makeRng, randomSeed };
 })();
 
+__m['nations'] = (function () {
+// Země světa kuliček: obyvatelstvo (mil.), sportovní kultura (0–1), jmenná skupina, města a vlajka.
+// Kolik kuliček v zemi závodí, závisí na obyvatelstvu i sportovní kultuře; kultura navíc zvyšuje kvalitu tréninku.
+// Vlajka: h = vodorovné pruhy, v = svislé, nordic = skandinávský kříž, + volitelné doplňky (disc, star, tri, sq).
+const NATIONS = {
+  USA: { name: 'USA', pop: 335, sport: 0.95, ph: 'en', cities: ['New York', 'Miami', 'Chicago', 'Los Angeles'] },
+  CHN: { name: 'Čína', pop: 1410, sport: 0.62, ph: 'cn', cities: ['Peking', 'Šanghaj', 'Wu-chan'], flag: { h: ['#de2910'], star: ['#ffde00', 0.26, 0.3, 0.16] } },
+  IND: { name: 'Indie', pop: 1430, sport: 0.3, ph: 'in', cities: ['Bombaj', 'Dillí', 'Bengalúru'], flag: { h: ['#ff9933', '#fff', '#138808'], disc: ['#000080', 0.5, 0.5, 0.09] } },
+  RUS: { name: 'Rusko', pop: 144, sport: 0.78, ph: 'ru', cities: ['Moskva', 'Petrohrad', 'Kazaň'] },
+  GER: { name: 'Německo', pop: 84, sport: 0.86, ph: 'de', cities: ['Mnichov', 'Hamburk', 'Berlín'], flag: { h: ['#000', '#dd0000', '#ffce00'] } },
+  FRA: { name: 'Francie', pop: 68, sport: 0.87, ph: 'fr', cities: ['Paříž', 'Lyon', 'Marseille'], flag: { v: ['#0055a4', '#fff', '#ef4135'] } },
+  ITA: { name: 'Itálie', pop: 59, sport: 0.85, ph: 'it', cities: ['Řím', 'Milán', 'Turín'], flag: { v: ['#009246', '#fff', '#ce2b37'] } },
+  ESP: { name: 'Španělsko', pop: 48, sport: 0.9, ph: 'es', cities: ['Madrid', 'Barcelona', 'Valencie'], flag: { h: ['#aa151b', '#f1bf00', '#f1bf00', '#aa151b'] } },
+  GBR: { name: 'Británie', pop: 67, sport: 0.84, ph: 'en', cities: ['Londýn', 'Manchester', 'Edinburgh'] },
+  JPN: { name: 'Japonsko', pop: 124, sport: 0.75, ph: 'jp', cities: ['Tokio', 'Ósaka', 'Nagoja'], flag: { h: ['#fff'], disc: ['#bc002d', 0.5, 0.5, 0.24] } },
+  KOR: { name: 'Korea', pop: 52, sport: 0.68, ph: 'kr', cities: ['Soul', 'Pusan'] },
+  AUS: { name: 'Austrálie', pop: 26, sport: 0.9, ph: 'en', cities: ['Melbourne', 'Sydney', 'Brisbane'] },
+  CAN: { name: 'Kanada', pop: 39, sport: 0.84, ph: 'fr', cities: ['Toronto', 'Montreal', 'Calgary'] },
+  BRA: { name: 'Brazílie', pop: 216, sport: 0.58, ph: 'pt', cities: ['Rio de Janeiro', 'São Paulo'] },
+  ARG: { name: 'Argentina', pop: 46, sport: 0.74, ph: 'es', cities: ['Buenos Aires', 'Córdoba'], flag: { h: ['#74acdf', '#fff', '#74acdf'], disc: ['#f6b40e', 0.5, 0.5, 0.1] } },
+  MEX: { name: 'Mexiko', pop: 128, sport: 0.45, ph: 'es', cities: ['Ciudad de México', 'Guadalajara'], flag: { v: ['#006847', '#fff', '#ce1126'], disc: ['#8c5a2b', 0.5, 0.5, 0.1] } },
+  POL: { name: 'Polsko', pop: 37, sport: 0.7, ph: 'pl', cities: ['Varšava', 'Krakov', 'Vratislav'], flag: { h: ['#fff', '#dc143c'] } },
+  CZE: { name: 'Česko', pop: 10.5, sport: 0.82, ph: 'cz', cities: ['Praha', 'Brno', 'Ostrava'] },
+  SVK: { name: 'Slovensko', pop: 5.4, sport: 0.66, ph: 'sk', cities: ['Bratislava', 'Košice'] },
+  SRB: { name: 'Srbsko', pop: 6.7, sport: 0.8, ph: 'yu', cities: ['Bělehrad', 'Novi Sad'], flag: { h: ['#c6363c', '#0c4076', '#fff'] } },
+  CRO: { name: 'Chorvatsko', pop: 3.9, sport: 0.8, ph: 'yu', cities: ['Záhřeb', 'Split'], flag: { h: ['#ff0000', '#fff', '#171796'], sq: ['#ff0000', 0.4, 0.3, 0.2, 0.32] } },
+  SUI: { name: 'Švýcarsko', pop: 8.8, sport: 0.86, ph: 'de', cities: ['Curych', 'Basilej', 'Ženeva'] },
+  AUT: { name: 'Rakousko', pop: 9.1, sport: 0.76, ph: 'de', cities: ['Vídeň', 'Kitzbühel'], flag: { h: ['#ed2939', '#fff', '#ed2939'] } },
+  SWE: { name: 'Švédsko', pop: 10.5, sport: 0.82, ph: 'nord', cities: ['Stockholm', 'Göteborg', 'Båstad'] },
+  NOR: { name: 'Norsko', pop: 5.5, sport: 0.84, ph: 'nord', cities: ['Oslo', 'Bergen'], flag: { nordic: ['#ba0c2f', '#fff', '#00205b'] } },
+  DEN: { name: 'Dánsko', pop: 5.9, sport: 0.76, ph: 'nord', cities: ['Kodaň', 'Aarhus'], flag: { nordic: ['#c8102e', '#fff'] } },
+  FIN: { name: 'Finsko', pop: 5.6, sport: 0.74, ph: 'fi', cities: ['Helsinky', 'Tampere'] },
+  ISL: { name: 'Island', pop: 0.38, sport: 0.7, ph: 'nord', cities: ['Reykjavík'], flag: { nordic: ['#02529c', '#fff', '#dc1e35'] } },
+  NED: { name: 'Nizozemsko', pop: 17.8, sport: 0.8, ph: 'nl', cities: ['Amsterdam', 'Rotterdam'], flag: { h: ['#ae1c28', '#fff', '#21468b'] } },
+  BEL: { name: 'Belgie', pop: 11.7, sport: 0.74, ph: 'nl', cities: ['Antverpy', 'Brusel'], flag: { v: ['#000', '#fdda24', '#ef3340'] } },
+  UKR: { name: 'Ukrajina', pop: 37, sport: 0.62, ph: 'ru', cities: ['Kyjev', 'Oděsa'], flag: { h: ['#0057b7', '#ffd700'] } },
+  KAZ: { name: 'Kazachstán', pop: 20, sport: 0.48, ph: 'ru', cities: ['Astana', 'Almaty'], flag: { h: ['#00afca'], disc: ['#fec50c', 0.5, 0.45, 0.14] } },
+  POR: { name: 'Portugalsko', pop: 10.3, sport: 0.64, ph: 'pt', cities: ['Lisabon', 'Porto'], flag: { v: ['#006600', '#ff0000', '#ff0000'], disc: ['#ffe000', 0.36, 0.5, 0.13] } },
+  COL: { name: 'Kolumbie', pop: 52, sport: 0.45, ph: 'es', cities: ['Bogotá', 'Medellín'], flag: { h: ['#fcd116', '#fcd116', '#003893', '#ce1126'] } },
+  CHI: { name: 'Chile', pop: 19.6, sport: 0.52, ph: 'es', cities: ['Santiago', 'Viña del Mar'], flag: { h: ['#fff', '#d52b1e'], sq: ['#0039a6', 0, 0, 0.34, 0.5], star: ['#fff', 0.17, 0.25, 0.09] } },
+  RSA: { name: 'Jižní Afrika', pop: 60, sport: 0.5, ph: 'en', cities: ['Johannesburg', 'Kapské Město'], flag: { h: ['#e03c31', '#fff', '#007749', '#fff', '#001489'], tri: ['#000'] } },
+  KEN: { name: 'Keňa', pop: 55, sport: 0.38, ph: 'af', cities: ['Nairobi', 'Eldoret'], flag: { h: ['#000', '#fff', '#bb0000', '#fff', '#006600'] } },
+  NGR: { name: 'Nigérie', pop: 223, sport: 0.24, ph: 'af', cities: ['Lagos', 'Abuja'], flag: { v: ['#008751', '#fff', '#008751'] } },
+  EGY: { name: 'Egypt', pop: 112, sport: 0.27, ph: 'ar', cities: ['Káhira', 'Alexandrie'], flag: { h: ['#ce1126', '#fff', '#000'], disc: ['#c09300', 0.5, 0.5, 0.08] } },
+  MAR: { name: 'Maroko', pop: 37, sport: 0.32, ph: 'ar', cities: ['Casablanca', 'Marrákeš'], flag: { h: ['#c1272d'], star: ['#006233', 0.5, 0.5, 0.2] } },
+  NZL: { name: 'Nový Zéland', pop: 5.2, sport: 0.8, ph: 'en', cities: ['Auckland', 'Wellington'] },
+  JAM: { name: 'Jamajka', pop: 2.8, sport: 0.55, ph: 'en', cities: ['Kingston'] },
+  NEP: { name: 'Nepál', pop: 30, sport: 0.08, ph: 'in', cities: ['Káthmándú'], flag: { h: ['#dc143c'], disc: ['#fff', 0.4, 0.62, 0.1], star: ['#fff', 0.4, 0.3, 0.1] } },
+};
+const NATION_IDS = Object.keys(NATIONS);
+
+// podíl na populaci závodníků: obyvatelstvo (tlumeně) × sportovní kultura (silně)
+const RAW = Object.fromEntries(NATION_IDS.map((n) => [n, NATIONS[n].pop ** 0.4 * NATIONS[n].sport ** 2.2]));
+const SUM = Object.values(RAW).reduce((a, b) => a + b, 0);
+const NAT_SHARE = Object.fromEntries(NATION_IDS.map((n) => [n, RAW[n] / SUM]));
+// kvalita tréninku (násobí potenciál): špičková kultura +2 %, nulová −10 %
+const natDev = (n) => 0.9 + 0.12 * (NATIONS[n]?.sport ?? 0.5);
+
+// váhy pro výběr pořadatelských měst
+const hostWeight = (n) => NATIONS[n].sport ** 3 * NATIONS[n].pop ** 0.35;
+
+return { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight };
+})();
+
 __m['people'] = (function () {
 // Kuličky jako lidé: jména, pohlaví, geny, vzhled, vlastnosti, vývoj s věkem.
 // Kulička žije zhruba desetinu lidského života (~8 let). 1 rok kuličky = 3 sezóny po 100 dnech.
@@ -1078,37 +1142,57 @@ __m['people'] = (function () {
 const SEASON_DAYS = 100;
 const YEAR_DAYS = 300;
 
-const NATIONS = {
-  CAN: { name: 'Kanada' }, USA: { name: 'USA' }, RUS: { name: 'Rusko' }, CZE: { name: 'Česko' },
-  SWE: { name: 'Švédsko' }, FIN: { name: 'Finsko' }, SVK: { name: 'Slovensko' }, SUI: { name: 'Švýcarsko' },
-};
-const NATION_IDS = Object.keys(NATIONS);
-
+const { NATIONS, natDev } = __m['nations'];
 // ---------------------------------------------------------------- náhodná jména ze slabik podle země
 // a = začátky, mid = prostředky, m/f = mužské/ženské konce, ra = kořeny příjmení, rs = přípony
 const PH = {
-  CZE: { a: ['Bo', 'Ja', 'Mi', 'Vo', 'Ra', 'Lu', 'Zde', 'Kře', 'Pe', 'To', 'Vla', 'Sva', 'Bře', 'Do', 'Ji', 'Ma', 'Sta', 'Hy', 'Ctí', 'Dob', 'Vě', 'Ku', 'Ro', 'Ze'], mid: ['', '', 'ro', 'li', 'mi', 'sla', 'bo', 'de', 'ru'], m: ['slav', 'mír', 'děk', 'an', 'oš', 'mil', 'el', 'ík', 'in', 'tan', 'bor', 'hoš', 'pek', 'ěj'], f: ['slava', 'na', 'ka', 'la', 'mila', 'ra', 'nka', 'ie', 'ena', 'ěna', 'uše', 'duna', 'bora'],
+  cz: { a: ['Bo', 'Ja', 'Mi', 'Vo', 'Ra', 'Lu', 'Zde', 'Kře', 'Pe', 'To', 'Vla', 'Sva', 'Bře', 'Do', 'Ji', 'Ma', 'Sta', 'Hy', 'Ctí', 'Dob', 'Vě', 'Ku', 'Ro', 'Ze'], mid: ['', '', 'ro', 'li', 'mi', 'sla', 'bo', 'de', 'ru'], m: ['slav', 'mír', 'děk', 'an', 'oš', 'mil', 'el', 'ík', 'in', 'tan', 'bor', 'hoš', 'pek', 'ěj'], f: ['slava', 'na', 'ka', 'la', 'mila', 'ra', 'nka', 'ie', 'ena', 'ěna', 'uše', 'duna', 'bora'],
     ra: ['Hrud', 'Kut', 'Pros', 'Vrt', 'Klob', 'Dub', 'Skal', 'Bram', 'Lop', 'Hroch', 'Med', 'Kroup', 'Brab', 'Mrk', 'Valn', 'Ploch', 'Kul', 'Rych', 'Krt', 'Hrb', 'Pech', 'Čáp', 'Žab', 'Sýk', 'Nov', 'Lysk', 'Bur', 'Šim', 'Pták', 'Votr'], rs: ['ák', 'ek', 'íček', 'al', 'ec', 'oň', 'ský', 'ný', 'ička', 'ous', 'ýř', 'ál', 'ánek', 'ka', 'ič'] },
-  SVK: { a: ['Ma', 'Ju', 'Šte', 'Ľu', 'Bra', 'Mi', 'Pa', 'Dro', 'Ra', 'Zo', 'Vla', 'Ti', 'Ja', 'Bo', 'Kve', 'Ro'], mid: ['', '', 'ro', 'li', 'do', 'bo'], m: ['ián', 'raj', 'fan', 'boš', 'slav', 'ko', 'mír', 'vol', 'tej', 'ro', 'án', 'do'], f: ['rika', 'ka', 'ena', 'na', 'lia', 'ta', 'nka', 'zia', 'ška', 'žena'],
+  sk: { a: ['Ma', 'Ju', 'Šte', 'Ľu', 'Bra', 'Mi', 'Pa', 'Dro', 'Ra', 'Zo', 'Vla', 'Ti', 'Ja', 'Bo', 'Kve', 'Ro'], mid: ['', '', 'ro', 'li', 'do', 'bo'], m: ['ián', 'raj', 'fan', 'boš', 'slav', 'ko', 'mír', 'vol', 'tej', 'ro', 'án', 'do'], f: ['rika', 'ka', 'ena', 'na', 'lia', 'ta', 'nka', 'zia', 'ška', 'žena'],
     ra: ['Hor', 'Kov', 'Šim', 'Baj', 'Ďur', 'Lan', 'Mik', 'Gáb', 'Tót', 'Var', 'Kuk', 'Šul', 'Žil', 'Hrd', 'Pal', 'Ruž'], rs: ['ák', 'ík', 'ovič', 'an', 'ko', 'ský', 'ár', 'uš', 'ina', 'ec', 'čík'] },
-  RUS: { a: ['Vla', 'Bo', 'Iv', 'Ser', 'Dmi', 'Pa', 'Mi', 'Ole', 'Ana', 'Ju', 'Gle', 'Ste', 'Ti', 'Ar', 'Kon', 'Ja', 'Ro', 'Fjo'], mid: ['', '', 'ro', 'sla', 'le', 'ka'], m: ['dimir', 'ris', 'an', 'gej', 'trij', 'vel', 'chail', 'g', 'tolij', 'rij', 'pan', 'mur', 'kadij', 'stantin', 'dor', 'slav'], f: ['ťána', 'talja', 'ina', 'dežda', 'lena', 'ga', 'rina', 'sja', 'jana', 'ksana', 'ša', 'via'],
+  ru: { a: ['Vla', 'Bo', 'Iv', 'Ser', 'Dmi', 'Pa', 'Mi', 'Ole', 'Ana', 'Ju', 'Gle', 'Ste', 'Ti', 'Ar', 'Kon', 'Ja', 'Ro', 'Fjo'], mid: ['', '', 'ro', 'sla', 'le', 'ka'], m: ['dimir', 'ris', 'an', 'gej', 'trij', 'vel', 'chail', 'g', 'tolij', 'rij', 'pan', 'mur', 'kadij', 'stantin', 'dor', 'slav'], f: ['ťána', 'talja', 'ina', 'dežda', 'lena', 'ga', 'rina', 'sja', 'jana', 'ksana', 'ša', 'via'],
     ra: ['Kuz', 'Pet', 'Smir', 'Vol', 'Sok', 'Lebe', 'Moro', 'Pop', 'Bel', 'Kozl', 'Zaj', 'Gus', 'Med', 'Grom', 'Cvet', 'Lomon', 'Bur', 'Šča', 'Žar', 'Kras'], rs: ['ov', 'ev', 'in', 'enko', 'ovič', 'skij', 'jakov', 'ušin', 'cev'] },
-  FIN: { a: ['Ju', 'Ee', 'Ve', 'Ka', 'Mi', 'Aa', 'Pe', 'Oi', 'Ta', 'Ri', 'Ilk', 'Jou', 'Paa', 'Toi', 'Hul', 'Sa', 'Ku', 'Lau'], mid: ['', '', 'ri', 'ko', 'la', 'mi'], m: ['ho', 'kka', 'ro', 'ri', 'vo', 'sko', 'po', 'no', 'mo', 'kki', 'nu', 'ppo', 'mi'], f: ['ja', 'na', 'li', 'ri', 'tta', 'ella', 'nni', 'kka', 'iju', 'lla', 'ina'],
+  fi: { a: ['Ju', 'Ee', 'Ve', 'Ka', 'Mi', 'Aa', 'Pe', 'Oi', 'Ta', 'Ri', 'Ilk', 'Jou', 'Paa', 'Toi', 'Hul', 'Sa', 'Ku', 'Lau'], mid: ['', '', 'ri', 'ko', 'la', 'mi'], m: ['ho', 'kka', 'ro', 'ri', 'vo', 'sko', 'po', 'no', 'mo', 'kki', 'nu', 'ppo', 'mi'], f: ['ja', 'na', 'li', 'ri', 'tta', 'ella', 'nni', 'kka', 'iju', 'lla', 'ina'],
     ra: ['Mäk', 'Kor', 'Vir', 'Lai', 'Hei', 'Nie', 'Haa', 'Saa', 'Kos', 'Jär', 'Lehm', 'Rant', 'Huu', 'Pel', 'Kuu', 'Hul', 'Uko', 'Tuo', 'Pöl', 'Ryy'], rs: ['inen', 'onen', 'ola', 'ala', 'ikko', 'vaara', 'järvi', 'salo', 'mäki', 'lahti', 'len', 'nen'] },
-  SWE: { a: ['Sve', 'Bjö', 'Ola', 'Lar', 'Gus', 'Nil', 'Er', 'Hå', 'Ax', 'Lin', 'Ru', 'Ing', 'Mag', 'Tor', 'Ul', 'Fre', 'As', 'Sig'], mid: ['', '', 'e', 'o'], m: ['n', 'rn', 'f', 's', 'tav', 'ik', 'kan', 'el', 'us', 'ne', 'var', 'nus', 'sten', 'björn', 'vid'], f: ['ga', 'rid', 'na', 'lin', 'da', 'ja', 'sa', 'ka', 'vi', 'hild', 'tilda'],
+  nord: { a: ['Sve', 'Bjö', 'Ola', 'Lar', 'Gus', 'Nil', 'Er', 'Hå', 'Ax', 'Lin', 'Ru', 'Ing', 'Mag', 'Tor', 'Ul', 'Fre', 'As', 'Sig'], mid: ['', '', 'e', 'o'], m: ['n', 'rn', 'f', 's', 'tav', 'ik', 'kan', 'el', 'us', 'ne', 'var', 'nus', 'sten', 'björn', 'vid'], f: ['ga', 'rid', 'na', 'lin', 'da', 'ja', 'sa', 'ka', 'vi', 'hild', 'tilda'],
     ra: ['Lind', 'Berg', 'Ek', 'Sjö', 'Ström', 'Holm', 'Lund', 'Dahl', 'Fors', 'Ny', 'Ljung', 'Hag', 'Sand', 'Gran', 'Bäck', 'Karl', 'Nils', 'Pers'], rs: ['son', 'berg', 'ström', 'qvist', 'lund', 'gren', 'man', 'blad', 'dahl', 'holm', 'sson'] },
-  SUI: { a: ['Ur', 'Re', 'Fri', 'Bea', 'Ma', 'Lu', 'Ste', 'Wer', 'Rü', 'Hei', 'Pas', 'Gian', 'Sil', 'Fa', 'Ue', 'Chri', 'Do', 'Va'], mid: ['', '', 'li', 'ra'], m: ['s', 'to', 'dolin', 't', 'rkus', 'ca', 'fan', 'stian', 'ner', 'edi', 'ri', 'cal', 'van', 'bio', 'li', 'min'], f: ['sula', 'gula', 'da', 'rta', 'cia', 'ffi', 'na', 'ja', 'rena', 'ela', 'nja', 'sina'],
+  de: { a: ['Ur', 'Re', 'Fri', 'Bea', 'Ma', 'Lu', 'Ste', 'Wer', 'Rü', 'Hei', 'Pas', 'Gian', 'Sil', 'Fa', 'Ue', 'Chri', 'Do', 'Va'], mid: ['', '', 'li', 'ra'], m: ['s', 'to', 'dolin', 't', 'rkus', 'ca', 'fan', 'stian', 'ner', 'edi', 'ri', 'cal', 'van', 'bio', 'li', 'min'], f: ['sula', 'gula', 'da', 'rta', 'cia', 'ffi', 'na', 'ja', 'rena', 'ela', 'nja', 'sina'],
     ra: ['Brun', 'Meier', 'Schmid', 'Zur', 'Eg', 'Hof', 'Stu', 'Bach', 'Wid', 'Gug', 'Kel', 'Am', 'Frei', 'Stein', 'Wyss', 'Gerb', 'Zing', 'Rüe'], rs: ['li', 'mann', 'er', 'egger', 'bühl', 'berger', 'acher', 'ig', 'en', 'ler', 'gg'] },
-  USA: { a: ['Bra', 'Ja', 'Ty', 'Co', 'Ma', 'Da', 'Lo', 'Ry', 'Ke', 'Hu', 'Wa', 'Dex', 'Cha', 'Bro', 'Gar', 'Ka', 'Jo', 'Bre'], mid: ['', '', 'ri', 'ly', 'den'], m: ['ndon', 'son', 'ler', 'dy', 'ylor', 'gan', 'an', 'vin', 'nter', 'de', 'ter', 'se', 'rett', 'ck', 'ton'], f: ['ylee', 'nna', 'die', 'ley', 'sie', 'lyn', 'ra', 'na', 'ssa', 'ndra', 'tty', 'rah', 'leigh'],
+  en: { a: ['Bra', 'Ja', 'Ty', 'Co', 'Ma', 'Da', 'Lo', 'Ry', 'Ke', 'Hu', 'Wa', 'Dex', 'Cha', 'Bro', 'Gar', 'Ka', 'Jo', 'Bre'], mid: ['', '', 'ri', 'ly', 'den'], m: ['ndon', 'son', 'ler', 'dy', 'ylor', 'gan', 'an', 'vin', 'nter', 'de', 'ter', 'se', 'rett', 'ck', 'ton'], f: ['ylee', 'nna', 'die', 'ley', 'sie', 'lyn', 'ra', 'na', 'ssa', 'ndra', 'tty', 'rah', 'leigh'],
     ra: ['Hol', 'Wat', 'Mil', 'Thom', 'Bak', 'Hard', 'Rob', 'Carl', 'Stan', 'Whit', 'Rus', 'Ever', 'Fos', 'Gold', 'Hamp', 'Brook', 'Cun', 'Dun'], rs: ['ton', 'son', 'er', 'ley', 'ford', 'man', 'wood', 'field', 'well', 'ington', 'stein', 'sby', 'ningham'] },
-  CAN: { a: ['Ga', 'Jean', 'Lu', 'Ma', 'Fran', 'Ré', 'An', 'Pier', 'Ol', 'Sé', 'Cal', 'Bry', 'Ow', 'Lan', 'Tris', 'Mar', 'Noé'], mid: ['', '', 'i', 'li'], m: ['ston', 'çois', 'c', 'xime', 'mi', 'dré', 're', 'ivier', 'bastien', 'len', 'ce', 'en', 'don', 'tan', 'el'], f: ['line', 'rie', 'ie', 'lle', 'ette', 'anne', 'ya', 'ise', 'dine', 'lyn', 'éa'],
+  fr: { a: ['Ga', 'Jean', 'Lu', 'Ma', 'Fran', 'Ré', 'An', 'Pier', 'Ol', 'Sé', 'Cal', 'Bry', 'Ow', 'Lan', 'Tris', 'Mar', 'Noé'], mid: ['', '', 'i', 'li'], m: ['ston', 'çois', 'c', 'xime', 'mi', 'dré', 're', 'ivier', 'bastien', 'len', 'ce', 'en', 'don', 'tan', 'el'], f: ['line', 'rie', 'ie', 'lle', 'ette', 'anne', 'ya', 'ise', 'dine', 'lyn', 'éa'],
     ra: ['Trem', 'Gag', 'Bou', 'Lav', 'Fort', 'Pel', 'Des', 'Mor', 'Lec', 'Gir', 'Bea', 'Mac', 'Duf', 'Ros', 'Lap', 'Ouel', 'Ber'], rs: ['blay', 'non', 'chard', 'oie', 'ier', 'letier', 'jardins', 'in', 'lerc', 'ard', 'uchamp', 'resne', 'eau', 'ointe', 'lette', 'gé'] },
+  pl: { a: ['Ja', 'Pio', 'Kr', 'Mi', 'To', 'Ka', 'Ma', 'Wo', 'Ło', 'Ag', 'Zo', 'Bar', 'Prze', 'Jar', 'Hu'], mid: ['', '', 'ro'], m: ['kub', 'tr', 'zysztof', 'chał', 'masz', 'rol', 'rek', 'jciech', 'kasz', 'mysław', 'osław', 'bert'], f: ['nieszka', 'fia', 'bara', 'ta', 'sia', 'ela', 'ina', 'lena', 'gda'],
+    ra: ['Now', 'Kowal', 'Wiśniew', 'Lewan', 'Kamiń', 'Zieliń', 'Szyman', 'Dąbrow', 'Kozłow', 'Jankow', 'Mazur', 'Piotrow', 'Grab', 'Wrób', 'Kacz', 'Mich'], rs: ['ak', 'ski', 'czyk', 'owski', 'ek', 'dowski', 'iec', 'alski'] },
+  yu: { a: ['No', 'Mi', 'Dra', 'Ste', 'Lu', 'Mar', 'Iva', 'Ni', 'Bo', 'Go', 'Pe', 'Je', 'Ve', 'Du', 'Sr'], mid: ['', '', 'ro', 'le'], m: ['vak', 'loš', 'gan', 'fan', 'ka', 'ko', 'n', 'kola', 'jan', 'ran', 'tar', 'ša', 'đan'], f: ['na', 'jana', 'lena', 'ica', 'ra', 'ja', 'sna', 'vana', 'ška'],
+    ra: ['Jo', 'Petro', 'Niko', 'Mar', 'Iva', 'Đo', 'Kova', 'Ili', 'Pav', 'Babi', 'Modr', 'Popo', 'Ra', 'Sto', 'Tro', 'Kraji'], rs: ['vić', 'ković', 'lić', 'nović', 'čić', 'jević', 'šević', 'dić', 'kić', 'ić'] },
+  es: { a: ['Al', 'Ca', 'Die', 'Ja', 'Ma', 'Ra', 'Pa', 'Lu', 'Se', 'Fer', 'Gon', 'Ro', 'Car', 'An', 'Ju', 'Ser', 'Pi'], mid: ['', '', 'ri'], m: ['ejandro', 'rlos', 'go', 'vier', 'teo', 'fael', 'blo', 'is', 'bastián', 'nando', 'zalo', 'drigo', 'drés', 'gio', 'an', 'rco'], f: ['rmen', 'ra', 'na', 'lena', 'ria', 'bel', 'cía', 'nela', 'ita', 'lia'],
+    ra: ['Gar', 'Rodrí', 'Mar', 'Fer', 'Ló', 'Gon', 'Pé', 'Sán', 'Ro', 'Mo', 'Al', 'Na', 'Ji', 'Ru', 'Vel', 'Cas', 'Or', 'Agui'], rs: ['cía', 'guez', 'tínez', 'nández', 'pez', 'zález', 'rez', 'chez', 'mero', 'reno', 'varez', 'varro', 'ménez', 'iz', 'asco', 'tillo', 'tega', 'rre'] },
+  it: { a: ['Lu', 'Mar', 'Gio', 'Fran', 'An', 'Ste', 'Mat', 'Ales', 'Ri', 'Pa', 'Da', 'Si', 'Ro', 'Fe', 'Vit', 'Ja'], mid: ['', '', 'ri'], m: ['ca', 'co', 'vanni', 'cesco', 'drea', 'fano', 'teo', 'sandro', 'ccardo', 'olo', 'vide', 'mone', 'berto', 'derico', 'torio', 'nnik'], f: ['cia', 'tina', 'lia', 'na', 'ra', 'chiara', 'ssa', 'nna', 'ola', 'ella', 'ria'],
+    ra: ['Ros', 'Bian', 'Ro', 'Fer', 'Espo', 'Co', 'Ric', 'Mo', 'Gal', 'Con', 'Bru', 'Mar', 'Gre', 'Sin', 'Bere', 'Mu'], rs: ['si', 'chi', 'mano', 'rari', 'sito', 'lombo', 'ci', 'retti', 'lo', 'ti', 'ca', 'no', 'tini', 'co', 'ner', 'setti'] },
+  pt: { a: ['Jo', 'Pe', 'Lu', 'Ga', 'Ra', 'Fe', 'Ti', 'Ma', 'Gu', 'Ri', 'Ca', 'Bru', 'Be', 'Lar', 'Jú'], mid: ['', '', 'ri'], m: ['ão', 'dro', 'cas', 'briel', 'fael', 'lipe', 'ago', 'theus', 'ilherme', 'cardo', 'io', 'no'], f: ['lia', 'triz', 'na', 'ssa', 'ra', 'nda', 'ela', 'ita', 'liana'],
+    ra: ['Sil', 'San', 'Oli', 'Sou', 'Ro', 'Fer', 'Al', 'Pe', 'Li', 'Go', 'Car', 'Ri', 'Mar', 'Ara'], rs: ['va', 'tos', 'veira', 'za', 'drigues', 'reira', 'ves', 'ma', 'mes', 'valho', 'beiro', 'tins', 'újo'] },
+  nl: { a: ['Jan', 'Pie', 'Dirk', 'Ma', 'Ruud', 'Ar', 'Fre', 'Wes', 'Ste', 'Lie', 'Saar', 'Ro', 'Bram', 'Daan', 'Ti'], mid: [''], m: ['', 'ter', 'jen', 'rten', 'ley', 'tijn', 'nk', 'ven', 'm'], f: ['ke', 'tje', 'ma', 'sa', 'nne', 'ja', 'line', 'sje'],
+    ra: ['de Jong', 'van Dijk', 'van den Berg', 'Bakker', 'Janssen', 'Visser', 'Smit', 'Meijer', 'de Boer', 'Mulder', 'Bos', 'Dekker', 'van Leeuwen', 'de Vries', 'Hendriks', 'Peeters', 'Maes', 'Wouters', 'Claes', 'Vermeulen', 'Kuiper', 'Verbeek', 'Brouwer', 'van Rijn'], rs: [''] },
+  jp: { a: ['Hi', 'Ta', 'Ke', 'Ju', 'Ka', 'Ma', 'Ši', 'To', 'Na', 'Ri', 'Ko', 'Sa', 'Ha', 'Mi', 'Jo', 'Dai'], mid: ['', 'ka', 'ki', 'ro', 'na'], m: ['ro', 'ši', 'ta', 'to', 'ja', 'ki', 'suke', 'dži', 'iči', 'kazu'], f: ['ko', 'mi', 'na', 'ka', 'e', 'ri', 'jo', 'ki'],
+    ra: ['Sa', 'Su', 'Taka', 'Ta', 'Wata', 'Jama', 'Naka', 'Koba', 'Ka', 'Joši', 'Sasa', 'Mat', 'I', 'Kimu', 'Haja', 'Ši', 'Mori', 'Oka'], rs: ['to', 'zuki', 'haši', 'naka', 'nabe', 'moto', 'mura', 'ši', 'da', 'kawa', 'ki', 'ra', 'no', 'zaki', 'jama'] },
+  cn: { a: ['Wej', 'Ťie', 'Siao', 'Ming', 'Chao', 'Jün', 'Čen', 'Fang', 'Li', 'Ťing', 'Chung', 'Mej', 'Lan', 'Šan', 'Tchao', 'Lung', 'Ču'], mid: [''], m: ['', 'kang', 'wej', 'pin', 'ťün', 'fej', 'min', 'tung', 'chua'], f: ['', 'mej', 'lan', 'tching', 'ťing', 'ja', 'jen', 'li', 'süe'],
+    ra: ['Wang', 'Li', 'Čang', 'Liou', 'Čchen', 'Jang', 'Chuang', 'Čao', 'Wu', 'Čou', 'Sü', 'Sun', 'Ma', 'Ču', 'Chu', 'Kuo', 'Lin', 'Kao', 'Luo', 'Čeng', 'Sie', 'Tchang'], rs: [''] },
+  kr: { a: ['Min', 'Su', 'Či', 'Hje', 'Jong', 'Sung', 'Tong', 'Če', 'Hjun', 'Ha', 'Čun', 'Se', 'Ju', 'Te'], mid: [''], m: ['ho', 'sik', 'čun', 'hun', 'su', 'jong', 'gu', 'min', 'u'], f: ['jon', 'ji', 'mi', 'hi', 'jong', 'na', 'rim', 'a', 'in'],
+    ra: ['Kim', 'Pak', 'I', 'Čchoe', 'Čong', 'Kang', 'Čo', 'Jun', 'Čang', 'Lim', 'Han', 'O', 'Sin', 'Jang', 'Son', 'Ko'], rs: [''] },
+  in: { a: ['Ra', 'Vi', 'Ar', 'Ad', 'Sa', 'Pri', 'An', 'Ka', 'De', 'Ro', 'Su', 'Ma', 'Ni', 'Am', 'Iš'], mid: ['', '', 'ja', 'vi', 'ni'], m: ['hul', 'kram', 'džun', 'ítja', 'nil', 'eš', 'dev', 'ndra', 'vin', 'hit', 'džaj'], f: ['ka', 'ita', 'nja', 'ši', 'vi', 'na', 'tri', 'ja', 'mita'],
+    ra: ['Šar', 'Pa', 'Ku', 'Si', 'Gup', 'Me', 'Re', 'Chau', 'Ja', 'Na', 'Bha', 'Des', 'Ka', 'Thá', 'Ta'], rs: ['ma', 'tel', 'mar', 'ngh', 'ta', 'hta', 'ddy', 'dhari', 'dav', 'ir', 'tt', 'pur', 'pa'] },
+  af: { a: ['Ki', 'Ol', 'Či', 'Ob', 'Wan', 'Ka', 'Mu', 'Ade', 'Bu', 'Ngo', 'E', 'Ji', 'Ama', 'Ko', 'Fe'], mid: ['', '', 'na', 'wa', 'si'], m: ['ptoo', 'dike', 'geri', 'ngi', 'tai', 'mola', 'ru', 'wale', 'nde', 'mo', 'bi', 'kun'], f: ['ra', 'ru', 'mara', 'nu', 'ka', 'ša', 'ne', 'wa', 'mi', 'je'],
+    ra: ['Ki', 'Oti', 'Mwa', 'Ada', 'Oko', 'Kip', 'Nja', 'Ke', 'Wan', 'Ola', 'Ezo', 'Bek', 'Ro', 'Ogu', 'Ake'], rs: ['bet', 'eno', 'ngi', 'mu', 'kwo', 'čoge', 'rono', 'sang', 'džiru', 'wale', 'le', 'tič', 'ba', 'njo'] },
+  ar: { a: ['Mo', 'Ah', 'Cha', 'Ja', 'Ha', 'Sa', 'Ka', 'Ra', 'Na', 'Ju', 'Fa', 'Om', 'Zi', 'Ay'], mid: ['', '', 'ha', 'ri'], m: ['hamed', 'med', 'lid', 'sin', 'san', 'mir', 'rim', 'šid', 'bil', 'sef', 'ar', 'jad'], f: ['tima', 'ila', 'ra', 'sna', 'na', 'lma', 'mina', 'jla', 'da'],
+    ra: ['El-Sajed', 'Ben Ali', 'Abdalla', 'Hassan', 'Mansur', 'Nasser', 'Kassim', 'Kamal', 'Taufík', 'Zajd', 'Haddad', 'Farúk', 'Saleh', 'Bakr', 'Amrani', 'Idrísí', 'Benani', 'Šaríf', 'Mustafa', 'Júsuf', 'Džabir'], rs: [''] },
 };
 
 // ženské tvary příjmení (slovanské země)
 function genderLast(base, nat, sex) {
   if (sex === 'm') return base;
-  if (nat === 'CZE' || nat === 'SVK') {
+  const ph = NATIONS[nat]?.ph;
+  if (ph === 'cz' || ph === 'sk') {
     if (/ý$/.test(base)) return base.slice(0, -1) + 'á';
     if (/í$/.test(base)) return base;
     if (/ek$/.test(base)) return base.slice(0, -2) + 'ková';
@@ -1116,7 +1200,11 @@ function genderLast(base, nat, sex) {
     if (/[ae]$/.test(base)) return base.slice(0, -1) + 'ová';
     return base + 'ová';
   }
-  if (nat === 'RUS') {
+  if (ph === 'pl') {
+    if (/(ski|cki|dzki)$/.test(base)) return base.slice(0, -1) + 'a';
+    return base;
+  }
+  if (ph === 'ru') {
     if (/skij$/.test(base)) return base.slice(0, -4) + 'skaja';
     if (/(ov|ev|in)$/.test(base)) return base + 'a';
   }
@@ -1140,8 +1228,9 @@ function glue(rng, parts) {
   }
   return '';
 }
-const genFirst = (rng, nat, sex) => { const P = PH[nat]; return glue(rng, [P.a, P.mid, sex === 'm' ? P.m : P.f]); };
-const genLastBase = (rng, nat) => { const P = PH[nat]; return glue(rng, [P.ra, P.rs]); };
+const PHG = (nat) => PH[NATIONS[nat]?.ph] || PH.en;
+const genFirst = (rng, nat, sex) => { const P = PHG(nat); return glue(rng, [P.a, P.mid, sex === 'm' ? P.m : P.f]); };
+const genLastBase = (rng, nat) => { const P = PHG(nat); return glue(rng, [P.ra, P.rs]); };
 
 // Easter eggy: slavná sportovní příjmení a jazykové vtípky – dostávají je hlavně velké talenty
 const LEGENDS = ['Messi', 'Ronaldo', 'Bryant', 'Brady', 'Jordan', 'Gretzky', 'Jágr', 'Federer', 'Nadal', 'Bolt', 'Phelps', 'Senna',
@@ -1236,7 +1325,7 @@ function inherit(rng, key, pa, pb) {
 // ženy: v průměru menší a lehčí, ve fyzických vlastnostech pomalejší (jako u lidí)
 const SEX_PHYS = { m: { r: 1, w: 1 }, f: { r: 0.95, w: 0.88 } };
 const SEX_ATTR = { m: {}, f: { speed: 0.86, accel: 0.87, stamina: 0.9 } };
-function derivePot(genes, sex = 'm') {
+function derivePot(genes, sex = 'm', dev = 1) {
   const sum = genes.raw.reduce((a, b) => a + b, 0);
   const pot = {};
   ATTRS.forEach((a, i) => { pot[a.id] = clamp(Math.round(genes.budget * (genes.raw[i] * ATTRS.length) / sum), 25, 99); });
@@ -1246,6 +1335,8 @@ function derivePot(genes, sex = 'm') {
   pot.speed = clamp(Math.round(pot.speed + (genes.w - 1) * 10 + (genes.r - 20) * 0.8), 20, 99);
   pot.racecraft = clamp(Math.round(pot.racecraft + (genes.w - 1) * 18 + (genes.r - 20) * 1.0), 20, 99);
   for (const [k, f] of Object.entries(SEX_ATTR[sex] || {})) pot[k] = clamp(Math.round(pot[k] * f), 18, 99);
+  // kvalita tréninku v zemi (akademie, trenéři, zázemí)
+  if (dev !== 1) for (const a of ATTRS) pot[a.id] = clamp(Math.round(pot[a.id] * dev), 18, 99);
   return pot;
 }
 
@@ -1274,13 +1365,13 @@ function makeMarble(rng, { id, born, nat, sex, father = null, mother = null, use
   const phys = { r: +(genes.r * SEX_PHYS[sex].r).toFixed(1), w: +(genes.w * SEX_PHYS[sex].w).toFixed(2), b: +genes.b.toFixed(2) };
   return {
     id, sex, first: nm.first, lastBase: nm.lastBase, lastNat, lastFixed: fixed || undefined, last: fixed ? nm.lastBase : genderLast(nm.lastBase, lastNat, sex), egg: nm.egg,
-    nick: rng.chance(0.1) ? rng.pick(NICKS) : null, nat, born, died: null, status: 'baby', stable: null,
+    nick: rng.chance(0.1) ? rng.pick(NICKS) : null, nat, born, died: null, status: 'baby',
     parents: pa && pb ? [pa.id, pb.id] : null, children: [], spouse: null, exes: [],
-    phys, pot: derivePot({ ...genes, r: phys.r, w: phys.w }, sex), genes, trait,
+    phys, pot: derivePot({ ...genes, r: phys.r, w: phys.w }, sex, natDev(nat)), genes, trait,
     fav: rng.pick(FAV_OBSTACLES), look,
     form: 0, ovrHist: [], seasons: [], titles: [], events: [],
     career: { races: 0, wins: 0, podiums: 0, points: 0 }, junior: { races: 0, wins: 0, podiums: 0 },
-    draft: null, retiredAt: null, peak: 0, lastRace: -99,
+    rp: [], rank: null, prevRank: null, bestRank: null, no1w: 0, tw: {}, proSince: null, retiredAt: null, peak: 0, lastRace: -99,
   };
 }
 
@@ -1371,11 +1462,12 @@ function drawLook(ctx, look, size) {
   }
 }
 
-return { SEASON_DAYS, YEAR_DAYS, NATIONS, NATION_IDS, genderLast, LEGENDS, PUNS, LEGEND_FIRST, TRAITS, ATTRS, FAV_OBSTACLES, clamp, gauss, g, SEX_PHYS, SEX_ATTR, derivePot, makeMarble, makeLook, ageOf, maturity, current, ovr, potOvr, fullName, shortName, tag, humanAge, traitName, drawLook };
+return { SEASON_DAYS, YEAR_DAYS, genderLast, LEGENDS, PUNS, LEGEND_FIRST, TRAITS, ATTRS, FAV_OBSTACLES, clamp, gauss, g, SEX_PHYS, SEX_ATTR, derivePot, makeMarble, makeLook, ageOf, maturity, current, ovr, potOvr, fullName, shortName, tag, humanAge, traitName, drawLook };
 })();
 
 __m['teams'] = (function () {
 const { drawLook } = __m['people'];
+const { NATIONS } = __m['nations'];
 // Týmy – nejlepší hokejové národy. Přidat další tým = přidat řádek + případně vlajku.
 const TEAMS = [
   { id: 'CAN', name: 'Kanada', color: '#d52b1e' },
@@ -1462,10 +1554,74 @@ const FLAGS = {
   },
 };
 
+function vStripes(ctx, s, colors) {
+  const w = s / colors.length;
+  colors.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(i * w, 0, w + 1, s); });
+}
+function star(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i / 10) * Math.PI * 2, rr = i % 2 ? r * 0.42 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fill();
+}
+// zjednodušený Union Jack (Británie, Austrálie, Nový Zéland)
+function union(ctx, s, x0 = 0, y0 = 0, sz = s) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, sz, sz); ctx.clip();
+  ctx.fillStyle = '#012169'; ctx.fillRect(x0, y0, sz, sz);
+  ctx.lineCap = 'butt';
+  for (const [c, lw] of [['#fff', 0.2], ['#c8102e', 0.08]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = sz * lw;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + sz, y0 + sz); ctx.moveTo(x0 + sz, y0); ctx.lineTo(x0, y0 + sz); ctx.stroke();
+  }
+  ctx.fillStyle = '#fff'; ctx.fillRect(x0 + sz * 0.38, y0, sz * 0.24, sz); ctx.fillRect(x0, y0 + sz * 0.38, sz, sz * 0.24);
+  ctx.fillStyle = '#c8102e'; ctx.fillRect(x0 + sz * 0.44, y0, sz * 0.12, sz); ctx.fillRect(x0, y0 + sz * 0.44, sz, sz * 0.12);
+  ctx.restore();
+}
+Object.assign(FLAGS, {
+  GBR(ctx, s) { union(ctx, s); },
+  AUS(ctx, s) {
+    ctx.fillStyle = '#012169'; ctx.fillRect(0, 0, s, s); union(ctx, s, 0, 0, s * 0.5);
+    ctx.fillStyle = '#fff'; star(ctx, s * 0.25, s * 0.75, s * 0.1); for (const [x, y] of [[0.75, 0.25], [0.62, 0.48], [0.86, 0.45], [0.75, 0.8]]) star(ctx, s * x, s * y, s * 0.06);
+  },
+  NZL(ctx, s) {
+    ctx.fillStyle = '#012169'; ctx.fillRect(0, 0, s, s); union(ctx, s, 0, 0, s * 0.5);
+    ctx.fillStyle = '#c8102e'; for (const [x, y] of [[0.75, 0.22], [0.62, 0.48], [0.86, 0.44], [0.75, 0.78]]) star(ctx, s * x, s * y, s * 0.065);
+  },
+  KOR(ctx, s) {
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#cd2e3a'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.22, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#0047a0'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.22, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = '#000'; for (const [x, y] of [[0.15, 0.15], [0.75, 0.15], [0.15, 0.75], [0.75, 0.75]]) ctx.fillRect(s * x, s * y, s * 0.1, s * 0.1);
+  },
+  BRA(ctx, s) {
+    ctx.fillStyle = '#009c3b'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#ffdf00'; ctx.beginPath(); ctx.moveTo(s * 0.5, s * 0.12); ctx.lineTo(s * 0.92, s * 0.5); ctx.lineTo(s * 0.5, s * 0.88); ctx.lineTo(s * 0.08, s * 0.5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#002776'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.2, 0, Math.PI * 2); ctx.fill();
+  },
+  JAM(ctx, s) {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#009b3a';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, 0); ctx.lineTo(s / 2, s / 2); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, s); ctx.lineTo(s, s); ctx.lineTo(s / 2, s / 2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fed100'; ctx.lineWidth = s * 0.14;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, s); ctx.moveTo(s, 0); ctx.lineTo(0, s); ctx.stroke();
+  },
+});
+function specFlag(ctx, f, s) {
+  if (f.h) hStripes(ctx, s, f.h);
+  else if (f.v) vStripes(ctx, s, f.v);
+  else if (f.nordic) nordic(ctx, s, ...f.nordic);
+  if (f.tri) { ctx.fillStyle = f.tri[0]; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 0.42, s / 2); ctx.lineTo(0, s); ctx.closePath(); ctx.fill(); }
+  if (f.sq) { ctx.fillStyle = f.sq[0]; ctx.fillRect(s * f.sq[1], s * f.sq[2], s * f.sq[3], s * f.sq[4]); }
+  if (f.disc) { ctx.fillStyle = f.disc[0]; ctx.beginPath(); ctx.arc(s * f.disc[1], s * f.disc[2], s * f.disc[3], 0, Math.PI * 2); ctx.fill(); }
+  if (f.star) { ctx.fillStyle = f.star[0]; star(ctx, s * f.star[1], s * f.star[2], s * f.star[3]); }
+}
+
 function drawFlag(ctx, team, s) {
-  const fn = FLAGS[team.nat || team.id];
+  const id = team.nat || team.id;
+  const fn = FLAGS[id];
   if (fn) fn(ctx, s);
-  else { ctx.fillStyle = team.color; ctx.fillRect(0, 0, s, s); }
+  else if (NATIONS[id]?.flag) specFlag(ctx, NATIONS[id].flag, s);
+  else { ctx.fillStyle = team.color || '#888'; ctx.fillRect(0, 0, s, s); }
 }
 
 // Kruhová textura kuličky s vlajkou

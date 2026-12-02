@@ -40,12 +40,19 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
 - kulička žije ~8 let (desetina lidského života), 1 její rok = 3 sezóny po 100 dnech; každý den se rodí a umírají,
   potomci dědí geny i vzhled rodičů,
 - v dětství jsou obrovské rozdíly (kdo dřív dozraje, vyhrává), v dospělosti se vlastnosti srovnají; občas se narodí zázračné dítě,
-- **Žáci → Dorost → draft → profi stáje** (24 klubů, každý s mužským i ženským týmem; Extraliga / 1. liga / 2. liga
-  mužů i žen s postupy a sestupy), amatéři, konec kariéry, důchod,
-- **ženy mají vlastní soutěže** (ligy, Zlatý pohár žen, MS žen, vlastní draft a ocenění) a jako u lidí jsou v průměru
-  menší, lehčí a ve fyzických vlastnostech pomalejší; žáci jezdí společně, od dorostu zvlášť,
-- **Zlatý pohár** (vyřazovací), **Mistrovství světa národů**, **smíšená štafeta národů** (2 muži + 2 ženy, předávka
-  ve frontách – i naživo ve fyzice), ocenění Kulička roku, Nováček roku, Talent roku…,
+- **43 zemí** s počtem obyvatel a sportovní kulturou: kolik kuliček v zemi závodí, závisí na obou, a kultura navíc
+  zlepšuje trénink – velké sportovní země (USA, Německo, Itálie, Británie…) vychovávají nejvíc hvězd, malé sportovní
+  země (Česko, Švýcarsko, Island…) překvapují; občas vyroste šampion i v exotické zemi a největší talenty ze slabých
+  zemí odcházejí do zahraničních akademií,
+- **Žáci → Dorost → profesionální okruh jednotlivců** (jako tenis, žádné týmy): **světový žebříček** (body za poslední
+  sezónu, týdenní aktualizace), každý týden **Grand Slam / Masters / Série 500 a 250** + Challengery a Futures pro
+  níže postavené, na konci sezóny **Turnaj mistrů** 8 nejlepších; každý velký turnaj má své typické překážky
+  a domácí kuličky mají podporu publika,
+- **ženy mají vlastní okruh** a vlastní žebříček; jako u lidí jsou v průměru menší, lehčí a ve fyzických vlastnostech
+  pomalejší; žáci jezdí společně, od dorostu zvlášť,
+- za zemi se jezdí jen **olympiáda** (jednou za rok kuliček, max. 2 za zemi) a **smíšená štafeta národů**
+  (2 muži + 2 ženy, předávka ve frontách – i naživo ve fyzice),
+- záložka **Země**: obyvatelé, sportovní kultura, profíci, top 100, grandslamy, olympijské medaile, týdny jedničkou,
 - zprávy, životní příběh každé kuličky, statistiky po sezónách, historie, rekordy, rodokmen,
 - závody se počítají na pozadí; **kterýkoli dnešní závod si pustíš naživo ve fyzice** (s velikostí, váhou a výkonem kuliček)
   a jeho skutečný výsledek se zapíše do světa.
@@ -57,7 +64,7 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
   pojmenují po legendě (LeBron, Serena…). Čím větší potenciál, tím větší šance.
 - Při založení se nasimuluje **historie 0–100 let** (výchozí 30 let ≈ 90 sezón, ~5 000 kuliček, desítky tisíc závodů).
 
-Svět se ukládá v prohlížeči (IndexedDB). Svět ze starší verze (bez ženských soutěží) se nenačte – stačí založit nový.
+Svět se ukládá v prohlížeči (IndexedDB). Svět ze starší verze (s ligami a stájemi) se nenačte – stačí založit nový.
 
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):

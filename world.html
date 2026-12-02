@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Svět kuliček – Marble Cup</title>
-  <link rel="stylesheet" href="style.css?v=8" />
-  <link rel="stylesheet" href="world.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="world.css?v=9" />
   <script src="vendor/matter.min.js"></script>
 </head>
 <body class="world">
@@ -13,7 +13,7 @@
     <div class="logo">🌍 SVĚT <span>KULIČEK</span></div>
     <div id="date"></div>
     <button id="dayBtn" class="primary" title="Odsimulovat jeden den">▶ Další den</button>
-    <button id="weekBtn" title="7 dní">⏩ Týden</button>
+    <button id="weekBtn" title="5 dní – jeden turnajový týden">⏩ Týden</button>
     <button id="seasonBtn" title="Do konce sezóny">⏭ Konec sezóny</button>
     <button id="autoBtn" title="Dny běží samy">⏯ Auto</button>
     <select id="autoSpeed" title="Rychlost automatu">
@@ -25,14 +25,15 @@
   <nav id="tabs">
     <button data-tab="home">📰 Přehled</button>
     <button data-tab="today">🏁 Dnešní závody</button>
-    <button data-tab="leagues">🏆 Ligy a poháry</button>
+    <button data-tab="ranking">🏆 Žebříček</button>
+    <button data-tab="tours">🗓 Turnaje</button>
+    <button data-tab="nations">🌐 Země</button>
     <button data-tab="marbles">🔮 Kuličky</button>
-    <button data-tab="stables">🏠 Stáje</button>
     <button data-tab="history">📜 Historie</button>
     <button data-tab="records">📊 Rekordy</button>
   </nav>
   <div id="content"></div>
   <div id="modal" class="hidden"><div id="modalBox"><button id="modalClose">✕</button><div id="modalBody"></div></div></div>
-  <script src="dist/world.js?v=8"></script>
+  <script src="dist/world.js?v=9"></script>
 </body>
 </html>

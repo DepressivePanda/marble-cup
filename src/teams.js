@@ -1,4 +1,5 @@
 import { drawLook } from './people.js';
+import { NATIONS } from './nations.js';
 // Týmy – nejlepší hokejové národy. Přidat další tým = přidat řádek + případně vlajku.
 export const TEAMS = [
   { id: 'CAN', name: 'Kanada', color: '#d52b1e' },
@@ -85,10 +86,74 @@ const FLAGS = {
   },
 };
 
+function vStripes(ctx, s, colors) {
+  const w = s / colors.length;
+  colors.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(i * w, 0, w + 1, s); });
+}
+function star(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i / 10) * Math.PI * 2, rr = i % 2 ? r * 0.42 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fill();
+}
+// zjednodušený Union Jack (Británie, Austrálie, Nový Zéland)
+function union(ctx, s, x0 = 0, y0 = 0, sz = s) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, sz, sz); ctx.clip();
+  ctx.fillStyle = '#012169'; ctx.fillRect(x0, y0, sz, sz);
+  ctx.lineCap = 'butt';
+  for (const [c, lw] of [['#fff', 0.2], ['#c8102e', 0.08]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = sz * lw;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + sz, y0 + sz); ctx.moveTo(x0 + sz, y0); ctx.lineTo(x0, y0 + sz); ctx.stroke();
+  }
+  ctx.fillStyle = '#fff'; ctx.fillRect(x0 + sz * 0.38, y0, sz * 0.24, sz); ctx.fillRect(x0, y0 + sz * 0.38, sz, sz * 0.24);
+  ctx.fillStyle = '#c8102e'; ctx.fillRect(x0 + sz * 0.44, y0, sz * 0.12, sz); ctx.fillRect(x0, y0 + sz * 0.44, sz, sz * 0.12);
+  ctx.restore();
+}
+Object.assign(FLAGS, {
+  GBR(ctx, s) { union(ctx, s); },
+  AUS(ctx, s) {
+    ctx.fillStyle = '#012169'; ctx.fillRect(0, 0, s, s); union(ctx, s, 0, 0, s * 0.5);
+    ctx.fillStyle = '#fff'; star(ctx, s * 0.25, s * 0.75, s * 0.1); for (const [x, y] of [[0.75, 0.25], [0.62, 0.48], [0.86, 0.45], [0.75, 0.8]]) star(ctx, s * x, s * y, s * 0.06);
+  },
+  NZL(ctx, s) {
+    ctx.fillStyle = '#012169'; ctx.fillRect(0, 0, s, s); union(ctx, s, 0, 0, s * 0.5);
+    ctx.fillStyle = '#c8102e'; for (const [x, y] of [[0.75, 0.22], [0.62, 0.48], [0.86, 0.44], [0.75, 0.78]]) star(ctx, s * x, s * y, s * 0.065);
+  },
+  KOR(ctx, s) {
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#cd2e3a'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.22, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#0047a0'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.22, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = '#000'; for (const [x, y] of [[0.15, 0.15], [0.75, 0.15], [0.15, 0.75], [0.75, 0.75]]) ctx.fillRect(s * x, s * y, s * 0.1, s * 0.1);
+  },
+  BRA(ctx, s) {
+    ctx.fillStyle = '#009c3b'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#ffdf00'; ctx.beginPath(); ctx.moveTo(s * 0.5, s * 0.12); ctx.lineTo(s * 0.92, s * 0.5); ctx.lineTo(s * 0.5, s * 0.88); ctx.lineTo(s * 0.08, s * 0.5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#002776'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.2, 0, Math.PI * 2); ctx.fill();
+  },
+  JAM(ctx, s) {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#009b3a';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, 0); ctx.lineTo(s / 2, s / 2); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, s); ctx.lineTo(s, s); ctx.lineTo(s / 2, s / 2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fed100'; ctx.lineWidth = s * 0.14;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, s); ctx.moveTo(s, 0); ctx.lineTo(0, s); ctx.stroke();
+  },
+});
+function specFlag(ctx, f, s) {
+  if (f.h) hStripes(ctx, s, f.h);
+  else if (f.v) vStripes(ctx, s, f.v);
+  else if (f.nordic) nordic(ctx, s, ...f.nordic);
+  if (f.tri) { ctx.fillStyle = f.tri[0]; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 0.42, s / 2); ctx.lineTo(0, s); ctx.closePath(); ctx.fill(); }
+  if (f.sq) { ctx.fillStyle = f.sq[0]; ctx.fillRect(s * f.sq[1], s * f.sq[2], s * f.sq[3], s * f.sq[4]); }
+  if (f.disc) { ctx.fillStyle = f.disc[0]; ctx.beginPath(); ctx.arc(s * f.disc[1], s * f.disc[2], s * f.disc[3], 0, Math.PI * 2); ctx.fill(); }
+  if (f.star) { ctx.fillStyle = f.star[0]; star(ctx, s * f.star[1], s * f.star[2], s * f.star[3]); }
+}
+
 export function drawFlag(ctx, team, s) {
-  const fn = FLAGS[team.nat || team.id];
+  const id = team.nat || team.id;
+  const fn = FLAGS[id];
   if (fn) fn(ctx, s);
-  else { ctx.fillStyle = team.color; ctx.fillRect(0, 0, s, s); }
+  else if (NATIONS[id]?.flag) specFlag(ctx, NATIONS[id].flag, s);
+  else { ctx.fillStyle = team.color || '#888'; ctx.fillRect(0, 0, s, s); }
 }
 
 // Kruhová textura kuličky s vlajkou
