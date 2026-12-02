@@ -43,7 +43,7 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
 - **Jména** jsou náhodná podle země, ženy mají ženský tvar příjmení. Velké talenty občas dostanou easter egg:
   příjmení legendy (Messi, Bryant, Brady, Jágr…), jazykový vtípek (Hulmiho Ukolen, Justin Case…) nebo je rodiče
   pojmenují po legendě (LeBron, Serena…). Čím větší potenciál, tím větší šance.
-- Při založení se nasimuluje **historie 0–50 let** (výchozí 30 let ≈ 90 sezón, ~5 000 kuliček, desítky tisíc závodů).
+- Při založení se nasimuluje **historie 0–100 let** (výchozí 30 let ≈ 90 sezón, ~5 000 kuliček, desítky tisíc závodů).
 
 Svět se ukládá v prohlížeči (IndexedDB).
 
