@@ -14,8 +14,13 @@
 //   paddleWheel – mlýnek s lopatkami
 //   seesaw      – houpačky (skutečná fyzika, naklápí se pod váhou)
 //   split       – rozdvojka: dvě různé dráhy vedle sebe
+//   random      – při každém závodě jiný náhodný segment
+//   { type: 'custom', height, items: [...] } – ručně nakreslená sekce (z editoru map)
+//
+// Vlastní mapy z editoru (editor.html) se ukládají v prohlížeči. Když se ti
+// nějaká líbí, exportuj ji jako JSON a vlož sem do pole MAPS.
 
-const ALL = ['zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw', 'split'];
+export const ALL = ['zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw', 'split'];
 
 export const MAPS = [
   {
@@ -41,7 +46,8 @@ export const MAPS = [
 ];
 
 export function resolveSequence(map, rng) {
-  if (map.sequence) return map.sequence.slice();
+  // 'random' v sekvenci = při každém závodě se vylosuje jiný segment
+  if (map.sequence) return map.sequence.map((it) => (it === 'random' ? rng.pick(ALL) : it));
   const n = rng.int(map.length[0], map.length[1]);
   const seq = [];
   for (let i = 0; i < n; i++) {

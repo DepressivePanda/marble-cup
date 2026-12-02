@@ -101,6 +101,35 @@ function pegs(b, rng, p = {}) {
   return y + 40;
 }
 
+// Rotující vrtule (kinematické těleso). w = úhlová rychlost v rad/s.
+function addSpinner(b, rng, cx, y, radius, cross, w) {
+  const t = 16;
+  const parts = [Bodies.rectangle(cx, y, radius * 2, t, { chamfer: { radius: 7 } })];
+  if (cross) parts.push(Bodies.rectangle(cx, y, t, radius * 2, { chamfer: { radius: 7 } }));
+  const body = parts.length > 1 ? Body.create({ parts, isStatic: true }) : parts[0];
+  Body.setStatic(body, true);
+  body.friction = 0.05; body.restitution = 0.3;
+  b.add(body, 'spinner');
+  b.circle(cx, y, 14, 'hub');
+  const a0 = rng.range(0, Math.PI);
+  b.kinematic.push({ body, update: (tt) => Body.setAngle(body, a0 + w * tt, true) });
+  return body;
+}
+
+// Houpačka – dynamické prkno připnuté ve středu, s dorazy
+function addSeesaw(b, rng, cx, cy, len) {
+  const plank = Bodies.rectangle(cx, cy, len, 16, {
+    chamfer: { radius: 7 }, density: 0.006, frictionAir: 0.03, friction: 0.08, angle: rng.range(-0.2, 0.2),
+  });
+  plank.kind = 'seesaw';
+  b.dynamic.push(plank);
+  b.constraints.push(Constraint.create({ pointA: { x: cx, y: cy }, bodyB: plank, pointB: { x: 0, y: 0 }, stiffness: 1, length: 0 }));
+  b.circle(cx, cy, 9, 'hub', { collisionFilter: { mask: 0 } });
+  const stop = (len / 2) * 0.85;
+  b.circle(cx - stop, cy + stop * 0.42 + 14, 8, 'peg');
+  b.circle(cx + stop, cy + stop * 0.42 + 14, 8, 'peg');
+}
+
 function spinners(b, rng) {
   const rows = rng.int(2, 3);
   let y = b.y + 60;
@@ -117,17 +146,8 @@ function spinners(b, rng) {
     const dir = rng.sign();
     for (const cx of centers) {
       const cross = rng.chance(0.5);
-      const t = 16;
-      const parts = [Bodies.rectangle(cx, y, radius * 2, t, { chamfer: { radius: 7 } })];
-      if (cross) parts.push(Bodies.rectangle(cx, y, t, radius * 2, { chamfer: { radius: 7 } }));
-      const body = parts.length > 1 ? Body.create({ parts, isStatic: true }) : parts[0];
-      Body.setStatic(body, true);
-      body.friction = 0.05; body.restitution = 0.3;
-      b.add(body, 'spinner');
-      b.circle(cx, y, 14, 'hub');
       const w = dir * rng.range(1.3, 2.6) * (double && centers.indexOf(cx) === 1 ? -1 : 1);
-      const a0 = rng.range(0, Math.PI);
-      b.kinematic.push({ body, update: (t) => Body.setAngle(body, a0 + w * t, true) });
+      addSpinner(b, rng, cx, y, radius, cross, w);
     }
     y += radius + 40;
   }
@@ -229,17 +249,7 @@ function seesaw(b, rng) {
     const cx = cx0 + rng.range(-30, 30);
     const len = count === 2 ? rng.range(240, 300) : rng.range(320, 420);
     const cy = y + rng.range(0, 60);
-    const plank = Bodies.rectangle(cx, cy, len, 16, {
-      chamfer: { radius: 7 }, density: 0.006, frictionAir: 0.03, friction: 0.08, angle: rng.range(-0.2, 0.2),
-    });
-    plank.kind = 'seesaw';
-    b.dynamic.push(plank);
-    b.constraints.push(Constraint.create({ pointA: { x: cx, y: cy }, bodyB: plank, pointB: { x: 0, y: 0 }, stiffness: 1, length: 0 }));
-    b.circle(cx, cy, 9, 'hub', { collisionFilter: { mask: 0 } });
-    // dorazy, aby se houpačka nepřetočila
-    const stop = len / 2 * 0.85;
-    b.circle(cx - stop, cy + stop * 0.42 + 14, 8, 'peg');
-    b.circle(cx + stop, cy + stop * 0.42 + 14, 8, 'peg');
+    addSeesaw(b, rng, cx, cy, len);
   }
   return y + 260;
 }
@@ -262,6 +272,22 @@ function split(b, rng) {
   return y1 + 40;
 }
 
+// Ručně nakreslená sekce z editoru. Souřadnice y jsou relativní k začátku sekce.
+// Pozice jsou pevné, náhodná je rychlost a směr vrtulí i počáteční náklon houpaček.
+function custom(b, rng, p = {}) {
+  const y0 = b.y;
+  for (const it of p.items || []) {
+    switch (it.t) {
+      case 'ramp': b.line(it.x1, y0 + it.y1, it.x2, y0 + it.y2, 18, 'ramp'); break;
+      case 'peg': b.circle(it.x, y0 + it.y, it.r || 8, 'peg', { restitution: 0.55 }); break;
+      case 'bumper': b.circle(it.x, y0 + it.y, it.r || 26, 'bumper', { restitution: 0.9 }); break;
+      case 'spinner': addSpinner(b, rng, it.x, y0 + it.y, it.r || 120, !!it.cross, rng.sign() * rng.range(1.3, 2.6)); break;
+      case 'seesaw': addSeesaw(b, rng, it.x, y0 + it.y, it.len || 300); break;
+    }
+  }
+  return y0 + (p.height || 600);
+}
+
 export const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
@@ -272,6 +298,7 @@ export const SEGMENTS = {
   paddleWheel: { name: 'Mlýnek', fn: paddleWheel },
   seesaw: { name: 'Houpačky', fn: seesaw },
   split: { name: 'Rozdvojka', fn: split },
+  custom: { name: 'Vlastní sekce', fn: custom },
 };
 
 // ---------------------------------------------------------------- celá trať
@@ -290,14 +317,16 @@ export function buildTrack(sequence, rng) {
   b.line(R, b.y, R - 150, b.y + 70, 16, 'ramp');
   b.y += 150;
 
-  for (const key of sequence) {
+  sequence.forEach((item, index) => {
+    const key = typeof item === 'string' ? item : item.type;
     const seg = SEGMENTS[key];
-    if (!seg) continue;
+    if (!seg) return;
     const y0 = b.y;
-    b.y = seg.fn(b, rng);
-    b.section(seg.name, y0);
-    b.labels.push({ text: seg.name, y: y0 + 30 });
-  }
+    b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
+    const name = (typeof item === 'object' && item.name) || seg.name;
+    b.sections.push({ index, key, name, y0, y1: b.y });
+    b.labels.push({ text: name, y: y0 + 30 });
+  });
 
   // cílový trychtýř
   const y0 = b.y;

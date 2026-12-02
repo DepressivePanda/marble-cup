@@ -4,6 +4,7 @@ import { MAPS } from './maps.js';
 import { Race, STEP_MS } from './race.js';
 import { Renderer } from './render.js';
 import { randomSeed } from './rng.js';
+import { loadCustomMaps, importFromHash } from './custom-maps.js';
 
 const $ = (id) => document.getElementById(id);
 const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -17,15 +18,34 @@ let acc = 0;
 let resultsShown = false;
 const flags = Object.fromEntries(TEAMS.map((t) => [t.id, flagDataUrl(t)]));
 
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
 // ---------------------------------------------------------------- UI setup
-for (const m of MAPS) {
-  const o = document.createElement('option');
-  o.value = m.id; o.textContent = m.name;
-  $('mapSelect').appendChild(o);
+const sharedId = importFromHash(); // mapa ze sdíleného odkazu
+const customMaps = loadCustomMaps();
+const allMaps = () => MAPS.concat(customMaps);
+
+function fillMapSelect() {
+  const sel = $('mapSelect');
+  const add = (parent, m) => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.name; parent.appendChild(o); };
+  const g1 = document.createElement('optgroup'); g1.label = 'Předlohy';
+  MAPS.forEach((m) => add(g1, m));
+  sel.appendChild(g1);
+  if (customMaps.length) {
+    const g2 = document.createElement('optgroup'); g2.label = 'Moje mapy';
+    customMaps.forEach((m) => add(g2, { ...m, name: '★ ' + m.name }));
+    sel.appendChild(g2);
+  }
 }
+fillMapSelect();
 
 const params = new URLSearchParams(location.search);
-if (params.get('map')) $('mapSelect').value = params.get('map');
+const wantedMap = sharedId || params.get('map');
+if (wantedMap && allMaps().some((m) => m.id === wantedMap)) $('mapSelect').value = wantedMap;
+$('editorLink').onclick = () => {
+  const m = allMaps().find((q) => q.id === $('mapSelect').value);
+  location.href = 'editor.html' + (m?.custom ? '?map=' + encodeURIComponent(m.id) : '');
+};
 if (params.get('seed')) $('seedInput').value = params.get('seed');
 
 document.querySelectorAll('#speedGroup button').forEach((btn) => {
@@ -63,14 +83,14 @@ $('resetChamp').onclick = () => {
 
 // ---------------------------------------------------------------- závod
 function startRace(opts = {}) {
-  const map = MAPS.find((m) => m.id === $('mapSelect').value) || MAPS[0];
+  const map = allMaps().find((m) => m.id === $('mapSelect').value) || MAPS[0];
   let seed = opts.seed ?? $('seedInput').value.trim();
   if (!seed) seed = randomSeed();
   race = new Race({ map, seed, teams: TEAMS });
   renderer.setRace(race);
   if (renderer.mode === 'free') setCamera('auto');
   $('seedLabel').textContent = `${map.name} · seed: ${seed}`;
-  $('mapInfo').innerHTML = `<b>${map.name}</b><br>${map.desc}<br><br>${race.sequence.length} segmentů`;
+  $('mapInfo').innerHTML = `<b>${esc(map.name)}</b><br>${esc(map.desc || '')}<br><br>Sekcí: ${race.sequence.length}`;
   $('intro').classList.add('hidden');
   $('results').classList.add('hidden');
   resultsShown = false;
@@ -148,7 +168,7 @@ function showResults() {
     <td>${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td>
     <td>${m.finished ? '+' + (POINTS[i] || 0) : '0'} b.</td></tr>`).join('');
   $('results').innerHTML = `<div class="box"><h2>🏁 Vítěz: ${list[0].team.name}</h2>
-    <div class="podium">${race.map.name} · seed ${race.seed}</div>
+    <div class="podium">${esc(race.map.name)} · seed ${esc(race.seed)}</div>
     <table>${rows}</table>
     <div class="buttons"><button class="primary" id="nextRace">▶ Další závod</button><button id="replayRace">↻ Stejný seed znovu</button><button id="closeResults">Zavřít</button></div></div>`;
   $('results').classList.remove('hidden');
@@ -192,7 +212,7 @@ function frame(now) {
 
 renderChamp();
 requestAnimationFrame(frame);
-if (params.get('seed')) startRace();
+if (params.get('seed') || params.get('autostart') || sharedId) startRace();
 
 // pro ladění v konzoli
 window.marble = { get race() { return race; }, startRace, renderer };

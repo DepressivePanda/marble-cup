@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Marble Cup – závody kuliček</title>
   <link rel="stylesheet" href="style.css" />
-  <script src="https://cdn.jsdelivr.net/npm/matter-js@0.20.0/build/matter.min.js"></script>
+  <script src="vendor/matter.min.js"></script>
 </head>
 <body>
   <header>
@@ -24,6 +24,7 @@
       <button data-speed="2">2×</button>
       <button data-speed="4">4×</button>
     </div>
+    <button id="editorLink" title="Vytvoř si vlastní trať">🛠 Editor map</button>
     <label>Kamera
       <select id="cameraSelect">
         <option value="auto">Čelo závodu</option>
@@ -54,6 +55,7 @@
         <p>8 národních týmů, náhodně generovaná trať a skutečná fyzika.<br/>
           Vyber mapu a pusť závod – od té chvíle rozhoduje jen náhoda.</p>
         <button class="primary big" id="introStart">▶ Start závodu</button>
+        <p class="muted" style="margin-top:18px">Vlastní trať si postavíš v <a href="editor.html" style="color:#ffb627">🛠 editoru map</a>.</p>
       </div>
     </div>
 
@@ -65,6 +67,6 @@
     </aside>
   </main>
 
-  <script type="module" src="src/main.js"></script>
+  <script src="dist/game.js"></script>
 </body>
 </html>

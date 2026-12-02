@@ -1,0 +1,74 @@
+"""Sbalí ES moduly ze složky src/ do klasických skriptů v dist/.
+
+Díky tomu jde hru spustit prostým dvojklikem na index.html (bez serveru),
+protože prohlížeče z disku (file://) nenačtou <script type="module">.
+
+Použití:  python build.py      (spusť po každé úpravě v src/)
+"""
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+SRC = ROOT / "src"
+DIST = ROOT / "dist"
+ENTRIES = {"game.js": "main.js", "editor.js": "editor.js"}
+
+IMPORT_RE = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*['\"]\./([\w\-]+)\.js['\"];?\s*$", re.M)
+EXPORT_DECL_RE = re.compile(r"^export\s+(const|let|function|class)\s+([A-Za-z_$][\w$]*)", re.M)
+
+
+def module_name(file):
+    return file[:-3] if file.endswith(".js") else file
+
+
+def transform(name):
+    code = (SRC / f"{name}.js").read_text(encoding="utf-8")
+    deps = []
+
+    def repl_import(m):
+        dep = m.group(2)
+        deps.append(dep)
+        names = []
+        for part in m.group(1).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if " as " in part:
+                a, b = [x.strip() for x in part.split(" as ")]
+                names.append(f"{a}: {b}")
+            else:
+                names.append(part)
+        return f"const {{ {', '.join(names)} }} = __m['{dep}'];"
+
+    code = IMPORT_RE.sub(repl_import, code)
+    exports = [m.group(2) for m in EXPORT_DECL_RE.finditer(code)]
+    code = EXPORT_DECL_RE.sub(lambda m: f"{m.group(1)} {m.group(2)}", code)
+    if re.search(r"^\s*(import|export)\b", code, re.M):
+        raise SystemExit(f"{name}.js: nepodporovaný import/export (podporuji jen 'import {{..}} from' a 'export const/function/class')")
+    body = f"__m['{name}'] = (function () {{\n{code}\nreturn {{ {', '.join(exports)} }};\n}})();\n"
+    return body, deps
+
+
+def bundle(entry):
+    order, seen, bodies = [], set(), {}
+
+    def visit(name):
+        if name in seen:
+            return
+        seen.add(name)
+        body, deps = transform(name)
+        for d in deps:
+            visit(d)
+        bodies[name] = body
+        order.append(name)
+
+    visit(module_name(entry))
+    header = "// VYGENEROVÁNO skriptem build.py ze složky src/ – neupravuj ručně.\n(function () {\n'use strict';\nconst __m = {};\n"
+    return header + "\n".join(bodies[n] for n in order) + "})();\n"
+
+
+if __name__ == "__main__":
+    DIST.mkdir(exist_ok=True)
+    for out, entry in ENTRIES.items():
+        (DIST / out).write_text(bundle(entry), encoding="utf-8")
+        print(f"dist/{out} <- src/{entry}")

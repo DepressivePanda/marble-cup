@@ -7,6 +7,9 @@ Spustíš závod – a od té chvíle rozhoduje jen náhoda a fyzika.
 
 **Hrát online:** https://depressivepanda.github.io/marble-cup/
 
+**Hrát z počítače:** dvojklik na **`Marble Cup.bat`** (nebo přímo na `index.html`). Editor map: **`Editor map.bat`**.
+Funguje to bez instalace a bez internetu.
+
 ## Funkce
 - Procedurálně generovaná trať: klikaté rampy, plinko, vrtule, trychtýře, odrážeče, písty, mlýnky, houpačky, rozdvojky
 - 5 map (Náhodná, Klikatice, Plinko údolí, Továrna, Chaos)
@@ -15,20 +18,27 @@ Spustíš závod – a od té chvíle rozhoduje jen náhoda a fyzika.
 - Šampionát s body 10-8-6-5-4-3-2-1 (ukládá se v prohlížeči)
 - Zrychlení ½× – 4×
 
-## Vlastní mapy
-Mapy se definují v [`src/maps.js`](src/maps.js) jako seznam segmentů. Nové typy překážek se přidávají
-v [`src/track.js`](src/track.js) (funkce v objektu `SEGMENTS`). Týmy jsou v [`src/teams.js`](src/teams.js).
+## 🛠 Editor map
+Tlačítko **Editor map** v závodě (nebo `editor.html`):
+- trať skládáš ze sekcí (Klikatice, Plinko, Vrtule, Trychtýř, … nebo 🎲 Náhodná), které se při každém závodě vylosují znovu,
+- do **Vlastní sekce** kreslíš překážky ručně: rampy (táhnutím myší), kolíky, odrážeče, vrtule, křížové vrtule, houpačky,
+- nástroj Posun přesouvá překážky i konce ramp, Guma maže, Ctrl+Z vrací zpět,
+- mapy se ukládají automaticky v prohlížeči a objeví se v menu závodu jako ★,
+- **🔗 Sdílet** zkopíruje odkaz, přes který si mapu zahraje kdokoli; **Export/Import** pracuje se soubory `.json`.
 
-## Spuštění lokálně
-Stačí jakýkoli statický server, např.:
+Poznámka: mapy uložené při spuštění z disku a mapy na online verzi jsou oddělené (každá adresa má vlastní úložiště) – přenášej je přes Export/Import nebo Sdílet.
+
+## Pro vývoj
+Zdrojáky jsou ES moduly v `src/`. Po každé úpravě spusť:
 
 ```
-python -m http.server 8765
+python build.py
 ```
 
-a otevřít http://localhost:8765
+který je sbalí do `dist/game.js` a `dist/editor.js` (ty načítají stránky, aby šlo spouštět dvojklikem).
+Předdefinované mapy jsou v [`src/maps.js`](src/maps.js), překážky v [`src/track.js`](src/track.js),
+týmy v [`src/teams.js`](src/teams.js). Matter.js je přibalený ve `vendor/`.
 
 ## Plány
 - 3D varianta
-- editor map
 - víc týmů a turnajový pavouk

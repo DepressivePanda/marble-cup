@@ -2,7 +2,7 @@
 import { WORLD_W, MARBLE_R } from './track.js';
 import { makeMarbleTexture } from './teams.js';
 
-const STYLE = {
+export const STYLE = {
   side:    { fill: '#1b2234', stroke: '#2f3b57' },
   wall:    { fill: '#2a3550', stroke: '#4a5b85' },
   ramp:    { fill: '#3d4c72', stroke: '#7d93c9' },
@@ -14,6 +14,33 @@ const STYLE = {
   seesaw:  { fill: '#a46cff', stroke: '#dcc6ff' },
   gate:    { fill: '#ffb627', stroke: '#fff' },
 };
+
+export function drawBody(ctx, body) {
+  let st = STYLE[body.kind] || STYLE.wall;
+  const parts = body.parts.length > 1 ? body.parts.slice(1) : [body];
+  let fill = st.fill;
+  if (body.kind === 'bumper' && body.flash > 0) {
+    fill = `rgb(255,${150 + 100 * body.flash},${200 + 55 * body.flash})`;
+    body.flash = Math.max(0, body.flash - 0.06);
+  }
+  ctx.fillStyle = fill; ctx.strokeStyle = st.stroke; ctx.lineWidth = 2;
+  for (const part of parts) {
+    if (part.circleRadius) {
+      ctx.beginPath(); ctx.arc(part.position.x, part.position.y, part.circleRadius, 0, Math.PI * 2);
+    } else {
+      const v = part.vertices;
+      ctx.beginPath(); ctx.moveTo(v[0].x, v[0].y);
+      for (let i = 1; i < v.length; i++) ctx.lineTo(v[i].x, v[i].y);
+      ctx.closePath();
+    }
+    ctx.fill();
+    if (body.kind !== 'side') ctx.stroke();
+  }
+  if (body.kind === 'bumper') {
+    ctx.beginPath(); ctx.arc(body.position.x, body.position.y, body.circleRadius * 0.45, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill();
+  }
+}
 
 export class Renderer {
   constructor(canvas, minimap) {
@@ -162,7 +189,7 @@ export class Renderer {
     if (race.track.gate) all.push(race.track.gate);
     for (const body of all) {
       if (body.bounds.max.y < viewTop || body.bounds.min.y > viewBot) continue;
-      this.drawBody(body);
+      drawBody(this.ctx, body);
     }
 
     // stopy
@@ -193,34 +220,6 @@ export class Renderer {
 
     ctx.restore();
     this.drawMinimap();
-  }
-
-  drawBody(body) {
-    const ctx = this.ctx;
-    let st = STYLE[body.kind] || STYLE.wall;
-    const parts = body.parts.length > 1 ? body.parts.slice(1) : [body];
-    let fill = st.fill;
-    if (body.kind === 'bumper' && body.flash > 0) {
-      fill = `rgb(255,${150 + 100 * body.flash},${200 + 55 * body.flash})`;
-      body.flash = Math.max(0, body.flash - 0.06);
-    }
-    ctx.fillStyle = fill; ctx.strokeStyle = st.stroke; ctx.lineWidth = 2;
-    for (const part of parts) {
-      if (part.circleRadius) {
-        ctx.beginPath(); ctx.arc(part.position.x, part.position.y, part.circleRadius, 0, Math.PI * 2);
-      } else {
-        const v = part.vertices;
-        ctx.beginPath(); ctx.moveTo(v[0].x, v[0].y);
-        for (let i = 1; i < v.length; i++) ctx.lineTo(v[i].x, v[i].y);
-        ctx.closePath();
-      }
-      ctx.fill();
-      if (body.kind !== 'side') ctx.stroke();
-    }
-    if (body.kind === 'bumper') {
-      ctx.beginPath(); ctx.arc(body.position.x, body.position.y, body.circleRadius * 0.45, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fill();
-    }
   }
 
   drawMarble(m) {

@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Marble Cup – editor map</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="editor.css" />
+  <script src="vendor/matter.min.js"></script>
+</head>
+<body class="editor">
+  <header>
+    <div class="logo">🛠 EDITOR <span>MAP</span></div>
+    <a class="btn" href="index.html">← Do závodu</a>
+    <label>Název <input id="mapName" size="18" maxlength="40" /></label>
+    <label>Popis <input id="mapDesc" size="26" maxlength="200" /></label>
+    <button id="testBtn" class="primary">▶ Vyzkoušet závod</button>
+    <button id="shareBtn" title="Zkopíruje odkaz, přes který si mapu může zahrát kdokoli">🔗 Sdílet</button>
+    <button id="exportBtn">⬇ Export</button>
+    <button id="importBtn">⬆ Import</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden />
+    <span id="saveState" class="muted"></span>
+  </header>
+
+  <main>
+    <aside class="left ed-left">
+      <h3>Moje mapy</h3>
+      <div id="myMaps"></div>
+      <div class="row">
+        <button id="newMap">+ Nová</button>
+        <button id="dupMap" title="Vytvořit kopii">⧉ Kopie</button>
+        <button id="delMap" title="Smazat mapu">🗑</button>
+      </div>
+      <label class="col">Začít z předlohy
+        <select id="templateSelect"><option value="">— vyber —</option></select>
+      </label>
+
+      <h3>Přidat sekci</h3>
+      <div id="palette"></div>
+      <p class="muted">Sekce se vloží za vybranou. Generované sekce se při každém závodě vylosují znovu (jiné úhly, pozice, rychlosti).</p>
+    </aside>
+
+    <div id="edStage">
+      <div id="toolbar">
+        <span class="muted" id="toolHint">Vyber nebo přidej <b>Vlastní sekci</b> a kresli do ní překážky.</span>
+        <div id="tools" class="hidden">
+          <button data-tool="move" title="Posun (táhni překážku nebo konec rampy)">✋ Posun</button>
+          <button data-tool="ramp" title="Táhni myší od začátku ke konci">📏 Rampa</button>
+          <button data-tool="peg">• Kolík</button>
+          <button data-tool="bumper">⬤ Odrážeč</button>
+          <button data-tool="spinner">➖ Vrtule</button>
+          <button data-tool="cross">✚ Křížová vrtule</button>
+          <button data-tool="seesaw">⚖ Houpačka</button>
+          <button data-tool="erase">🧽 Guma</button>
+          <label>Velikost <input type="range" id="sizeRange" min="0" max="1" step="0.01" /></label>
+          <span id="sizeVal" class="muted"></span>
+          <label><input type="checkbox" id="snap" checked /> mřížka</label>
+          <button id="clearSection" title="Smazat všechny překážky v sekci">Vyčistit</button>
+        </div>
+      </div>
+      <canvas id="edCanvas"></canvas>
+      <div id="edHelp" class="muted">Kolečko = posun · Ctrl+kolečko = zoom · Ctrl+Z = zpět · Delete = smazat vybranou sekci</div>
+    </div>
+
+    <aside class="right">
+      <h3>Trať <button id="reroll" class="tiny" title="Vylosovat jinou podobu generovaných sekcí">🎲 náhled</button></h3>
+      <ol id="sections"></ol>
+      <div id="props"></div>
+    </aside>
+  </main>
+
+  <script src="dist/editor.js"></script>
+</body>
+</html>
