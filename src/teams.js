@@ -1,3 +1,4 @@
+import { drawLook } from './people.js';
 // Týmy – nejlepší hokejové národy. Přidat další tým = přidat řádek + případně vlajku.
 export const TEAMS = [
   { id: 'CAN', name: 'Kanada', color: '#d52b1e' },
@@ -97,7 +98,8 @@ export function makeMarbleTexture(team, size = 256) {
   const ctx = c.getContext('2d');
   ctx.save();
   ctx.beginPath(); ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2); ctx.clip();
-  drawFlag(ctx, team, size);
+  if (team.look) drawLook(ctx, team.look, size);
+  else drawFlag(ctx, team, size);
   ctx.restore();
   return c;
 }

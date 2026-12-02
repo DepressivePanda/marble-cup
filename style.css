@@ -106,3 +106,8 @@ aside h3 { margin: 6px 0 10px; font-size: 13px; text-transform: uppercase; lette
 #champ th { color: #6f7b94; font-weight: 500; text-align: left; padding: 3px 4px; }
 #champ td { padding: 4px; border-bottom: 1px solid #1e2638; }
 #champ td.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+a.btn { color: #e8ecf4; text-decoration: none; background: #232c40; border: 1px solid #34405c; border-radius: 6px; padding: 6px 10px; font-size: 13px; }
+a.btn:hover { background: #2d3852; }
+a.world-link { background: #1d4f8a; border-color: #3a6fd8; }
+body.live label:has(#mapSelect), body.live label:has(#seedInput), body.live #editorLink, body.live #resetChamp, body.live #startBtn { display: none; }

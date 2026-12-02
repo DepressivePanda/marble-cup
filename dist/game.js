@@ -2,7 +2,214 @@
 (function () {
 'use strict';
 const __m = {};
+__m['people'] = (function () {
+// Kuličky jako lidé: jména, vzhled, vlastnosti, vývoj s věkem.
+// Kulička žije zhruba desetinu lidského života (~8 let). 1 rok kuličky = 3 sezóny po 100 dnech.
+
+const SEASON_DAYS = 100;
+const YEAR_DAYS = 300;
+
+const NATIONS = {
+  CAN: { name: 'Kanada', first: ['Connor', 'Sidney', 'Nathan', 'Mitch', 'Brayden', 'Cale', 'Ryan', 'Logan', 'Owen', 'Wyatt', 'Jordan', 'Tyler', 'Mason', 'Evan', 'Cole', 'Dylan', 'Shea', 'Brody'], last: ['McDavid', 'Crosby', 'Marner', 'Bedard', 'Point', 'Stone', 'Tavares', 'Bergeron', 'Giroux', 'Doughty', 'Pelletier', 'Tremblay', 'Gagnon', 'Roy', 'Fleury', 'Lafleur', 'Lemieux', 'Morin', 'Hall', 'Seguin'] },
+  USA: { name: 'USA', first: ['Auston', 'Jack', 'Patrick', 'Brady', 'Cole', 'Matthew', 'Quinn', 'Jake', 'Adam', 'Kyle', 'Clayton', 'Chris', 'Zach', 'Trevor', 'Seth', 'Johnny', 'Luke', 'Noah'], last: ['Matthews', 'Eichel', 'Kane', 'Tkachuk', 'Caufield', 'Hughes', 'Guentzel', 'Fox', 'Keller', 'Larkin', 'Miller', 'Parise', 'Suter', 'Oshie', 'Werenski', 'Thompson', 'Connor', 'Hellebuyck', 'Gaudreau', 'Boldy'] },
+  RUS: { name: 'Rusko', first: ['Alexandr', 'Nikita', 'Jevgenij', 'Artěmij', 'Kirill', 'Andrej', 'Vladimir', 'Igor', 'Pavel', 'Dmitrij', 'Ivan', 'Sergej', 'Michail', 'Valerij', 'Ilja', 'Jegor', 'Maxim', 'Vadim'], last: ['Ovečkin', 'Kučerov', 'Malkin', 'Panarin', 'Kaprizov', 'Vasilevskij', 'Šesťorkin', 'Tarasenko', 'Barabanov', 'Dacjuk', 'Fjodorov', 'Bure', 'Larionov', 'Makarov', 'Kovalčuk', 'Tretjak', 'Gusev', 'Michejev', 'Buchnevič', 'Orlov'] },
+  CZE: { name: 'Česko', first: ['Jaromír', 'David', 'Tomáš', 'Jakub', 'Ondřej', 'Martin', 'Dominik', 'Lukáš', 'Filip', 'Radko', 'Roman', 'Patrik', 'Jiří', 'Matěj', 'Vojtěch', 'Petr', 'Adam', 'Michal'], last: ['Jágr', 'Pastrňák', 'Hertl', 'Voráček', 'Krejčí', 'Nečas', 'Hašek', 'Gudas', 'Zacha', 'Kubalík', 'Palát', 'Červenka', 'Sedlák', 'Kempný', 'Vrána', 'Novák', 'Dvořák', 'Svoboda', 'Procházka', 'Kulička'] },
+  SWE: { name: 'Švédsko', first: ['Henrik', 'Erik', 'William', 'Elias', 'Mika', 'Victor', 'Gabriel', 'Rasmus', 'Filip', 'Adrian', 'Lucas', 'Oskar', 'Mattias', 'Nils', 'Jesper', 'Linus', 'Anton', 'Hugo'], last: ['Lundqvist', 'Karlsson', 'Nylander', 'Pettersson', 'Zibanejad', 'Hedman', 'Forsberg', 'Backström', 'Sedin', 'Andersson', 'Ekholm', 'Larsson', 'Lindholm', 'Bratt', 'Raymond', 'Johansson', 'Nilsson', 'Eriksson', 'Holm', 'Berg'] },
+  FIN: { name: 'Finsko', first: ['Teemu', 'Saku', 'Mikko', 'Aleksander', 'Patrik', 'Sebastian', 'Kaapo', 'Juuso', 'Miro', 'Esa', 'Roope', 'Eetu', 'Valtteri', 'Joel', 'Kasperi', 'Lauri', 'Ville', 'Jani'], last: ['Selänne', 'Koivu', 'Rantanen', 'Barkov', 'Laine', 'Aho', 'Kakko', 'Heiskanen', 'Granlund', 'Saros', 'Rask', 'Tolvanen', 'Lehkonen', 'Kapanen', 'Hintz', 'Virtanen', 'Mäkinen', 'Nieminen', 'Korhonen', 'Lindell'] },
+  SVK: { name: 'Slovensko', first: ['Marián', 'Zdeno', 'Peter', 'Miroslav', 'Juraj', 'Šimon', 'Martin', 'Tomáš', 'Richard', 'Pavol', 'Matej', 'Adam', 'Andrej', 'Ladislav', 'Ľubomír', 'Michal', 'Róbert', 'Dávid'], last: ['Hossa', 'Gáborík', 'Chára', 'Šatan', 'Slafkovský', 'Nemec', 'Tatar', 'Halák', 'Pálffy', 'Bondra', 'Šťastný', 'Višňovský', 'Demitra', 'Handzuš', 'Cehlárik', 'Jurčo', 'Kováč', 'Horváth', 'Varga', 'Tóth'] },
+  SUI: { name: 'Švýcarsko', first: ['Roman', 'Nico', 'Kevin', 'Timo', 'Nino', 'Janis', 'Philipp', 'Denis', 'Gaëtan', 'Andres', 'Jonas', 'Luca', 'Dean', 'Yannick', 'Mark', 'Reto', 'Sven', 'Fabrice'], last: ['Josi', 'Hischier', 'Fiala', 'Meier', 'Niederreiter', 'Moser', 'Kurashev', 'Malgin', 'Haas', 'Ambühl', 'Genoni', 'Siegenthaler', 'Bärtschi', 'Andrighetto', 'Suter', 'Weber', 'Streit', 'Berra', 'Brunner', 'Müller'] },
+};
+const NATION_IDS = Object.keys(NATIONS);
+
+const NICKS = ['Blesk', 'Raketa', 'Kometa', 'Drak', 'Tank', 'Myška', 'Šíp', 'Hurikán', 'Kámen', 'Pírko', 'Duch', 'Kladivo', 'Rarášek', 'Profesor', 'Vlk', 'Orel', 'Želva', 'Bouře', 'Jiskra', 'Turbo'];
+
+const TRAITS = [
+  { id: 'fighter', name: 'Bojovnice', desc: 'V soubojích se nevzdává.' },
+  { id: 'calm', name: 'Ledový klid', desc: 'Velké závody ji nerozhodí.' },
+  { id: 'showman', name: 'Hvězda show', desc: 'Miluje publikum, ve finále roste.' },
+  { id: 'nervous', name: 'Nervózní', desc: 'Pod tlakem chybuje.' },
+  { id: 'worker', name: 'Dříčka', desc: 'Pomalu, ale jistě se zlepšuje.' },
+  { id: 'lazy', name: 'Talentovaná lenoška', desc: 'Má na víc, než předvádí.' },
+  { id: 'lucky', name: 'Šťastlivkyně', desc: 'Pasti se jí nějak vyhýbají.' },
+  { id: 'unlucky', name: 'Smolařka', desc: 'Kde je past, tam spadne.' },
+  { id: 'veteran', name: 'Dlouhověká', desc: 'Pozdě stárne.' },
+  { id: 'rocket', name: 'Startovní raketa', desc: 'Skvělé starty z fronty.' },
+];
+
+const ATTRS = [
+  { id: 'speed', name: 'Rychlost', short: 'RYC' },
+  { id: 'accel', name: 'Zrychlení', short: 'ZRY' },
+  { id: 'stamina', name: 'Výdrž', short: 'VÝD' },
+  { id: 'technique', name: 'Technika', short: 'TEC' },
+  { id: 'racecraft', name: 'Souboje', short: 'SOU' },
+  { id: 'nerves', name: 'Psychika', short: 'PSY' },
+];
+
+// oblíbené překážky – kulička na nich jezdí o kus lépe
+const FAV_OBSTACLES = ['zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw', 'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates', 'sieve', 'scale'];
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function gauss(rng) { // Box–Muller
+  const u = Math.max(1e-9, rng.next()), v = rng.next();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+
+// Vygeneruje novou kuličku. parents = [a, b] (volitelně) – dědí se geny.
+function makeMarble(rng, { id, born, nat, parents = null }) {
+  const nation = NATIONS[nat];
+  const pa = parents?.[0], pb = parents?.[1];
+  const first = rng.pick(nation.first);
+  const last = pa && rng.chance(0.85) ? pa.last : rng.pick(nation.last);
+
+  // celkový talent: úzké rozpětí (dospělí jsou si blízko), vzácně zázračné dítě
+  let budget = 66 + gauss(rng) * 5.5;
+  if (pa && pb) budget = 0.45 * ((pa.genes.budget + pb.genes.budget) / 2) + 0.55 * budget;
+  const prodigy = rng.chance(0.025);
+  if (prodigy) budget += rng.range(8, 13);
+  budget = clamp(budget, 48, 92);
+
+  // rozdělení talentu mezi vlastnosti – co přidá jinde, to vezme
+  const raw = ATTRS.map(() => Math.max(0.35, 1 + gauss(rng) * 0.3));
+  const sum = raw.reduce((a, b) => a + b, 0);
+  const pot = {};
+  ATTRS.forEach((a, i) => { pot[a.id] = clamp(Math.round(budget * (raw[i] * ATTRS.length) / sum), 25, 99); });
+
+  // fyzické vlastnosti (dospělé hodnoty)
+  const inh = (k, mean, sd) => (pa && pb ? 0.5 * ((pa.phys[k] + pb.phys[k]) / 2) + 0.5 * (mean + gauss(rng) * sd) : mean + gauss(rng) * sd);
+  const phys = {
+    r: +clamp(inh('r', 20, 1.9), 16, 24).toFixed(1),        // poloměr v px (≈ mm)
+    w: +clamp(inh('w', 1, 0.14), 0.7, 1.35).toFixed(2),     // hmotnost (1 = 20 g)
+    b: +clamp(inh('b', 0.4, 0.08), 0.22, 0.62).toFixed(2),  // pružnost
+  };
+  // vyrovnání: velká a těžká kulička má méně zrychlení a techniky, malá a lehká naopak
+  pot.accel = clamp(Math.round(pot.accel - (phys.w - 1) * 22 - (phys.r - 20) * 1.2), 20, 99);
+  pot.technique = clamp(Math.round(pot.technique - (phys.r - 20) * 1.3 - (phys.b - 0.4) * 25), 20, 99);
+  pot.speed = clamp(Math.round(pot.speed + (phys.w - 1) * 10 + (phys.r - 20) * 0.8), 20, 99);
+  pot.racecraft = clamp(Math.round(pot.racecraft + (phys.w - 1) * 18 + (phys.r - 20) * 1.0), 20, 99);
+
+  const trait = rng.pick(TRAITS).id;
+  const life = clamp(8 + gauss(rng) * 1.1 + (trait === 'veteran' ? 0.8 : 0), 4.5, 11.5);
+  const genes = {
+    budget: +budget.toFixed(1),
+    bloom: +clamp(1.25 + gauss(rng) * 0.25, 0.75, 1.9).toFixed(2),   // věk dozrání (roky)
+    peakEnd: +clamp(3.2 + gauss(rng) * 0.25 + (trait === 'veteran' ? 0.4 : 0), 2.6, 4.2).toFixed(2),
+    decline: +clamp(0.16 + gauss(rng) * 0.04, 0.06, 0.3).toFixed(3),
+    consistency: Math.round(clamp(55 + gauss(rng) * 15, 15, 95)),
+    life: +life.toFixed(2),
+    prodigy,
+  };
+
+  const look = makeLook(rng, pa);
+  return {
+    id, first, last, nick: rng.chance(0.12) ? rng.pick(NICKS) : null, nat,
+    born, died: null, status: 'kid', stable: null,
+    parents: pa && pb ? [pa.id, pb.id] : null, children: [],
+    phys, pot, genes, trait, fav: rng.pick(FAV_OBSTACLES), look,
+    form: 0, ovrHist: [], seasons: [], titles: [], events: [],
+    career: { races: 0, wins: 0, podiums: 0, points: 0 },
+    junior: { races: 0, wins: 0, podiums: 0 },
+    draft: null, retiredAt: null, peak: 0, lastRace: -99,
+  };
+}
+
+const PATTERNS = ['solid', 'stripe', 'swirl', 'dots', 'half', 'ring', 'galaxy', 'cat', 'star', 'split4'];
+function makeLook(rng, parent) {
+  const h = parent && rng.chance(0.6) ? (parent.look.h + rng.range(-25, 25) + 360) % 360 : rng.range(0, 360);
+  return {
+    p: parent && rng.chance(0.4) ? parent.look.p : rng.pick(PATTERNS),
+    h: Math.round(h), s: Math.round(rng.range(45, 90)), l: Math.round(rng.range(38, 60)),
+    h2: Math.round((h + rng.pick([30, 60, 120, 180, 200, 240])) % 360), l2: Math.round(rng.range(55, 85)),
+    seed: rng.int(1, 1e9),
+  };
+}
+
+// ---------------------------------------------------------------- vývoj s věkem
+const ageOf = (m, day) => ((m.died ?? day) - m.born) / YEAR_DAYS;
+
+// 0..1 – jak moc je kulička „vyzrálá“ (děti se hodně liší, dospělí se srovnají)
+function maturity(m, age) {
+  const g = m.genes;
+  const grow = 1 / (1 + Math.exp(-(age - g.bloom) / 0.28));
+  let d = 0.33 + 0.67 * grow;
+  if (age > g.peakEnd) d *= Math.max(0.35, 1 - g.decline * (age - g.peakEnd) - 0.05 * (age - g.peakEnd) ** 2);
+  return d;
+}
+
+// aktuální vlastnosti (s věkem a formou)
+function current(m, day) {
+  const age = ageOf(m, day);
+  const mat = maturity(m, age);
+  const out = {};
+  for (const a of ATTRS) out[a.id] = m.pot[a.id] * mat;
+  // psychika s věkem roste i po vrcholu
+  out.nerves = m.pot.nerves * Math.min(1, 0.45 + age * 0.22);
+  if (m.trait === 'lazy') for (const a of ATTRS) out[a.id] *= 0.94;
+  const grow = 1 / (1 + Math.exp(-(age - m.genes.bloom) / 0.28));
+  const phys = {
+    r: +(m.phys.r * (0.74 + 0.26 * grow)).toFixed(1),
+    w: +(m.phys.w * (0.62 + 0.38 * grow)).toFixed(2),
+    b: m.phys.b,
+  };
+  return { attrs: out, phys, age, mat };
+}
+
+// celkové hodnocení (jako ve sportovních hrách)
+function ovr(m, day) {
+  const c = current(m, day).attrs;
+  return Math.round((c.speed * 1.2 + c.accel * 1.1 + c.stamina * 0.9 + c.technique * 1.1 + c.racecraft * 0.9 + c.nerves * 0.8) / 6);
+}
+
+const fullName = (m) => `${m.first}${m.nick ? ` „${m.nick}“` : ''} ${m.last}`;
+const shortName = (m) => `${m.first[0]}. ${m.last}`;
+const tag = (m) => m.last.normalize('NFD').replace(/[̀-ͯ]/g, '').slice(0, 3).toUpperCase();
+
+function humanAge(age) { return Math.round(age * 10); }
+
+// ---------------------------------------------------------------- vzhled (textura)
+function drawLook(ctx, look, size) {
+  let a = look.seed >>> 0;
+  const rnd = () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const c1 = `hsl(${look.h},${look.s}%,${look.l}%)`;
+  const c2 = `hsl(${look.h2},${Math.min(95, look.s + 10)}%,${look.l2}%)`;
+  const s = size, c = s / 2;
+  ctx.fillStyle = c1; ctx.fillRect(0, 0, s, s);
+  ctx.fillStyle = c2; ctx.strokeStyle = c2;
+  switch (look.p) {
+    case 'stripe': { const n = 3 + Math.floor(rnd() * 3), h = s / (n * 2); for (let i = 0; i < n; i++) ctx.fillRect(0, h * (2 * i + 0.5), s, h); break; }
+    case 'swirl': {
+      ctx.lineWidth = s * 0.09; ctx.lineCap = 'round';
+      for (let k = 0; k < 2; k++) { ctx.beginPath(); for (let t = 0; t < 1; t += 0.02) { const ang = t * 9 + k * Math.PI; ctx.lineTo(c + Math.cos(ang) * t * c, c + Math.sin(ang) * t * c); } ctx.stroke(); }
+      break;
+    }
+    case 'dots': for (let i = 0; i < 14; i++) { ctx.beginPath(); ctx.arc(rnd() * s, rnd() * s, s * (0.04 + rnd() * 0.07), 0, 7); ctx.fill(); } break;
+    case 'half': ctx.fillRect(0, c, s, c); break;
+    case 'ring': ctx.lineWidth = s * 0.12; ctx.beginPath(); ctx.arc(c, c, s * 0.3, 0, 7); ctx.stroke(); ctx.beginPath(); ctx.arc(c, c, s * 0.08, 0, 7); ctx.fill(); break;
+    case 'galaxy': {
+      ctx.fillStyle = `hsl(${look.h},60%,12%)`; ctx.fillRect(0, 0, s, s);
+      for (let i = 0; i < 60; i++) { ctx.fillStyle = rnd() < 0.5 ? c2 : '#fff'; ctx.globalAlpha = 0.4 + rnd() * 0.6; ctx.fillRect(rnd() * s, rnd() * s, s * 0.02, s * 0.02); }
+      ctx.globalAlpha = 0.6; ctx.fillStyle = c1; ctx.beginPath(); ctx.ellipse(c, c, s * 0.45, s * 0.13, 0.6, 0, 7); ctx.fill(); ctx.globalAlpha = 1;
+      break;
+    }
+    case 'cat': { // kočičí oko
+      ctx.fillStyle = 'rgba(255,255,255,0.15)'; ctx.fillRect(0, 0, s, s);
+      ctx.fillStyle = c2; ctx.beginPath(); ctx.moveTo(c, s * 0.05); ctx.quadraticCurveTo(c + s * 0.18, c, c, s * 0.95); ctx.quadraticCurveTo(c - s * 0.18, c, c, s * 0.05); ctx.fill();
+      break;
+    }
+    case 'star': {
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) { const ang = -Math.PI / 2 + (i / 10) * Math.PI * 2, r = i % 2 ? s * 0.16 : s * 0.38; ctx.lineTo(c + Math.cos(ang) * r, c + Math.sin(ang) * r); }
+      ctx.closePath(); ctx.fill(); break;
+    }
+    case 'split4': ctx.fillRect(0, 0, c, c); ctx.fillRect(c, c, c, c); break;
+    default: { const g = ctx.createRadialGradient(c * 0.7, c * 0.7, 0, c, c, c); g.addColorStop(0, c2); g.addColorStop(1, c1); ctx.fillStyle = g; ctx.fillRect(0, 0, s, s); }
+  }
+}
+
+return { SEASON_DAYS, YEAR_DAYS, NATIONS, NATION_IDS, TRAITS, ATTRS, FAV_OBSTACLES, clamp, gauss, makeMarble, makeLook, ageOf, maturity, current, ovr, fullName, shortName, tag, humanAge, drawLook };
+})();
+
 __m['teams'] = (function () {
+const { drawLook } = __m['people'];
 // Týmy – nejlepší hokejové národy. Přidat další tým = přidat řádek + případně vlajku.
 const TEAMS = [
   { id: 'CAN', name: 'Kanada', color: '#d52b1e' },
@@ -102,7 +309,8 @@ function makeMarbleTexture(team, size = 256) {
   const ctx = c.getContext('2d');
   ctx.save();
   ctx.beginPath(); ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2); ctx.clip();
-  drawFlag(ctx, team, size);
+  if (team.look) drawLook(ctx, team.look, size);
+  else drawFlag(ctx, team, size);
   ctx.restore();
   return c;
 }
@@ -122,7 +330,7 @@ __m['maps'] = (function () {
 //   stage: 3      – po každých 3 překážkách se vloží Fronta (čekání + hromadný start)
 // Rozměry, úhly, rychlosti a pozice překážek se VŽDY losují podle seedu.
 //
-// Překážky (15 unikátních):
+// Překážky (17 unikátních):
 //   zigzag      – Klikatice: klikaté rampy
 //   pegs        – Plinko: pole kolíků s „jackpot" odrážečem
 //   spinners    – Vrtule: rotující lopatky
@@ -138,6 +346,8 @@ __m['maps'] = (function () {
 //   switcher    – Výhybka: houpačka posílá na krátkou nebo dlouhou cestu
 //   threeWay    – Tři cesty: zkratka / past s padacími dvířky / oklika
 //   gates       – Semafory: dvířka se otevírají v intervalech
+//   sieve       – Síto: malé kuličky propadnou (zkratka), velké jedou oklikou
+//   scale       – Váha: plošina se propadne jen pod těžkou kuličkou
 // Speciální:
 //   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
 //   random      – náhodná překážka
@@ -145,13 +355,13 @@ __m['maps'] = (function () {
 
 const ALL = [
   'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
-  'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates',
+  'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates', 'sieve', 'scale',
 ];
 
 const MAPS = [
   {
-    id: 'cup', name: '🏆 Velká cena', desc: '15 různých překážek v 5 etapách. Mezi etapami fronta a hromadný start.',
-    pool: ALL, length: [15, 15], unique: true, stage: 3,
+    id: 'cup', name: '🏆 Velká cena', desc: '17 různých překážek v 6 etapách. Mezi etapami fronta a hromadný start.',
+    pool: ALL, length: [17, 17], unique: true, stage: 3,
   },
   {
     id: 'sprint', name: '⚡ Sprint', desc: '6 náhodných překážek, jedna fronta. Rychlý závod.',
@@ -279,6 +489,7 @@ class Builder {
     this.labels = [];
     this.decor = [];        // malé popisky (ZKRATKA, PAST…)
     this.pens = [];         // čekací fronty
+    this.scales = [];       // váhy (otevírají se podle hmotnosti kuličky)
   }
 
   add(body, kind) {
@@ -749,6 +960,101 @@ function gates(b, rng) {
   return y + 40;
 }
 
+// ---------------------------------------------------------------- 16. Síto (projdou jen malé kuličky)
+// Nízký tunel: kulička menší než světlost tunelu projede rovnou (zkratka).
+// Velká se zarazí o strop a čeká na padací dvířka, která ji pustí do dlouhé okliky.
+function sieve(b, rng, p = {}) {
+  const thr = p.thr ?? rng.range(18.5, 21.5);   // poloměr – menší projedou
+  const c = thr * 2;                            // světlost tunelu
+  const s = p.side ?? rng.sign();               // +1 = tunel vede doprava
+  const t = 18, slope = 0.12;
+  const X = (d) => (s > 0 ? L + d : R - d);     // vzdálenost od výchozí stěny → x
+  const y0 = b.y + 40;
+  b.line(X(INNER), y0, X(80), y0 + 100, t, 'ramp');           // přívod k výchozí stěně
+  const fy = y0 + 200;
+  const Y = (d) => fy + d * slope;
+  const dm = INNER * 0.36, dd = 130, dl = dm + dd - 24, dt = dm + dd + 150;
+  b.line(X(0), Y(0), X(dm - 3), Y(dm - 3), t, 'ramp');         // podlaha před tunelem
+  const door = Bodies.rectangle(X(dm) + (s * dd) / 2, Y(dm), dd, 16, { isStatic: true, chamfer: { radius: 7 } });
+  b.add(door, 'door');
+  const P = p.period ?? rng.range(2.0, 2.6), off = rng.range(0, P);
+  b.pivot(door, X(dm), Y(dm), (tt) => Math.atan(slope) * s + s * 1.3 * timedOpen(tt, P, 0.6, off, 0.15));
+  b.circle(X(dm), Y(dm), 8, 'hub');
+  b.line(X(dm + dd + 3), Y(dm + dd + 3), X(dt), Y(dt), t, 'ramp');   // podlaha tunelu
+  const cy = (d) => Y(d) - t / 2 - c - t / 2;                       // strop tunelu
+  b.line(X(dl), cy(dl), X(dt - 30), cy(dt - 30), t, 'grate');
+  b.line(X(dl), cy(dl), X(dl), y0 + (100 * (INNER - dl)) / (INNER - 80) + 22, t, 'wall');
+  b.text(`SÍTO  ⌀ < ${c.toFixed(0)}`, X(dl + 80), cy(dl) - 26, '#e6eeff');
+  const top = Y(dt) + 60;
+  // velké: dlouhá klikatice pod podlahou
+  const dv = dm + dd + 70;                                          // dělicí stěna
+  b.y = Y(dm) + 140;
+  const la = s > 0 ? L : X(dv) + 10, lz = s > 0 ? X(dv) - 10 : R;
+  const endLong = zigzag(b, rng, { left: la, right: lz, count: 5, side: s > 0 ? 1 : 0 });
+  b.text('VELKÉ ↓ OKLIKA', X(dm * 0.5), Y(dm * 0.5) + 50, '#7db4ff');
+  // malé: rovnou dolů
+  const mid = X((dv + INNER) / 2);
+  b.circle(mid - 50, top + 120, 9, 'peg');
+  b.circle(mid + 50, top + 260, 9, 'peg');
+  b.text('MALÉ → ZKRATKA', mid, top + 30, '#5fe08a');
+  const y1 = Math.max(endLong, top + 360);
+  b.line(X(dv), Y(dv) + 20, X(dv), y1 - 50, 20, 'wall');
+  return y1 + 40;
+}
+
+// ---------------------------------------------------------------- 17. Váha (rozhoduje hmotnost)
+// Plošina se propadne jen pod dost těžkou kuličkou. Lehké se po ní odkutálí jinam.
+function scale(b, rng, p = {}) {
+  const thr = p.thr ?? rng.range(0.92, 1.1);    // hmotnost (1 = 20 g)
+  const trap = p.trap ?? rng.chance(0.4);       // true = těžké padají do pasti
+  const s = p.side ?? rng.sign();
+  const t = 18, slope = 0.1, OPEN = 1.25;
+  const y0 = b.y + 40;
+  const xa = s > 0 ? L : R;
+  const cx = xa + s * INNER * 0.5;
+  b.line(s > 0 ? R : L, y0, xa + s * 80, y0 + 120, t, 'ramp');
+  const py = y0 + 240;
+  const len = Math.abs(cx - xa) + 70;
+  const ang = Math.atan(slope) * s;
+  // vytvořeno vodorovně – pivot() ho natočí
+  const plat = Bodies.rectangle(xa + (s * len) / 2, py, len, 18, { isStatic: true, chamfer: { radius: 8 } });
+  b.add(plat, 'scale');
+  const st = { amt: 0, openUntil: -1 };
+  b.pivot(plat, xa, py, () => ang + s * OPEN * st.amt);
+  b.scales.push({ x0: Math.min(xa, xa + s * len), x1: Math.max(xa, xa + s * len), xa, py, slope, thr, state: st, body: plat });
+  b.circle(xa, py, 9, 'hub');
+  b.text(`VÁHA  ≥ ${Math.round(thr * 20)} g`, (xa + cx) / 2, py - 40, '#ffe0a3');
+  const nearTop = py + len * Math.sin(Math.atan(slope) + OPEN) + 50;   // pod otevřenou plošinou
+  const near = { a: s > 0 ? L : cx + 10, z: s > 0 ? cx - 10 : R };      // těžké
+  const far = { a: s > 0 ? cx + 10 : L, z: s > 0 ? R : cx - 10 };       // lehké
+  const nm = (near.a + near.z) / 2, fm = (far.a + far.z) / 2;
+  const ends = [];
+  if (trap) {
+    const ty = nearTop + 40, dl = near.z - near.a - 6;
+    const dx = s > 0 ? near.a + 3 : near.z - 3;
+    const door = Bodies.rectangle(dx + (s * dl) / 2, ty, dl, 16, { isStatic: true, chamfer: { radius: 7 } });
+    b.add(door, 'door');
+    const P = rng.range(4, 5.5), off = rng.range(0, P);
+    b.pivot(door, dx, ty, (tt) => s * 1.35 * timedOpen(tt, P, 1.1, off));
+    b.circle(dx, ty, 8, 'hub');
+    ends.push(ty + dl + 60);
+    b.text('TĚŽKÉ ↓ PAST', nm, nearTop - 10, '#ff6b6b');
+    b.circle(fm - 40, py + 360, 9, 'peg'); b.circle(fm + 40, py + 480, 9, 'peg');
+    ends.push(py + 560);
+    b.text('LEHKÉ → ZKRATKA', fm, py + 200, '#5fe08a');
+  } else {
+    b.circle(nm - 40, nearTop + 60, 9, 'peg'); b.circle(nm + 40, nearTop + 160, 9, 'peg');
+    ends.push(nearTop + 240);
+    b.text('TĚŽKÉ ↓ ZKRATKA', nm, nearTop - 10, '#5fe08a');
+    b.y = py + 220;
+    ends.push(zigzag(b, rng, { left: far.a, right: far.z, count: 5 }));
+    b.text('LEHKÉ → OKLIKA', fm, py + 200, '#7db4ff');
+  }
+  const y1 = Math.max(...ends);
+  b.line(cx, py + Math.sqrt(len * len - (len - 70) ** 2) + 30, cx, y1 - 50, 20, 'wall');
+  return y1 + 40;
+}
+
 // ---------------------------------------------------------------- Fronta (čekání + hromadný start)
 function queue(b, rng) {
   const s = rng.sign();                 // +1 = fronta vede doprava
@@ -808,6 +1114,8 @@ const SEGMENTS = {
   switcher: { name: 'Výhybka', fn: switcher },
   threeWay: { name: 'Tři cesty', fn: threeWay },
   gates: { name: 'Semafory', fn: gates },
+  sieve: { name: 'Síto', fn: sieve },
+  scale: { name: 'Váha', fn: scale },
   queue: { name: 'Fronta', fn: queue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
@@ -865,7 +1173,7 @@ function buildTrack(sequence, rng) {
 
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
-    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, gate, finishY, top, bottom, starts,
+    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, gate, finishY, top, bottom, starts,
   };
 }
 
@@ -919,13 +1227,19 @@ class Race {
     const order = rng.shuffle(this.teams);
     this.marbles = order.map((team, i) => {
       const s = t.starts[i];
-      const body = Bodies.circle(s.x, s.y, MARBLE_R, {
+      // vlastnosti kuličky (světový režim); národní týmy mají výchozí hodnoty
+      const r = team.radius ?? MARBLE_R;
+      const weight = team.weight ?? 1;
+      const perf = team.perf || null;
+      const body = Bodies.circle(s.x, s.y, r, {
         // tření 0: Matter.js jinak valení kuliček nesmyslně brzdí (rotace se dopočítává vizuálně)
-        restitution: 0.4, friction: 0, frictionStatic: 0, frictionAir: 0.0012, density: 0.004, label: 'marble',
+        restitution: team.bounce ?? 0.4, friction: 0, frictionStatic: 0,
+        frictionAir: perf ? 0.0012 * (1.35 - 0.7 * perf.speed) : 0.0012,
+        density: 0.004 * weight * (MARBLE_R / r) ** 2, label: 'marble',
       });
       body.kind = 'marble';
       const m = {
-        team, body, roll: rng.range(0, Math.PI * 2), best: s.y, lastProgress: 0,
+        team, body, r, weight, perf, roll: rng.range(0, Math.PI * 2), best: s.y, lastProgress: 0,
         finished: false, finishTime: null, rank: null, trail: [], nudges: 0, pens: new Set(), waiting: false,
       };
       body.marble = m;
@@ -975,6 +1289,7 @@ class Race {
   step() {
     if (this.state === 'ready') return;
     const dt = STEP_MS / 1000;
+    this.updateScales(dt);
     for (const k of this.track.kinematic) k.update(this.time);
     Engine.update(this.engine, STEP_MS);
     this.time += dt;
@@ -986,14 +1301,15 @@ class Race {
       const b = m.body;
       const vx = b.position.x - b.positionPrev.x, vy = b.position.y - b.positionPrev.y;
       const v = Math.hypot(vx, vy);
-      m.roll += vx / MARBLE_R;
+      m.roll += vx / m.r;
+      if (m.perf && !m.finished && !m.waiting) this.propel(m, vx, vy, v);
       if (v > MAX_STEP_DIST) {
         const s = MAX_STEP_DIST / v;
         b.positionPrev.x = b.position.x - vx * s;
         b.positionPrev.y = b.position.y - vy * s;
       }
       if (b.position.x < WALL - 5 || b.position.x > WORLD_W - WALL + 5 || b.position.y < this.track.top) {
-        const x = Math.min(Math.max(b.position.x, WALL + 40), WORLD_W - WALL - 40);
+        const x = Math.min(Math.max(b.position.x, WALL + m.r + 20), WORLD_W - WALL - m.r - 20);
         Body.setPosition(b, { x, y: Math.max(b.position.y, this.track.top + 60) });
         Body.setVelocity(b, { x: 0, y: 0 });
       }
@@ -1037,6 +1353,35 @@ class Race {
         for (const m of this.marbles) if (!m.finished) m.dnf = true;
         this.feed.push({ type: 'end' });
       }
+    }
+  }
+
+  // Výkon kuličky: zrychlení (tah ve směru pohybu) slábne s únavou podle výdrže
+  propel(m, vx, vy, v) {
+    const p = m.perf;
+    const fatigue = Math.min(1, this.time / (70 + 140 * p.stamina));
+    const k = 0.05 * p.accel * (1 - 0.55 * fatigue) * (v < 2.5 ? 1 : 0.35);
+    if (k <= 0 || v < 0.05) return;
+    const f = m.body.mass * 0.001 * k;
+    Body.applyForce(m.body, m.body.position, { x: (vx / v) * f, y: (vy / v) * f });
+  }
+
+  // Váhy: plošina se otevře, jen když na ní leží dost těžká kulička
+  updateScales(dt) {
+    for (const sc of this.track.scales || []) {
+      const st = sc.state;
+      if (st.amt < 0.05) {
+        for (const m of this.marbles) {
+          if (m.finished) continue;
+          const p = m.body.position;
+          if ((p.x - sc.x0) * (p.x - sc.x1) > 0) continue;
+          const py = sc.py + Math.abs(p.x - sc.xa) * sc.slope;
+          if (p.y < py - m.r - 16 || p.y > py) continue;
+          if (m.weight >= sc.thr) { st.openUntil = this.time + 0.9; sc.flash = 1; break; }
+        }
+      }
+      const target = this.time < st.openUntil ? 1 : 0;
+      st.amt += Math.max(-dt * 2.5, Math.min(dt * 5, target - st.amt));
     }
   }
 
@@ -1153,6 +1498,8 @@ const STYLE = {
   pendulum:{ fill: '#c0c8d8', stroke: '#ffffff' },
   drum:    { fill: '#3aa0ff', stroke: '#b5dcff' },
   door:    { fill: '#ff5a5a', stroke: '#ffc2c2' },
+  scale:   { fill: '#c98a2b', stroke: '#ffe0a3' },
+  grate:   { fill: '#9fb1d6', stroke: '#e6eeff' },
   floor:   { fill: '#6b5a2a', stroke: '#ffb627' },
 };
 
@@ -1343,7 +1690,7 @@ class Renderer {
       ctx.strokeStyle = m.team.color; ctx.lineCap = 'round';
       for (let i = 1; i < m.trail.length; i++) {
         ctx.globalAlpha = (i / m.trail.length) * 0.35;
-        ctx.lineWidth = (i / m.trail.length) * MARBLE_R * 1.2;
+        ctx.lineWidth = (i / m.trail.length) * m.r * 1.2;
         ctx.beginPath(); ctx.moveTo(m.trail[i - 1].x, m.trail[i - 1].y); ctx.lineTo(m.trail[i].x, m.trail[i].y); ctx.stroke();
       }
     }
@@ -1401,7 +1748,7 @@ class Renderer {
   }
 
   drawMarble(m) {
-    const ctx = this.ctx, b = m.body, r = MARBLE_R;
+    const ctx = this.ctx, b = m.body, r = m.r;
     const x = b.position.x, y = b.position.y;
     // stín
     ctx.beginPath(); ctx.arc(x + 3, y + 4, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
@@ -1421,7 +1768,7 @@ class Renderer {
     // jmenovka
     if (this.cam.scale > 0.3) {
       const pos = this.race.standings().indexOf(m) + 1;
-      const label = `${pos}. ${m.team.id}`;
+      const label = `${pos}. ${m.team.short || m.team.id}`;
       const fs = Math.max(14, 13 / this.cam.scale);
       ctx.font = `bold ${fs}px Segoe UI, sans-serif`;
       const w = ctx.measureText(label).width + 10;
@@ -1643,7 +1990,11 @@ let speed = 1;
 let countdown = 0;
 let acc = 0;
 let resultsShown = false;
-const flags = Object.fromEntries(TEAMS.map((t) => [t.id, flagDataUrl(t)]));
+// Živý závod ze Světa kuliček (world.html) – účastníci a trať přicházejí přes localStorage
+const LIVE_KEY = 'marble-live-race', LIVE_RESULT_KEY = 'marble-live-result';
+const live = new URLSearchParams(location.search).get('live') ? (() => { try { return JSON.parse(localStorage.getItem(LIVE_KEY)); } catch { return null; } })() : null;
+const RACERS = live ? live.racers : TEAMS;
+const flags = Object.fromEntries(RACERS.map((t) => [t.id, flagDataUrl(t)]));
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -1710,10 +2061,11 @@ $('resetChamp').onclick = () => {
 
 // ---------------------------------------------------------------- závod
 function startRace(opts = {}) {
-  const map = allMaps().find((m) => m.id === $('mapSelect').value) || MAPS[0];
-  let seed = opts.seed ?? $('seedInput').value.trim();
+  const map = live ? { id: 'live', name: live.title, desc: `📍 ${live.venue} · živý přenos ze Světa kuliček`, sequence: live.seq }
+    : allMaps().find((m) => m.id === $('mapSelect').value) || MAPS[0];
+  let seed = live ? live.seed : opts.seed ?? $('seedInput').value.trim();
   if (!seed) seed = randomSeed();
-  race = new Race({ map, seed, teams: TEAMS });
+  race = new Race({ map, seed, teams: RACERS });
   renderer.setRace(race);
   if (renderer.mode === 'free') setCamera('auto');
   $('seedLabel').textContent = `${map.name} · seed: ${seed}`;
@@ -1727,9 +2079,11 @@ function startRace(opts = {}) {
   resultsShown = false;
   countdown = 3;
   acc = 0;
-  const url = new URL(location.href);
-  url.searchParams.set('map', map.id); url.searchParams.set('seed', seed);
-  history.replaceState(null, '', url);
+  if (!live) {
+    const url = new URL(location.href);
+    url.searchParams.set('map', map.id); url.searchParams.set('seed', seed);
+    history.replaceState(null, '', url);
+  }
 }
 
 function fmtTime(t) {
@@ -1897,6 +2251,7 @@ function renderChamp() {
 }
 
 function showResults() {
+  if (live) return showLiveResults();
   awardPoints();
   const list = race.standings();
   const winnerT = race.finishOrder[0]?.finishTime;
@@ -1911,6 +2266,25 @@ function showResults() {
   $('results').classList.remove('hidden');
   $('nextRace').onclick = () => { $('seedInput').value = ''; startRace(); };
   $('replayRace').onclick = () => startRace({ seed: race.seed });
+  $('closeResults').onclick = () => $('results').classList.add('hidden');
+}
+
+// výsledek živého závodu → zpět do světa
+function showLiveResults() {
+  const list = race.standings();
+  const winnerT = race.finishOrder[0]?.finishTime;
+  localStorage.setItem(LIVE_RESULT_KEY, JSON.stringify({
+    raceId: live.raceId, day: live.day, order: list.map((m) => m.team.wid), times: list.map((m) => (m.finished ? +m.finishTime.toFixed(2) : null)),
+  }));
+  const medals = ['🥇', '🥈', '🥉'];
+  const rows = list.map((m, i) => `<tr><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" style="vertical-align:middle" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
+    <td>${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td><td>+${POINTS[i] || 0} b.</td></tr>`).join('');
+  $('results').innerHTML = `<div class="box"><h2>🏁 Vítězka: ${esc(list[0].team.name)}</h2>
+    <div class="podium">${esc(live.title)} · 📍 ${esc(live.venue)}</div>
+    <table>${rows}</table>
+    <div class="buttons"><button class="primary" id="backWorld">🌍 Zapsat výsledek a zpět do světa</button><button id="closeResults">Zavřít</button></div></div>`;
+  $('results').classList.remove('hidden');
+  $('backWorld').onclick = () => { location.href = 'world.html'; };
   $('closeResults').onclick = () => $('results').classList.add('hidden');
 }
 
@@ -1954,12 +2328,19 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-renderChamp();
+if (live) {
+  document.body.classList.add('live');
+  $('intro').querySelector('h1').textContent = live.title;
+  $('intro').querySelector('p').innerHTML = `📍 ${esc(live.venue)} · živý přenos ze Světa kuliček<br>Výsledek se zapíše do světa místo simulace.`;
+  $('champ').innerHTML = `<tr><td style="text-align:left">${RACERS.map((r) => `<div style="padding:3px 0"><img class="flag" style="width:16px;height:16px;vertical-align:-3px" src="${flags[r.id]}"> ${esc(r.name)} <span class="muted">⌀${(r.radius * 2).toFixed(0)} · ${(r.weight * 20).toFixed(1)} g</span></div>`).join('')}<p><a href="world.html" style="color:#ffb627">← zpět do světa bez závodu</a></p></td></tr>`;
+  document.querySelector('aside.right h3:nth-of-type(2)').firstChild.textContent = 'Startovka ';
+  startRace();
+} else renderChamp();
 requestAnimationFrame(frame);
-if (params.get('seed') || params.get('autostart') || sharedId) startRace();
+if (!live && (params.get('seed') || params.get('autostart') || sharedId)) startRace();
 
 // pro ladění v konzoli
-window.marble = { get race() { return race; }, startRace, renderer };
+window.marble = { get race() { return race; }, startRace, renderer, showResults };
 
 return {  };
 })();

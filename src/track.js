@@ -20,6 +20,7 @@ class Builder {
     this.labels = [];
     this.decor = [];        // malé popisky (ZKRATKA, PAST…)
     this.pens = [];         // čekací fronty
+    this.scales = [];       // váhy (otevírají se podle hmotnosti kuličky)
   }
 
   add(body, kind) {
@@ -490,6 +491,101 @@ function gates(b, rng) {
   return y + 40;
 }
 
+// ---------------------------------------------------------------- 16. Síto (projdou jen malé kuličky)
+// Nízký tunel: kulička menší než světlost tunelu projede rovnou (zkratka).
+// Velká se zarazí o strop a čeká na padací dvířka, která ji pustí do dlouhé okliky.
+function sieve(b, rng, p = {}) {
+  const thr = p.thr ?? rng.range(18.5, 21.5);   // poloměr – menší projedou
+  const c = thr * 2;                            // světlost tunelu
+  const s = p.side ?? rng.sign();               // +1 = tunel vede doprava
+  const t = 18, slope = 0.12;
+  const X = (d) => (s > 0 ? L + d : R - d);     // vzdálenost od výchozí stěny → x
+  const y0 = b.y + 40;
+  b.line(X(INNER), y0, X(80), y0 + 100, t, 'ramp');           // přívod k výchozí stěně
+  const fy = y0 + 200;
+  const Y = (d) => fy + d * slope;
+  const dm = INNER * 0.36, dd = 130, dl = dm + dd - 24, dt = dm + dd + 150;
+  b.line(X(0), Y(0), X(dm - 3), Y(dm - 3), t, 'ramp');         // podlaha před tunelem
+  const door = Bodies.rectangle(X(dm) + (s * dd) / 2, Y(dm), dd, 16, { isStatic: true, chamfer: { radius: 7 } });
+  b.add(door, 'door');
+  const P = p.period ?? rng.range(2.0, 2.6), off = rng.range(0, P);
+  b.pivot(door, X(dm), Y(dm), (tt) => Math.atan(slope) * s + s * 1.3 * timedOpen(tt, P, 0.6, off, 0.15));
+  b.circle(X(dm), Y(dm), 8, 'hub');
+  b.line(X(dm + dd + 3), Y(dm + dd + 3), X(dt), Y(dt), t, 'ramp');   // podlaha tunelu
+  const cy = (d) => Y(d) - t / 2 - c - t / 2;                       // strop tunelu
+  b.line(X(dl), cy(dl), X(dt - 30), cy(dt - 30), t, 'grate');
+  b.line(X(dl), cy(dl), X(dl), y0 + (100 * (INNER - dl)) / (INNER - 80) + 22, t, 'wall');
+  b.text(`SÍTO  ⌀ < ${c.toFixed(0)}`, X(dl + 80), cy(dl) - 26, '#e6eeff');
+  const top = Y(dt) + 60;
+  // velké: dlouhá klikatice pod podlahou
+  const dv = dm + dd + 70;                                          // dělicí stěna
+  b.y = Y(dm) + 140;
+  const la = s > 0 ? L : X(dv) + 10, lz = s > 0 ? X(dv) - 10 : R;
+  const endLong = zigzag(b, rng, { left: la, right: lz, count: 5, side: s > 0 ? 1 : 0 });
+  b.text('VELKÉ ↓ OKLIKA', X(dm * 0.5), Y(dm * 0.5) + 50, '#7db4ff');
+  // malé: rovnou dolů
+  const mid = X((dv + INNER) / 2);
+  b.circle(mid - 50, top + 120, 9, 'peg');
+  b.circle(mid + 50, top + 260, 9, 'peg');
+  b.text('MALÉ → ZKRATKA', mid, top + 30, '#5fe08a');
+  const y1 = Math.max(endLong, top + 360);
+  b.line(X(dv), Y(dv) + 20, X(dv), y1 - 50, 20, 'wall');
+  return y1 + 40;
+}
+
+// ---------------------------------------------------------------- 17. Váha (rozhoduje hmotnost)
+// Plošina se propadne jen pod dost těžkou kuličkou. Lehké se po ní odkutálí jinam.
+function scale(b, rng, p = {}) {
+  const thr = p.thr ?? rng.range(0.92, 1.1);    // hmotnost (1 = 20 g)
+  const trap = p.trap ?? rng.chance(0.4);       // true = těžké padají do pasti
+  const s = p.side ?? rng.sign();
+  const t = 18, slope = 0.1, OPEN = 1.25;
+  const y0 = b.y + 40;
+  const xa = s > 0 ? L : R;
+  const cx = xa + s * INNER * 0.5;
+  b.line(s > 0 ? R : L, y0, xa + s * 80, y0 + 120, t, 'ramp');
+  const py = y0 + 240;
+  const len = Math.abs(cx - xa) + 70;
+  const ang = Math.atan(slope) * s;
+  // vytvořeno vodorovně – pivot() ho natočí
+  const plat = Bodies.rectangle(xa + (s * len) / 2, py, len, 18, { isStatic: true, chamfer: { radius: 8 } });
+  b.add(plat, 'scale');
+  const st = { amt: 0, openUntil: -1 };
+  b.pivot(plat, xa, py, () => ang + s * OPEN * st.amt);
+  b.scales.push({ x0: Math.min(xa, xa + s * len), x1: Math.max(xa, xa + s * len), xa, py, slope, thr, state: st, body: plat });
+  b.circle(xa, py, 9, 'hub');
+  b.text(`VÁHA  ≥ ${Math.round(thr * 20)} g`, (xa + cx) / 2, py - 40, '#ffe0a3');
+  const nearTop = py + len * Math.sin(Math.atan(slope) + OPEN) + 50;   // pod otevřenou plošinou
+  const near = { a: s > 0 ? L : cx + 10, z: s > 0 ? cx - 10 : R };      // těžké
+  const far = { a: s > 0 ? cx + 10 : L, z: s > 0 ? R : cx - 10 };       // lehké
+  const nm = (near.a + near.z) / 2, fm = (far.a + far.z) / 2;
+  const ends = [];
+  if (trap) {
+    const ty = nearTop + 40, dl = near.z - near.a - 6;
+    const dx = s > 0 ? near.a + 3 : near.z - 3;
+    const door = Bodies.rectangle(dx + (s * dl) / 2, ty, dl, 16, { isStatic: true, chamfer: { radius: 7 } });
+    b.add(door, 'door');
+    const P = rng.range(4, 5.5), off = rng.range(0, P);
+    b.pivot(door, dx, ty, (tt) => s * 1.35 * timedOpen(tt, P, 1.1, off));
+    b.circle(dx, ty, 8, 'hub');
+    ends.push(ty + dl + 60);
+    b.text('TĚŽKÉ ↓ PAST', nm, nearTop - 10, '#ff6b6b');
+    b.circle(fm - 40, py + 360, 9, 'peg'); b.circle(fm + 40, py + 480, 9, 'peg');
+    ends.push(py + 560);
+    b.text('LEHKÉ → ZKRATKA', fm, py + 200, '#5fe08a');
+  } else {
+    b.circle(nm - 40, nearTop + 60, 9, 'peg'); b.circle(nm + 40, nearTop + 160, 9, 'peg');
+    ends.push(nearTop + 240);
+    b.text('TĚŽKÉ ↓ ZKRATKA', nm, nearTop - 10, '#5fe08a');
+    b.y = py + 220;
+    ends.push(zigzag(b, rng, { left: far.a, right: far.z, count: 5 }));
+    b.text('LEHKÉ → OKLIKA', fm, py + 200, '#7db4ff');
+  }
+  const y1 = Math.max(...ends);
+  b.line(cx, py + Math.sqrt(len * len - (len - 70) ** 2) + 30, cx, y1 - 50, 20, 'wall');
+  return y1 + 40;
+}
+
 // ---------------------------------------------------------------- Fronta (čekání + hromadný start)
 function queue(b, rng) {
   const s = rng.sign();                 // +1 = fronta vede doprava
@@ -549,6 +645,8 @@ export const SEGMENTS = {
   switcher: { name: 'Výhybka', fn: switcher },
   threeWay: { name: 'Tři cesty', fn: threeWay },
   gates: { name: 'Semafory', fn: gates },
+  sieve: { name: 'Síto', fn: sieve },
+  scale: { name: 'Váha', fn: scale },
   queue: { name: 'Fronta', fn: queue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
@@ -606,6 +704,6 @@ export function buildTrack(sequence, rng) {
 
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
-    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, gate, finishY, top, bottom, starts,
+    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, gate, finishY, top, bottom, starts,
   };
 }

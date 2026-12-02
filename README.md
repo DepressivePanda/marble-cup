@@ -7,21 +7,38 @@ Spustíš závod – a od té chvíle rozhoduje jen náhoda a fyzika.
 
 **Hrát online:** https://depressivepanda.github.io/marble-cup/
 
-**Hrát z počítače:** dvojklik na **`Marble Cup.bat`** (nebo přímo na `index.html`). Editor map: **`Editor map.bat`**.
+**Hrát z počítače:** dvojklik na **`Marble Cup.bat`** (nebo přímo na `index.html`). Editor map: **`Editor map.bat`**. Svět kuliček: **`Svet kulicek.bat`**.
 Funguje to bez instalace a bez internetu.
 
 ## Funkce
-- **15 různých překážek**: Klikatice, Plinko, Vrtule, Trychtýř, Pinball, Písty, Mlýnek, Houpačky,
+- **17 různých překážek**: Klikatice, Plinko, Vrtule, Trychtýř, Pinball, Písty, Mlýnek, Houpačky,
   Rozdvojka (oklika × loterie), Kyvadla, Buben, Děravá patra, Výhybka (dlouhá × krátká), Tři cesty
-  (zkratka × past × oklika) a Semafory
+  (zkratka × past × oklika), Semafory, **Síto** (malé kuličky projedou nízkým tunelem, velké jedou oklikou)
+  a **Váha** (plošina se propadne jen pod těžkou kuličkou – do zkratky, nebo do pasti)
 - **Etapy**: po každých 3 překážkách čekací fronta – kuličky se seřadí, otevře se podlaha a všechny vyrazí naráz
 - Zkratky, slepé cesty a pasti – předjíždění a zázraky z posledního místa až do cíle
-- Mapy: 🏆 Velká cena (všech 15 překážek, každá jednou), ⚡ Sprint, 🎲 Náhodná, 🔀 Zkratky a pasti, 🏭 Továrna, 🔥 Chaos
+- Mapy: 🏆 Velká cena (všech 17 překážek, každá jednou), ⚡ Sprint, 🎲 Náhodná, 🔀 Zkratky a pasti, 🏭 Továrna, 🔥 Chaos
 - Živé pořadí vlevo, které se v reálném čase přeskupuje (▲▼), komentář a bannery (vedení, fronta, hromadný start, cíl, fotofiniš)
 - Zpomalovačka při těsném souboji před cílem, velké kuličky s vlajkou a zkratkou země
 - Seed – stejný seed = přesně stejný závod (např. `?map=cup&seed=puk-1234`)
 - Minimapa, kamera (čelo / celé pole / vybraný tým / volná), šampionát s body 10-8-6-5-4-3-2-1
 - Rychlost ½× – 4×
+
+## 🌍 Svět kuliček
+Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lidé:
+- každá má jméno, národnost, vzhled, **velikost, váhu, pružnost**, 6 vlastností (rychlost, zrychlení, výdrž, technika,
+  souboje, psychika), povahu a oblíbenou překážku; vlastnosti jsou vyvážené (velká/těžká = rychlejší a silnější v soubojích,
+  ale horší zrychlení a technika, a neprojede Sítem),
+- kulička žije ~8 let (desetina lidského života), 1 její rok = 3 sezóny po 100 dnech; každý den se rodí a umírají,
+  potomci dědí geny i vzhled rodičů,
+- v dětství jsou obrovské rozdíly (kdo dřív dozraje, vyhrává), v dospělosti se vlastnosti srovnají; občas se narodí zázračné dítě,
+- **Žáci → Dorost → draft → profi stáje** (24 stájí, Extraliga / 1. liga / 2. liga s postupy a sestupy), amatéři, konec kariéry, důchod,
+- **Zlatý pohár** (vyřazovací), **Mistrovství světa národů**, ocenění Kulička roku, Nováček roku, Talent roku…,
+- zprávy, životní příběh každé kuličky, statistiky po sezónách, historie, rekordy, rodokmen,
+- závody se počítají na pozadí; **kterýkoli dnešní závod si pustíš naživo ve fyzice** (s velikostí, váhou a výkonem kuliček)
+  a jeho skutečný výsledek se zapíše do světa.
+
+Svět se ukládá v prohlížeči (localStorage).
 
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):

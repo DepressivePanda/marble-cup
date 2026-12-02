@@ -19,7 +19,7 @@ const SIZES = {
 const sizes = { peg: 8, bumper: 26, spinner: 120, cross: 120, seesaw: 300 };
 const ICONS = {
   zigzag: '〰', pegs: '⁘', spinners: '✢', funnel: '⏷', bumpers: '⬤', pistons: '⇆', paddleWheel: '✺', seesaw: '⚖', split: '⑂',
-  pendulums: '🔨', drum: '◎', shelves: '☰', switcher: '⤨', threeWay: '⫚', gates: '🚦', queue: '⏸', random: '🎲', custom: '✏️',
+  pendulums: '🔨', drum: '◎', shelves: '☰', switcher: '⤨', threeWay: '⫚', gates: '🚦', sieve: '▦', scale: '⚖️', queue: '⏸', random: '🎲', custom: '✏️',
 };
 const DESCS = {
   zigzag: 'Klikaté rampy ze strany na stranu.', pegs: 'Pole kolíků (plinko) s jackpot odrážečem.', spinners: 'Rotující vrtule.',
@@ -27,7 +27,7 @@ const DESCS = {
   paddleWheel: 'Mlýnek s lopatkami.', seesaw: 'Houpačky.', split: 'Rozdvojka – oklika vs. loterie.',
   pendulums: 'Kyvadla – kladiva shazují kuličky zpátky.', drum: 'Rotující buben – kdo vleze dovnitř, točí se.',
   shelves: 'Děravá patra – díry jsou zkratky.', switcher: 'Výhybka – houpačka pošle na krátkou nebo dlouhou cestu.',
-  threeWay: 'Tři cesty – zkratka, past s padacími dvířky, oklika.', gates: 'Semafory – dvířka se otevírají v intervalech.',
+  threeWay: 'Tři cesty – zkratka, past s padacími dvířky, oklika.', gates: 'Semafory – dvířka se otevírají v intervalech.', sieve: 'Síto – malé kuličky propadnou zkratkou, velké jedou oklikou.', scale: 'Váha – plošina se propadne jen pod těžkou kuličkou.',
   queue: 'Fronta – kuličky se seřadí v pořadí příjezdu a pak vyrazí hromadně.',
   random: 'Při každém závodě jiný náhodný segment.',
 };

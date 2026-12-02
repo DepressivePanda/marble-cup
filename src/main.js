@@ -18,7 +18,11 @@ let speed = 1;
 let countdown = 0;
 let acc = 0;
 let resultsShown = false;
-const flags = Object.fromEntries(TEAMS.map((t) => [t.id, flagDataUrl(t)]));
+// Živý závod ze Světa kuliček (world.html) – účastníci a trať přicházejí přes localStorage
+const LIVE_KEY = 'marble-live-race', LIVE_RESULT_KEY = 'marble-live-result';
+const live = new URLSearchParams(location.search).get('live') ? (() => { try { return JSON.parse(localStorage.getItem(LIVE_KEY)); } catch { return null; } })() : null;
+const RACERS = live ? live.racers : TEAMS;
+const flags = Object.fromEntries(RACERS.map((t) => [t.id, flagDataUrl(t)]));
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -85,10 +89,11 @@ $('resetChamp').onclick = () => {
 
 // ---------------------------------------------------------------- závod
 function startRace(opts = {}) {
-  const map = allMaps().find((m) => m.id === $('mapSelect').value) || MAPS[0];
-  let seed = opts.seed ?? $('seedInput').value.trim();
+  const map = live ? { id: 'live', name: live.title, desc: `📍 ${live.venue} · živý přenos ze Světa kuliček`, sequence: live.seq }
+    : allMaps().find((m) => m.id === $('mapSelect').value) || MAPS[0];
+  let seed = live ? live.seed : opts.seed ?? $('seedInput').value.trim();
   if (!seed) seed = randomSeed();
-  race = new Race({ map, seed, teams: TEAMS });
+  race = new Race({ map, seed, teams: RACERS });
   renderer.setRace(race);
   if (renderer.mode === 'free') setCamera('auto');
   $('seedLabel').textContent = `${map.name} · seed: ${seed}`;
@@ -102,9 +107,11 @@ function startRace(opts = {}) {
   resultsShown = false;
   countdown = 3;
   acc = 0;
-  const url = new URL(location.href);
-  url.searchParams.set('map', map.id); url.searchParams.set('seed', seed);
-  history.replaceState(null, '', url);
+  if (!live) {
+    const url = new URL(location.href);
+    url.searchParams.set('map', map.id); url.searchParams.set('seed', seed);
+    history.replaceState(null, '', url);
+  }
 }
 
 function fmtTime(t) {
@@ -272,6 +279,7 @@ function renderChamp() {
 }
 
 function showResults() {
+  if (live) return showLiveResults();
   awardPoints();
   const list = race.standings();
   const winnerT = race.finishOrder[0]?.finishTime;
@@ -286,6 +294,25 @@ function showResults() {
   $('results').classList.remove('hidden');
   $('nextRace').onclick = () => { $('seedInput').value = ''; startRace(); };
   $('replayRace').onclick = () => startRace({ seed: race.seed });
+  $('closeResults').onclick = () => $('results').classList.add('hidden');
+}
+
+// výsledek živého závodu → zpět do světa
+function showLiveResults() {
+  const list = race.standings();
+  const winnerT = race.finishOrder[0]?.finishTime;
+  localStorage.setItem(LIVE_RESULT_KEY, JSON.stringify({
+    raceId: live.raceId, day: live.day, order: list.map((m) => m.team.wid), times: list.map((m) => (m.finished ? +m.finishTime.toFixed(2) : null)),
+  }));
+  const medals = ['🥇', '🥈', '🥉'];
+  const rows = list.map((m, i) => `<tr><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" style="vertical-align:middle" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
+    <td>${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td><td>+${POINTS[i] || 0} b.</td></tr>`).join('');
+  $('results').innerHTML = `<div class="box"><h2>🏁 Vítězka: ${esc(list[0].team.name)}</h2>
+    <div class="podium">${esc(live.title)} · 📍 ${esc(live.venue)}</div>
+    <table>${rows}</table>
+    <div class="buttons"><button class="primary" id="backWorld">🌍 Zapsat výsledek a zpět do světa</button><button id="closeResults">Zavřít</button></div></div>`;
+  $('results').classList.remove('hidden');
+  $('backWorld').onclick = () => { location.href = 'world.html'; };
   $('closeResults').onclick = () => $('results').classList.add('hidden');
 }
 
@@ -329,9 +356,16 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-renderChamp();
+if (live) {
+  document.body.classList.add('live');
+  $('intro').querySelector('h1').textContent = live.title;
+  $('intro').querySelector('p').innerHTML = `📍 ${esc(live.venue)} · živý přenos ze Světa kuliček<br>Výsledek se zapíše do světa místo simulace.`;
+  $('champ').innerHTML = `<tr><td style="text-align:left">${RACERS.map((r) => `<div style="padding:3px 0"><img class="flag" style="width:16px;height:16px;vertical-align:-3px" src="${flags[r.id]}"> ${esc(r.name)} <span class="muted">⌀${(r.radius * 2).toFixed(0)} · ${(r.weight * 20).toFixed(1)} g</span></div>`).join('')}<p><a href="world.html" style="color:#ffb627">← zpět do světa bez závodu</a></p></td></tr>`;
+  document.querySelector('aside.right h3:nth-of-type(2)').firstChild.textContent = 'Startovka ';
+  startRace();
+} else renderChamp();
 requestAnimationFrame(frame);
-if (params.get('seed') || params.get('autostart') || sharedId) startRace();
+if (!live && (params.get('seed') || params.get('autostart') || sharedId)) startRace();
 
 // pro ladění v konzoli
-window.marble = { get race() { return race; }, startRace, renderer };
+window.marble = { get race() { return race; }, startRace, renderer, showResults };

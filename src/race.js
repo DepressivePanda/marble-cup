@@ -45,13 +45,19 @@ export class Race {
     const order = rng.shuffle(this.teams);
     this.marbles = order.map((team, i) => {
       const s = t.starts[i];
-      const body = Bodies.circle(s.x, s.y, MARBLE_R, {
+      // vlastnosti kuličky (světový režim); národní týmy mají výchozí hodnoty
+      const r = team.radius ?? MARBLE_R;
+      const weight = team.weight ?? 1;
+      const perf = team.perf || null;
+      const body = Bodies.circle(s.x, s.y, r, {
         // tření 0: Matter.js jinak valení kuliček nesmyslně brzdí (rotace se dopočítává vizuálně)
-        restitution: 0.4, friction: 0, frictionStatic: 0, frictionAir: 0.0012, density: 0.004, label: 'marble',
+        restitution: team.bounce ?? 0.4, friction: 0, frictionStatic: 0,
+        frictionAir: perf ? 0.0012 * (1.35 - 0.7 * perf.speed) : 0.0012,
+        density: 0.004 * weight * (MARBLE_R / r) ** 2, label: 'marble',
       });
       body.kind = 'marble';
       const m = {
-        team, body, roll: rng.range(0, Math.PI * 2), best: s.y, lastProgress: 0,
+        team, body, r, weight, perf, roll: rng.range(0, Math.PI * 2), best: s.y, lastProgress: 0,
         finished: false, finishTime: null, rank: null, trail: [], nudges: 0, pens: new Set(), waiting: false,
       };
       body.marble = m;
@@ -101,6 +107,7 @@ export class Race {
   step() {
     if (this.state === 'ready') return;
     const dt = STEP_MS / 1000;
+    this.updateScales(dt);
     for (const k of this.track.kinematic) k.update(this.time);
     Engine.update(this.engine, STEP_MS);
     this.time += dt;
@@ -112,14 +119,15 @@ export class Race {
       const b = m.body;
       const vx = b.position.x - b.positionPrev.x, vy = b.position.y - b.positionPrev.y;
       const v = Math.hypot(vx, vy);
-      m.roll += vx / MARBLE_R;
+      m.roll += vx / m.r;
+      if (m.perf && !m.finished && !m.waiting) this.propel(m, vx, vy, v);
       if (v > MAX_STEP_DIST) {
         const s = MAX_STEP_DIST / v;
         b.positionPrev.x = b.position.x - vx * s;
         b.positionPrev.y = b.position.y - vy * s;
       }
       if (b.position.x < WALL - 5 || b.position.x > WORLD_W - WALL + 5 || b.position.y < this.track.top) {
-        const x = Math.min(Math.max(b.position.x, WALL + 40), WORLD_W - WALL - 40);
+        const x = Math.min(Math.max(b.position.x, WALL + m.r + 20), WORLD_W - WALL - m.r - 20);
         Body.setPosition(b, { x, y: Math.max(b.position.y, this.track.top + 60) });
         Body.setVelocity(b, { x: 0, y: 0 });
       }
@@ -163,6 +171,35 @@ export class Race {
         for (const m of this.marbles) if (!m.finished) m.dnf = true;
         this.feed.push({ type: 'end' });
       }
+    }
+  }
+
+  // Výkon kuličky: zrychlení (tah ve směru pohybu) slábne s únavou podle výdrže
+  propel(m, vx, vy, v) {
+    const p = m.perf;
+    const fatigue = Math.min(1, this.time / (70 + 140 * p.stamina));
+    const k = 0.05 * p.accel * (1 - 0.55 * fatigue) * (v < 2.5 ? 1 : 0.35);
+    if (k <= 0 || v < 0.05) return;
+    const f = m.body.mass * 0.001 * k;
+    Body.applyForce(m.body, m.body.position, { x: (vx / v) * f, y: (vy / v) * f });
+  }
+
+  // Váhy: plošina se otevře, jen když na ní leží dost těžká kulička
+  updateScales(dt) {
+    for (const sc of this.track.scales || []) {
+      const st = sc.state;
+      if (st.amt < 0.05) {
+        for (const m of this.marbles) {
+          if (m.finished) continue;
+          const p = m.body.position;
+          if ((p.x - sc.x0) * (p.x - sc.x1) > 0) continue;
+          const py = sc.py + Math.abs(p.x - sc.xa) * sc.slope;
+          if (p.y < py - m.r - 16 || p.y > py) continue;
+          if (m.weight >= sc.thr) { st.openUntil = this.time + 0.9; sc.flash = 1; break; }
+        }
+      }
+      const target = this.time < st.openUntil ? 1 : 0;
+      st.amt += Math.max(-dt * 2.5, Math.min(dt * 5, target - st.amt));
     }
   }
 

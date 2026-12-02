@@ -5,7 +5,7 @@
 //   stage: 3      – po každých 3 překážkách se vloží Fronta (čekání + hromadný start)
 // Rozměry, úhly, rychlosti a pozice překážek se VŽDY losují podle seedu.
 //
-// Překážky (15 unikátních):
+// Překážky (17 unikátních):
 //   zigzag      – Klikatice: klikaté rampy
 //   pegs        – Plinko: pole kolíků s „jackpot" odrážečem
 //   spinners    – Vrtule: rotující lopatky
@@ -21,6 +21,8 @@
 //   switcher    – Výhybka: houpačka posílá na krátkou nebo dlouhou cestu
 //   threeWay    – Tři cesty: zkratka / past s padacími dvířky / oklika
 //   gates       – Semafory: dvířka se otevírají v intervalech
+//   sieve       – Síto: malé kuličky propadnou (zkratka), velké jedou oklikou
+//   scale       – Váha: plošina se propadne jen pod těžkou kuličkou
 // Speciální:
 //   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
 //   random      – náhodná překážka
@@ -28,13 +30,13 @@
 
 export const ALL = [
   'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
-  'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates',
+  'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates', 'sieve', 'scale',
 ];
 
 export const MAPS = [
   {
-    id: 'cup', name: '🏆 Velká cena', desc: '15 různých překážek v 5 etapách. Mezi etapami fronta a hromadný start.',
-    pool: ALL, length: [15, 15], unique: true, stage: 3,
+    id: 'cup', name: '🏆 Velká cena', desc: '17 různých překážek v 6 etapách. Mezi etapami fronta a hromadný start.',
+    pool: ALL, length: [17, 17], unique: true, stage: 3,
   },
   {
     id: 'sprint', name: '⚡ Sprint', desc: '6 náhodných překážek, jedna fronta. Rychlý závod.',

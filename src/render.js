@@ -17,6 +17,8 @@ export const STYLE = {
   pendulum:{ fill: '#c0c8d8', stroke: '#ffffff' },
   drum:    { fill: '#3aa0ff', stroke: '#b5dcff' },
   door:    { fill: '#ff5a5a', stroke: '#ffc2c2' },
+  scale:   { fill: '#c98a2b', stroke: '#ffe0a3' },
+  grate:   { fill: '#9fb1d6', stroke: '#e6eeff' },
   floor:   { fill: '#6b5a2a', stroke: '#ffb627' },
 };
 
@@ -207,7 +209,7 @@ export class Renderer {
       ctx.strokeStyle = m.team.color; ctx.lineCap = 'round';
       for (let i = 1; i < m.trail.length; i++) {
         ctx.globalAlpha = (i / m.trail.length) * 0.35;
-        ctx.lineWidth = (i / m.trail.length) * MARBLE_R * 1.2;
+        ctx.lineWidth = (i / m.trail.length) * m.r * 1.2;
         ctx.beginPath(); ctx.moveTo(m.trail[i - 1].x, m.trail[i - 1].y); ctx.lineTo(m.trail[i].x, m.trail[i].y); ctx.stroke();
       }
     }
@@ -265,7 +267,7 @@ export class Renderer {
   }
 
   drawMarble(m) {
-    const ctx = this.ctx, b = m.body, r = MARBLE_R;
+    const ctx = this.ctx, b = m.body, r = m.r;
     const x = b.position.x, y = b.position.y;
     // stín
     ctx.beginPath(); ctx.arc(x + 3, y + 4, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill();
@@ -285,7 +287,7 @@ export class Renderer {
     // jmenovka
     if (this.cam.scale > 0.3) {
       const pos = this.race.standings().indexOf(m) + 1;
-      const label = `${pos}. ${m.team.id}`;
+      const label = `${pos}. ${m.team.short || m.team.id}`;
       const fs = Math.max(14, 13 / this.cam.scale);
       ctx.font = `bold ${fs}px Segoe UI, sans-serif`;
       const w = ctx.measureText(label).width + 10;
