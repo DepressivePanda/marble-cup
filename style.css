@@ -1,0 +1,77 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0d1018; color: #e8ecf4; font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+
+header {
+  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  padding: 8px 16px; background: #151a26; border-bottom: 1px solid #263046; height: 56px;
+}
+.logo { font-weight: 800; letter-spacing: 2px; font-size: 20px; }
+.logo span { color: #ffb627; }
+label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #9aa6bf; }
+select, input {
+  background: #0d1018; color: #e8ecf4; border: 1px solid #2c3750; border-radius: 6px; padding: 5px 8px; font-size: 13px;
+}
+button {
+  background: #232c40; color: #e8ecf4; border: 1px solid #34405c; border-radius: 6px;
+  padding: 6px 10px; font-size: 13px; cursor: pointer;
+}
+button:hover { background: #2d3852; }
+button.active { background: #ffb627; color: #111; border-color: #ffb627; }
+button.primary { background: #2e7d32; border-color: #3fa244; font-weight: 600; }
+button.primary:hover { background: #379a3c; }
+button.big { font-size: 20px; padding: 12px 28px; }
+button.tiny { padding: 0 6px; font-size: 12px; margin-left: 6px; }
+.group { display: flex; align-items: center; gap: 4px; font-size: 13px; color: #9aa6bf; }
+.group span { margin-right: 4px; }
+
+main { display: flex; height: calc(100% - 56px); }
+aside { width: 260px; padding: 12px; background: #121725; overflow-y: auto; }
+aside.left { width: 170px; border-right: 1px solid #263046; display: flex; flex-direction: column; align-items: center; }
+aside.right { border-left: 1px solid #263046; }
+aside h3 { margin: 6px 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; color: #9aa6bf; display: flex; align-items: center; }
+#minimap { width: 140px; flex: 1; min-height: 200px; background: #0b0e15; border-radius: 6px; cursor: pointer; }
+.muted { color: #6f7b94; font-size: 12px; margin-top: 8px; text-align: center; }
+
+#stage { flex: 1; position: relative; overflow: hidden; }
+#game { width: 100%; height: 100%; display: block; }
+
+#hud { position: absolute; top: 10px; left: 12px; pointer-events: none; }
+#timer { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; text-shadow: 0 2px 6px #000; }
+#seedLabel { font-size: 12px; color: #9aa6bf; }
+
+#countdown {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 160px; font-weight: 900; color: #ffb627; text-shadow: 0 6px 30px #000; pointer-events: none;
+}
+.hidden { display: none !important; }
+
+#intro, #results {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: rgba(8, 10, 16, 0.78); text-align: center;
+}
+#intro h1 { font-size: 64px; margin: 0 0 10px; letter-spacing: 4px; }
+#intro p { color: #b9c3d8; font-size: 17px; line-height: 1.5; margin-bottom: 26px; }
+
+#results .box { background: #151a26; border: 1px solid #2c3750; border-radius: 12px; padding: 24px 32px; min-width: 420px; }
+#results h2 { margin: 0 0 6px; }
+#results table { width: 100%; border-collapse: collapse; margin: 14px 0 18px; }
+#results td { padding: 6px 8px; border-bottom: 1px solid #222a3c; text-align: left; }
+#results .buttons { display: flex; gap: 10px; justify-content: center; }
+.podium { font-size: 15px; color: #ffb627; }
+
+#standings { list-style: none; padding: 0; margin: 0 0 18px; }
+#standings li {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 4px;
+  background: #182033; border-radius: 6px; font-size: 14px; cursor: pointer; transition: transform .2s;
+}
+#standings li.followed { outline: 2px solid #ffb627; }
+#standings li.finished { background: #1c2b22; }
+#standings .pos { width: 20px; font-weight: 700; color: #9aa6bf; }
+#standings .name { flex: 1; }
+#standings .info { font-size: 12px; color: #9aa6bf; font-variant-numeric: tabular-nums; }
+.flag { width: 22px; height: 22px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 1px #0006; }
+
+#champ { width: 100%; border-collapse: collapse; font-size: 13px; }
+#champ th { color: #6f7b94; font-weight: 500; text-align: left; padding: 3px 4px; }
+#champ td { padding: 4px; border-bottom: 1px solid #1e2638; }
+#champ td.num { text-align: right; font-variant-numeric: tabular-nums; }

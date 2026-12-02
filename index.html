@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Marble Cup – závody kuliček</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/matter-js@0.20.0/build/matter.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="logo">🏆 MARBLE <span>CUP</span></div>
+    <label>Mapa
+      <select id="mapSelect"></select>
+    </label>
+    <label>Seed
+      <input id="seedInput" placeholder="náhodný" size="10" />
+    </label>
+    <button id="startBtn" class="primary">▶ Start závodu</button>
+    <div class="group" id="speedGroup">
+      <span>Rychlost</span>
+      <button data-speed="0.5">½×</button>
+      <button data-speed="1" class="active">1×</button>
+      <button data-speed="2">2×</button>
+      <button data-speed="4">4×</button>
+    </div>
+    <label>Kamera
+      <select id="cameraSelect">
+        <option value="auto">Čelo závodu</option>
+        <option value="pack">Celé pole</option>
+        <option value="team">Vybraný tým</option>
+        <option value="free">Volná (kolečko myši)</option>
+      </select>
+    </label>
+  </header>
+
+  <main>
+    <aside class="left">
+      <h3>Trať</h3>
+      <canvas id="minimap"></canvas>
+      <div id="mapInfo" class="muted"></div>
+    </aside>
+
+    <div id="stage">
+      <canvas id="game"></canvas>
+      <div id="hud">
+        <div id="timer">0:00.0</div>
+        <div id="seedLabel"></div>
+      </div>
+      <div id="countdown" class="hidden"></div>
+      <div id="results" class="hidden"></div>
+      <div id="intro">
+        <h1>Marble Cup</h1>
+        <p>8 národních týmů, náhodně generovaná trať a skutečná fyzika.<br/>
+          Vyber mapu a pusť závod – od té chvíle rozhoduje jen náhoda.</p>
+        <button class="primary big" id="introStart">▶ Start závodu</button>
+      </div>
+    </div>
+
+    <aside class="right">
+      <h3>Pořadí</h3>
+      <ol id="standings"></ol>
+      <h3>Šampionát <button id="resetChamp" class="tiny" title="Vynulovat šampionát">↺</button></h3>
+      <table id="champ"></table>
+    </aside>
+  </main>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
