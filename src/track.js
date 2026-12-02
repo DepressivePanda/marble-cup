@@ -1,10 +1,11 @@
-// Procedurální generátor tratě. Každý segment je funkce (builder, rng, params).
-// Trať vede shora dolů, kuličky padají gravitací.
+// Procedurální generátor tratě. Každá překážka je funkce (builder, rng, params) → nové y.
+// Trať vede shora dolů, kuličky padají gravitací. Mezi etapami jsou fronty s hromadným startem.
 const { Bodies, Body, Constraint } = Matter;
 
 export const WORLD_W = 900;
 export const WALL = 20;           // vnitřní hrana levé stěny
-export const MARBLE_R = 13;
+export const MARBLE_R = 20;
+const D = MARBLE_R * 2;
 const L = WALL, R = WORLD_W - WALL, INNER = R - L;
 
 class Builder {
@@ -17,6 +18,8 @@ class Builder {
     this.kinematic = [];    // { body, update(t) }
     this.sections = [];
     this.labels = [];
+    this.decor = [];        // malé popisky (ZKRATKA, PAST…)
+    this.pens = [];         // čekací fronty
   }
 
   add(body, kind) {
@@ -40,83 +43,61 @@ class Builder {
     return this.add(body, kind);
   }
 
-  section(name, y0) {
-    this.sections.push({ name, y0, y1: this.y });
+  compound(parts, kind) {
+    const body = parts.length > 1 ? Body.create({ parts }) : parts[0];
+    Body.setStatic(body, true);
+    body.friction = 0.05; body.restitution = 0.3;
+    return this.add(body, kind);
   }
+
+  // Kinematické těleso otáčené kolem pevného bodu (px, py); angleFn(t) → úhel
+  pivot(body, px, py, angleFn) {
+    const ox = body.position.x - px, oy = body.position.y - py;
+    const k = {
+      body,
+      update: (t) => {
+        const a = angleFn(t), c = Math.cos(a), s = Math.sin(a);
+        Body.setAngle(body, a, true);
+        Body.setPosition(body, { x: px + ox * c - oy * s, y: py + ox * s + oy * c }, true);
+      },
+    };
+    k.update(0);
+    this.kinematic.push(k);
+  }
+
+  slide(body, fn) {
+    const x0 = body.position.x, y0 = body.position.y;
+    const k = { body, update: (t) => { const d = fn(t); Body.setPosition(body, { x: x0 + d.x, y: y0 + d.y }, true); } };
+    k.update(0);
+    this.kinematic.push(k);
+  }
+
+  text(text, x, y, color) { this.decor.push({ text, x, y, color }); }
 }
 
-// ---------------------------------------------------------------- segmenty
-
-function zigzag(b, rng, p = {}) {
-  const left = p.left ?? L, right = p.right ?? R, w = right - left;
-  const n = p.count ?? rng.int(3, 6);
-  let side = rng.int(0, 1);
-  let y = b.y + 40;
-  let prevEndX = null, prevEndY = null;
-  for (let i = 0; i < n; i++) {
-    const len = w * rng.range(0.62, 0.76);
-    const slope = rng.range(0.17, 0.3);
-    const xWall = side === 0 ? left : right;
-    const xEnd = side === 0 ? left + len : right - len;
-    let yStart = y;
-    if (prevEndX !== null) {
-      // nová rampa musí být pod koncem předchozí s rezervou
-      const clearance = rng.range(70, 115);
-      yStart = prevEndY + clearance - Math.abs(xWall - prevEndX) * slope;
-    }
-    const yEnd = yStart + len * slope;
-    b.line(xWall, yStart, xEnd, yEnd, 18, 'ramp');
-    // občas hrbolek na rampě
-    if (rng.chance(0.35)) {
-      const t = rng.range(0.35, 0.75);
-      b.circle(xWall + (xEnd - xWall) * t, yStart + (yEnd - yStart) * t - 4, 9, 'peg');
-    }
-    prevEndX = xEnd; prevEndY = yEnd;
-    side = 1 - side;
-  }
-  return prevEndY + 90;
+// Pomocník: časovaná "brána" 0 = zavřeno, 1 = otevřeno, s plynulými přechody
+function timedOpen(t, period, openDur, offset, ramp = 0.25) {
+  const ph = (t + offset) % period;
+  const start = period - openDur - 2 * ramp;
+  if (ph < start) return 0;
+  if (ph < start + ramp) return (ph - start) / ramp;
+  if (ph < start + ramp + openDur) return 1;
+  return 1 - (ph - start - ramp - openDur) / ramp;
 }
 
-function pegs(b, rng, p = {}) {
-  const left = p.left ?? L, right = p.right ?? R, w = right - left;
-  const n = p.cols ?? Math.max(3, Math.round(w / rng.range(80, 96)));
-  const sp = w / n;
-  const r = rng.range(6, 8.5);
-  const rows = p.rows ?? rng.int(6, 10);
-  const dy = sp * rng.range(0.7, 0.85);
-  const jitter = rng.range(0, 6);
-  let y = b.y + 50;
-  for (let row = 0; row < rows; row++) {
-    const odd = row % 2 === 1;
-    const count = odd ? n : n + 1;
-    for (let k = 0; k < count; k++) {
-      let x = left + (odd ? (k + 0.5) * sp : k * sp);
-      const edge = !odd && (k === 0 || k === n);
-      if (!edge) x += rng.range(-jitter, jitter);
-      // krajní kolíky napůl ve stěně fungují jako odrážeče
-      b.circle(x, y + (edge ? 0 : rng.range(-jitter, jitter)), edge ? 12 : r, 'peg', { restitution: 0.55 });
-    }
-    y += dy;
-  }
-  return y + 40;
-}
+// ---------------------------------------------------------------- základní prvky
 
-// Rotující vrtule (kinematické těleso). w = úhlová rychlost v rad/s.
 function addSpinner(b, rng, cx, y, radius, cross, w) {
   const t = 16;
   const parts = [Bodies.rectangle(cx, y, radius * 2, t, { chamfer: { radius: 7 } })];
   if (cross) parts.push(Bodies.rectangle(cx, y, t, radius * 2, { chamfer: { radius: 7 } }));
-  const body = parts.length > 1 ? Body.create({ parts, isStatic: true }) : parts[0];
-  Body.setStatic(body, true);
-  body.friction = 0.05; body.restitution = 0.3;
-  b.add(body, 'spinner');
-  b.circle(cx, y, 14, 'hub');
+  const body = b.compound(parts, 'spinner');
+  b.circle(cx, y, 15, 'hub');
   const a0 = rng.range(0, Math.PI);
   b.kinematic.push({ body, update: (tt) => Body.setAngle(body, a0 + w * tt, true) });
   return body;
 }
 
-// Houpačka – dynamické prkno připnuté ve středu, s dorazy
 function addSeesaw(b, rng, cx, cy, len) {
   const plank = Bodies.rectangle(cx, cy, len, 16, {
     chamfer: { radius: 7 }, density: 0.006, frictionAir: 0.03, friction: 0.08, angle: rng.range(-0.2, 0.2),
@@ -130,150 +111,414 @@ function addSeesaw(b, rng, cx, cy, len) {
   b.circle(cx + stop, cy + stop * 0.42 + 14, 8, 'peg');
 }
 
+// trychtýř ze stěn do hrdla (cx, y) o šířce gap
+function funnelTo(b, y0, cx, y, gap, t = 18, jitter = 0) {
+  b.line(L, y0 + jitter, cx - gap / 2 - t / 2, y, t, 'ramp');
+  b.line(R, y0 - jitter, cx + gap / 2 + t / 2, y, t, 'ramp');
+}
+
+// ---------------------------------------------------------------- 1. Klikatice
+function zigzag(b, rng, p = {}) {
+  const left = p.left ?? L, right = p.right ?? R, w = right - left;
+  const n = p.count ?? rng.int(3, 5);
+  let side = p.side ?? rng.int(0, 1);
+  let y = b.y + 50;
+  let prevEndX = null, prevEndY = null;
+  for (let i = 0; i < n; i++) {
+    const len = w * rng.range(0.6, 0.74);
+    const slope = rng.range(0.2, 0.32);
+    const xWall = side === 0 ? left : right;
+    const xEnd = side === 0 ? left + len : right - len;
+    let yStart = y;
+    if (prevEndX !== null) yStart = prevEndY + rng.range(120, 160) - Math.abs(xWall - prevEndX) * slope;
+    const yEnd = yStart + len * slope;
+    b.line(xWall, yStart, xEnd, yEnd, 18, 'ramp');
+    if (rng.chance(0.3)) {
+      const t = rng.range(0.35, 0.75);
+      b.circle(xWall + (xEnd - xWall) * t, yStart + (yEnd - yStart) * t - 7, 10, 'peg');
+    }
+    prevEndX = xEnd; prevEndY = yEnd;
+    side = 1 - side;
+  }
+  return prevEndY + 110;
+}
+
+// ---------------------------------------------------------------- 2. Plinko
+function pegs(b, rng, p = {}) {
+  const left = p.left ?? L, right = p.right ?? R, w = right - left;
+  const n = p.cols ?? Math.max(2, Math.floor(w / rng.range(118, 130)));
+  const sp = w / n;
+  const r = 7;
+  const rows = p.rows ?? rng.int(6, 9);
+  const dy = sp * rng.range(0.75, 0.9);
+  const jitter = rng.range(0, 5);
+  const jackpot = p.left === undefined ? rng.int(2, rows - 1) : -1;
+  let y = b.y + 60;
+  for (let row = 0; row < rows; row++) {
+    const odd = row % 2 === 1;
+    const count = odd ? n : n + 1;
+    for (let k = 0; k < count; k++) {
+      let x = left + (odd ? (k + 0.5) * sp : k * sp);
+      const edge = !odd && (k === 0 || k === n);
+      if (!edge) x += rng.range(-jitter, jitter);
+      if (row === jackpot && k === Math.floor(count / 2)) { b.circle(x, y, 17, 'bumper', { restitution: 0.9 }); continue; }
+      b.circle(x, y + (edge ? 0 : rng.range(-jitter, jitter)), edge ? 12 : r, 'peg', { restitution: 0.55 });
+    }
+    y += dy;
+  }
+  return y + 50;
+}
+
+// ---------------------------------------------------------------- 3. Vrtule
 function spinners(b, rng) {
   const rows = rng.int(2, 3);
   let y = b.y + 60;
   for (let i = 0; i < rows; i++) {
     const double = rng.chance(0.55);
-    const radius = double ? rng.range(110, 160) : rng.range(150, 230);
+    const radius = double ? rng.range(105, 140) : rng.range(160, 230);
     const centers = double
-      ? [L + INNER * 0.26 + rng.range(-20, 20), R - INNER * 0.26 + rng.range(-20, 20)]
-      : [rng.range(L + radius + 45, R - radius - 45)];
-    // vodicí lišty u stěn nad vrtulí, ať kuličky neprojedou podél zdi
+      ? [L + INNER * 0.26 + rng.range(-15, 15), R - INNER * 0.26 + rng.range(-15, 15)]
+      : [rng.range(L + radius + 70, R - radius - 70)];
     b.line(L, y - 10, L + 60, y + 30, 14, 'ramp');
     b.line(R, y - 10, R - 60, y + 30, 14, 'ramp');
-    y += radius + 50;
+    y += radius + 60;
     const dir = rng.sign();
-    for (const cx of centers) {
-      const cross = rng.chance(0.5);
-      const w = dir * rng.range(1.3, 2.6) * (double && centers.indexOf(cx) === 1 ? -1 : 1);
-      addSpinner(b, rng, cx, y, radius, cross, w);
-    }
-    y += radius + 40;
+    centers.forEach((cx, j) => addSpinner(b, rng, cx, y, radius, rng.chance(0.5), dir * rng.range(1.2, 2.2) * (j ? -1 : 1)));
+    y += radius + 50;
   }
   return y + 40;
 }
 
+// ---------------------------------------------------------------- 4. Trychtýř
 function funnel(b, rng) {
-  const gap = rng.range(88, 125);
-  const cx = rng.range(L + 200, R - 200);
-  const depth = rng.range(200, 320);
+  const gap = rng.range(120, 160);
+  const cx = rng.range(L + 220, R - 220);
+  const depth = rng.range(220, 320);
   const y0 = b.y + 40;
-  const t = 18;
-  const yl = y0 + rng.range(-40, 40), yr = y0 + rng.range(-40, 40);
   const bottom = y0 + depth;
-  b.line(L, yl, cx - gap / 2 - t / 2, bottom, t, 'ramp');
-  b.line(R, yr, cx + gap / 2 + t / 2, bottom, t, 'ramp');
-  let y = bottom + 60;
-  // pod trychtýřem někdy rozrážeč
+  funnelTo(b, y0, cx, bottom, gap, 18, rng.range(-40, 40));
+  let y = bottom + 70;
   const roll = rng.next();
-  if (roll < 0.4) {
-    y += 40;
-    b.circle(cx + rng.range(-15, 15), y, rng.range(18, 26), 'bumper', { restitution: 0.9 });
-    y += 80;
-  } else if (roll < 0.7) {
-    y += 90;
-    const radius = rng.range(80, 110);
-    const body = Bodies.rectangle(cx, y, radius * 2, 14, { isStatic: true, chamfer: { radius: 6 } });
-    b.add(body, 'spinner');
-    b.circle(cx, y, 12, 'hub');
-    const w = rng.sign() * rng.range(1.5, 3);
-    b.kinematic.push({ body, update: (tt) => Body.setAngle(body, w * tt, true) });
-    y += radius + 40;
+  if (roll < 0.45) {
+    y += 50;
+    b.circle(cx + rng.range(-15, 15), y, rng.range(24, 30), 'bumper', { restitution: 0.9 });
+    y += 100;
+  } else {
+    const radius = rng.range(100, 130);
+    y += radius + 30;
+    addSpinner(b, rng, cx, y, radius, false, rng.sign() * rng.range(1.6, 2.6));
+    y += radius + 50;
   }
   return y + 40;
 }
 
+// ---------------------------------------------------------------- 5. Pinball
 function bumpers(b, rng) {
-  const h = rng.range(450, 650);
-  const count = rng.int(6, 10);
+  const h = rng.range(500, 680);
+  const count = rng.int(6, 9);
   const placed = [];
   let tries = 0;
-  while (placed.length < count && tries++ < 400) {
-    const r = rng.range(20, 34);
-    const x = rng.range(L + r + 40, R - r - 40);
-    const y = b.y + 80 + rng.range(0, h);
-    if (placed.every((q) => Math.hypot(q.x - x, q.y - y) > q.r + r + 50)) placed.push({ x, y, r });
+  while (placed.length < count && tries++ < 500) {
+    const r = rng.range(22, 34);
+    const x = rng.range(L + r + 70, R - r - 70);
+    const y = b.y + 90 + rng.range(0, h);
+    if (placed.every((q) => Math.hypot(q.x - x, q.y - y) > q.r + r + 80)) placed.push({ x, y, r });
   }
   for (const q of placed) b.circle(q.x, q.y, q.r, 'bumper', { restitution: 0.9 });
-  return b.y + h + 160;
+  // pinballové "praky" u stěn
+  const yk = b.y + h + 170;
+  b.line(L, yk, L + 170, yk + 100, 16, 'kicker');
+  b.line(R, yk, R - 170, yk + 100, 16, 'kicker');
+  return yk + 200;
 }
 
+// ---------------------------------------------------------------- 6. Písty
 function pistons(b, rng) {
   const count = rng.int(2, 4);
-  let y = b.y + 80;
+  let y = b.y + 90;
   for (let i = 0; i < count; i++) {
-    const len = rng.range(260, 420);
+    const len = rng.range(240, 360);
     const tilt = rng.range(0.08, 0.16) * rng.sign();
-    const minX = L + len / 2 + 45, maxX = R - len / 2 - 45;
+    const minX = L + len / 2 + 75, maxX = R - len / 2 - 75;
     const cx = (minX + maxX) / 2, amp = (maxX - minX) / 2;
     const body = Bodies.rectangle(cx, y, len, 18, { isStatic: true, angle: tilt, chamfer: { radius: 8 }, friction: 0.08 });
     b.add(body, 'piston');
-    const w = rng.range(0.8, 1.8), ph = rng.range(0, Math.PI * 2);
-    b.kinematic.push({ body, update: (t) => Body.setPosition(body, { x: cx + amp * Math.sin(w * t + ph), y }, true) });
-    y += rng.range(150, 200);
+    const w = rng.range(0.7, 1.5), ph = rng.range(0, Math.PI * 2);
+    b.slide(body, (t) => ({ x: amp * Math.sin(w * t + ph), y: 0 }));
+    y += rng.range(180, 220);
   }
   return y + 60;
 }
 
+// ---------------------------------------------------------------- 7. Mlýnek
 function paddleWheel(b, rng) {
-  const rw = rng.range(95, 125);
-  const cx = rng.range(L + rw + 120, R - rw - 120);
+  const rw = rng.range(130, 155);
+  const cx = rng.range(L + rw + 150, R - rw - 150);
   const y0 = b.y + 40;
-  const cy = y0 + rw + 140;
+  const cy = y0 + rw + 170;
   const t = 18;
-  // vodicí stěny k mlýnku – končí na úrovni osy, těsně u špiček lopatek
-  b.line(L, y0, cx - rw - 14 - t / 2, cy, t, 'ramp');
-  b.line(R, y0 + rng.range(-30, 30), cx + rw + 14 + t / 2, cy, t, 'ramp');
-  const n = rng.int(4, 6);
+  b.line(L, y0, cx - rw - 16 - t / 2, cy, t, 'ramp');
+  b.line(R, y0 + rng.range(-30, 30), cx + rw + 16 + t / 2, cy, t, 'ramp');
+  const n = 4;
   const parts = [];
   for (let i = 0; i < n; i++) {
     const a = (i / n) * Math.PI * 2;
-    parts.push(Bodies.rectangle(cx + Math.cos(a) * rw / 2, cy + Math.sin(a) * rw / 2, rw, 12, { angle: a, chamfer: { radius: 5 } }));
+    parts.push(Bodies.rectangle(cx + (Math.cos(a) * rw) / 2, cy + (Math.sin(a) * rw) / 2, rw, 14, { angle: a, chamfer: { radius: 6 } }));
   }
-  parts.push(Bodies.circle(cx, cy, 22));
-  const wheel = Body.create({ parts, isStatic: true });
-  Body.setStatic(wheel, true);
-  wheel.friction = 0.1;
-  b.add(wheel, 'spinner');
-  const w = rng.sign() * rng.range(0.9, 1.6);
+  parts.push(Bodies.circle(cx, cy, 26));
+  const wheel = b.compound(parts, 'spinner');
+  const w = rng.sign() * rng.range(0.8, 1.4);
   b.kinematic.push({ body: wheel, update: (tt) => Body.setAngle(wheel, w * tt, true) });
-  return cy + rw + 120;
+  return cy + rw + 130;
 }
 
+// ---------------------------------------------------------------- 8. Houpačky
 function seesaw(b, rng) {
   const count = rng.int(1, 2);
-  let y = b.y + 80;
-  const positions = count === 2 ? [L + INNER * 0.3, R - INNER * 0.3] : [rng.range(L + 260, R - 260)];
+  const y = b.y + 90;
+  const positions = count === 2 ? [L + INNER * 0.3, R - INNER * 0.3] : [rng.range(L + 280, R - 280)];
   for (const cx0 of positions) {
-    const cx = cx0 + rng.range(-30, 30);
-    const len = count === 2 ? rng.range(240, 300) : rng.range(320, 420);
-    const cy = y + rng.range(0, 60);
-    addSeesaw(b, rng, cx, cy, len);
+    const cx = cx0 + rng.range(-25, 25);
+    const len = count === 2 ? rng.range(240, 290) : rng.range(330, 420);
+    addSeesaw(b, rng, cx, y + rng.range(0, 60), len);
   }
-  return y + 260;
+  return y + 300;
 }
 
+// ---------------------------------------------------------------- 9. Rozdvojka (oklika vs. loterie)
 function split(b, rng) {
-  const cx = rng.range(L + INNER * 0.4, R - INNER * 0.4);
-  const y0 = b.y + 40;
+  const cx = rng.range(L + INNER * 0.42, R - INNER * 0.42);
+  const y0 = b.y + 50;
   const t = 20;
-  // rozdělovač s hrotem
-  b.circle(cx, y0, 16, 'bumper', { restitution: 0.9 });
-  const sub = new Builder(rng);
-  const kinds = rng.shuffle([zigzag, pegs, pegs, zigzag]);
-  sub.y = y0 + 20;
-  const endL = kinds[0](sub, rng, { left: L, right: cx - t / 2, count: rng.int(3, 4), rows: rng.int(5, 8) });
-  sub.y = y0 + 20;
-  const endR = kinds[1](sub, rng, { left: cx + t / 2, right: R, count: rng.int(3, 4), rows: rng.int(5, 8) });
+  b.circle(cx, y0, 20, 'bumper', { restitution: 0.9 });
+  const zigLeft = rng.chance(0.5);
+  b.y = y0 + 30;
+  const endL = zigLeft ? zigzag(b, rng, { left: L, right: cx - t / 2, count: rng.int(3, 4) }) : pegs(b, rng, { left: L, right: cx - t / 2, rows: rng.int(5, 7) });
+  b.y = y0 + 30;
+  const endR = zigLeft ? pegs(b, rng, { left: cx + t / 2, right: R, rows: rng.int(5, 7) }) : zigzag(b, rng, { left: cx + t / 2, right: R, count: rng.int(3, 4) });
+  b.text(zigLeft ? 'OKLIKA' : 'LOTERIE', (L + cx) / 2, y0 + 10);
+  b.text(zigLeft ? 'LOTERIE' : 'OKLIKA', (cx + R) / 2, y0 + 10);
   const y1 = Math.max(endL, endR);
-  b.line(cx, y0, cx, y1 - 40, t, 'wall');
-  for (const body of sub.bodies) b.add(body, body.kind);
+  b.line(cx, y0, cx, y1 - 50, t, 'wall');
   return y1 + 40;
 }
 
-// Ručně nakreslená sekce z editoru. Souřadnice y jsou relativní k začátku sekce.
-// Pozice jsou pevné, náhodná je rychlost a směr vrtulí i počáteční náklon houpaček.
+// ---------------------------------------------------------------- 10. Kyvadla
+function pendulums(b, rng) {
+  const n = rng.int(3, 4);
+  let side = rng.int(0, 1);
+  let prevEndX = null, prevEndY = null;
+  for (let i = 0; i < n; i++) {
+    const len = INNER * rng.range(0.66, 0.74);
+    const slope = rng.range(0.2, 0.26);
+    const Lp = rng.range(110, 140);
+    const xWall = side === 0 ? L : R;
+    const xEnd = side === 0 ? L + len : R - len;
+    const yStart = prevEndX === null ? b.y + Lp + 80 : prevEndY + Lp + 100 - Math.abs(xWall - prevEndX) * slope;
+    const yEnd = yStart + len * slope;
+    b.line(xWall, yStart, xEnd, yEnd, 18, 'ramp');
+    // kyvadlo nad rampou
+    const px = xWall + (xEnd - xWall) * rng.range(0.5, 0.68);
+    const surface = yStart + Math.abs(px - xWall) * slope - 9;
+    const headR = 24;
+    const headY = surface - 8 - headR;
+    const py = headY - Lp;
+    const body = b.compound([
+      Bodies.rectangle(px, py + Lp / 2, 10, Lp),
+      Bodies.circle(px, headY, headR),
+    ], 'pendulum');
+    body.restitution = 0.6;
+    // amplituda > 1 rad: v krajních polohách se kladivo zvedne nad kuličky a pustí je dál
+    const A = rng.range(1.05, 1.3), w = rng.range(1.5, 2.1), ph = rng.range(0, Math.PI * 2);
+    b.pivot(body, px, py, (t) => A * Math.sin(w * t + ph));
+    b.circle(px, py, 9, 'hub');
+    prevEndX = xEnd; prevEndY = yEnd;
+    side = 1 - side;
+  }
+  return prevEndY + 110;
+}
+
+// ---------------------------------------------------------------- 11. Buben
+function drum(b, rng) {
+  const Rr = rng.range(170, 200);
+  const cx = rng.range(L + Rr + 115, R - Rr - 115);
+  const y0 = b.y + 40;
+  const fy = y0 + 200;
+  funnelTo(b, y0, cx, fy, 130);
+  const cy = fy + 70 + Rr;
+  const N = 30, seg = (2 * Math.PI * Rr) / N;
+  const openings = new Set([0, 1, 2, 15, 16, 17]);
+  const parts = [];
+  for (let i = 0; i < N; i++) {
+    if (openings.has(i)) continue;
+    const a = ((i + 0.5) / N) * Math.PI * 2;
+    parts.push(Bodies.rectangle(cx + Math.cos(a) * Rr, cy + Math.sin(a) * Rr, seg + 4, 14, { angle: a + Math.PI / 2 }));
+  }
+  const body = b.compound(parts, 'drum');
+  const w = rng.sign() * rng.range(0.55, 0.9), a0 = rng.range(0, Math.PI * 2);
+  b.pivot(body, cx, cy, (t) => a0 + w * t);
+  b.text('BUBEN', cx, cy + 6);
+  const by = cy + Rr + 70;
+  funnelTo(b, by, cx, by + 150, 140);
+  return by + 230;
+}
+
+// ---------------------------------------------------------------- 12. Děravá patra
+function shelves(b, rng) {
+  const n = rng.int(4, 6);
+  let y = b.y + 60;
+  let dir = rng.sign();
+  const t = 18;
+  let lowY = y;
+  for (let i = 0; i < n; i++) {
+    const tilt = rng.range(0.06, 0.1);
+    const gapEnd = 90;
+    const xHigh = dir > 0 ? L : R;
+    const span = INNER - gapEnd;
+    const yAt = (d) => y + d * tilt; // d = vzdálenost od vysokého konce
+    // díry (zkratky)
+    const holes = [];
+    const hn = rng.int(1, 2);
+    for (let k = 0; k < hn; k++) {
+      const w = rng.range(62, 72);
+      const c = span * rng.range(0.22, 0.78);
+      if (holes.every((h) => Math.abs(h.c - c) > 160)) holes.push({ c, w });
+    }
+    holes.sort((a, b2) => a.c - b2.c);
+    let d0 = 0;
+    for (const h of holes) {
+      const d1 = h.c - h.w / 2 - t / 2;
+      b.line(xHigh + dir * d0, yAt(d0), xHigh + dir * d1, yAt(d1), t, 'ramp');
+      d0 = h.c + h.w / 2 + t / 2;
+    }
+    b.line(xHigh + dir * d0, yAt(d0), xHigh + dir * span, yAt(span), t, 'ramp');
+    lowY = yAt(span);
+    y = lowY + rng.range(125, 150);
+    dir = -dir;
+  }
+  return lowY + 130;
+}
+
+// ---------------------------------------------------------------- 13. Výhybka (krátká vs. dlouhá)
+function switcher(b, rng) {
+  const cx = WORLD_W / 2 + rng.range(-50, 50);
+  const y0 = b.y + 40;
+  const fy = y0 + 210;
+  funnelTo(b, y0, cx, fy, 100);
+  const ry = fy + 75;
+  addSeesaw(b, rng, cx, ry, 180);
+  const top = ry + 85;
+  const t = 20;
+  const longLeft = rng.chance(0.5);
+  let endL, endR;
+  b.y = top;
+  if (longLeft) endL = zigzag(b, rng, { left: L, right: cx - t / 2, count: rng.int(4, 5), side: 1 });
+  else { b.circle((L + cx) / 2 - 40, top + 160, 9, 'peg'); b.circle((L + cx) / 2 + 40, top + 300, 9, 'peg'); endL = top + 380; }
+  b.y = top;
+  if (!longLeft) endR = zigzag(b, rng, { left: cx + t / 2, right: R, count: rng.int(4, 5), side: 0 });
+  else { b.circle((cx + R) / 2 + 40, top + 160, 9, 'peg'); b.circle((cx + R) / 2 - 40, top + 300, 9, 'peg'); endR = top + 380; }
+  b.text(longLeft ? 'DLOUHÁ' : 'KRÁTKÁ', (L + cx) / 2, top + 20);
+  b.text(longLeft ? 'KRÁTKÁ' : 'DLOUHÁ', (cx + R) / 2, top + 20);
+  const y1 = Math.max(endL, endR);
+  b.line(cx, top - 20, cx, y1 - 50, t, 'wall');
+  return y1 + 40;
+}
+
+// ---------------------------------------------------------------- 14. Tři cesty (zkratka / past / oklika)
+function threeWay(b, rng) {
+  const cx = WORLD_W / 2;
+  const y0 = b.y + 40;
+  const fy = y0 + 200;
+  funnelTo(b, y0, cx, fy, 120);
+  const sy = fy + 150;
+  addSpinner(b, rng, cx, sy, 100, false, rng.sign() * rng.range(1.8, 2.6));
+  const top = sy + 150;
+  const cw = INNER / 3;
+  const roles = rng.shuffle(['short', 'trap', 'long']);
+  const ends = [];
+  const t = 20;
+  roles.forEach((role, k) => {
+    const a = L + k * cw + (k ? t / 2 : 0), z = L + (k + 1) * cw - (k < 2 ? t / 2 : 0);
+    const mid = (a + z) / 2;
+    if (role === 'short') {
+      b.circle(mid - 35, top + 170, 9, 'peg');
+      b.circle(mid + 35, top + 320, 9, 'peg');
+      b.text('ZKRATKA', mid, top + 25, '#5fe08a');
+      ends.push(top + 420);
+    } else if (role === 'long') {
+      b.y = top + 30;
+      ends.push(zigzag(b, rng, { left: a, right: z, count: 4 }));
+      b.text('OKLIKA', mid, top + 25, '#7db4ff');
+    } else {
+      // padací dvířka – otevírají se v intervalech
+      const ty = top + 190;
+      const len = z - a - 6;
+      const door = Bodies.rectangle(a + 3 + len / 2, ty, len, 16, { isStatic: true, chamfer: { radius: 7 } });
+      b.add(door, 'door');
+      const P = rng.range(3.5, 5), off = rng.range(0, P);
+      b.pivot(door, a + 3, ty, (tt) => 1.35 * timedOpen(tt, P, 1.1, off));
+      b.circle(a + 3, ty, 8, 'hub');
+      b.text('PAST', mid, top + 25, '#ff6b6b');
+      ends.push(ty + len + 60);
+    }
+  });
+  const y1 = Math.max(...ends);
+  b.line(L + cw, top - 10, L + cw, y1 - 40, t, 'wall');
+  b.line(L + 2 * cw, top - 10, L + 2 * cw, y1 - 40, t, 'wall');
+  return y1 + 50;
+}
+
+// ---------------------------------------------------------------- 15. Semafory
+function gates(b, rng) {
+  const n = rng.int(3, 4);
+  let y = b.y + 90;
+  const tilt = 0.2, retract = 80, closedGap = 40;
+  for (let i = 0; i < n; i++) {
+    const gx = rng.range(L + 220, R - 220);
+    const P = rng.range(2.8, 4), off = rng.range(0, P), open = 1.0;
+    for (const s of [-1, 1]) {
+      const xWall = s < 0 ? L - 40 : R + 40;
+      const xEnd = gx + (s * closedGap) / 2;
+      const len = Math.abs(xEnd - xWall);
+      const yMid = y - (len / 2) * tilt;
+      const body = Bodies.rectangle((xWall + xEnd) / 2, yMid, len, 16, { isStatic: true, angle: s < 0 ? Math.atan(tilt) : -Math.atan(tilt), chamfer: { radius: 7 } });
+      b.add(body, 'door');
+      b.slide(body, (tt) => ({ x: s * retract * timedOpen(tt, P, open, off), y: 0 }));
+    }
+    y += rng.range(200, 240);
+  }
+  return y + 40;
+}
+
+// ---------------------------------------------------------------- Fronta (čekání + hromadný start)
+function queue(b, rng) {
+  const s = rng.sign();                 // +1 = fronta vede doprava
+  const y0 = b.y + 30;
+  const laneLen = 560, slope = 0.09, t = 18;
+  const xa = s > 0 ? L : R;             // vysoký konec (vstup) u stěny
+  const xb = xa + s * laneLen;          // nízký konec u brány
+  const ya = y0 + 320, yb = ya + laneLen * slope;
+  const ceil = t + D + 14;              // výška stropu → jen jedna řada kuliček
+  const entry = 160;
+  const floor = b.line(xa, ya, xb, yb, t, 'floor');
+  const cx0 = xa + s * entry, cy0 = ya + entry * slope - ceil;
+  b.line(cx0, cy0, xb, yb - ceil, t, 'wall');
+  // trychtýř ze vzdálené stěny ke vstupu
+  b.line(s > 0 ? R : L, y0, cx0, cy0, t, 'ramp');
+  b.line(xa, y0 + 60, xa + s * 30, y0 + 90, 12, 'ramp');
+  const gate = Bodies.rectangle(xb + s * 2, yb - ceil / 2, 18, ceil + 18, { isStatic: true, chamfer: { radius: 6 } });
+  b.add(gate, 'gate');
+  b.pens.push({
+    x0: Math.min(xa, xb), x1: Math.max(xa, xb), y0: cy0 - 30, y1: yb + 20, gate, floor,
+    labelX: (xa + xb) / 2, labelY: Math.min(ya, yb) - ceil - 60,
+    entryX0: Math.min(xa, xa + s * entry), entryX1: Math.max(xa, xa + s * entry),
+    released: false, arrivals: [], releaseAt: null, firstT: null, lastCountT: null, lastCount: 0,
+  });
+  b.text('FRONTA', xa + s * 60, ya - ceil - 10, '#ffb627');
+  return yb + 130;
+}
+
+// ---------------------------------------------------------------- vlastní sekce z editoru
 function custom(b, rng, p = {}) {
   const y0 = b.y;
   for (const it of p.items || []) {
@@ -293,11 +538,18 @@ export const SEGMENTS = {
   pegs: { name: 'Plinko', fn: pegs },
   spinners: { name: 'Vrtule', fn: spinners },
   funnel: { name: 'Trychtýř', fn: funnel },
-  bumpers: { name: 'Odrážeče', fn: bumpers },
+  bumpers: { name: 'Pinball', fn: bumpers },
   pistons: { name: 'Písty', fn: pistons },
   paddleWheel: { name: 'Mlýnek', fn: paddleWheel },
   seesaw: { name: 'Houpačky', fn: seesaw },
   split: { name: 'Rozdvojka', fn: split },
+  pendulums: { name: 'Kyvadla', fn: pendulums },
+  drum: { name: 'Buben', fn: drum },
+  shelves: { name: 'Děravá patra', fn: shelves },
+  switcher: { name: 'Výhybka', fn: switcher },
+  threeWay: { name: 'Tři cesty', fn: threeWay },
+  gates: { name: 'Semafory', fn: gates },
+  queue: { name: 'Fronta', fn: queue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
 
@@ -305,25 +557,27 @@ export const SEGMENTS = {
 
 export function buildTrack(sequence, rng) {
   const b = new Builder(rng);
-  const top = -260;
+  const top = -300;
 
   // startovní box
-  const gateY = -60;
+  const gateY = -70;
   const gate = Bodies.rectangle(WORLD_W / 2, gateY, INNER, 14, { isStatic: true });
   gate.kind = 'gate';
   b.line(L, top, R, top, 30, 'wall'); // strop
   b.y = gateY + 40;
   b.line(L, b.y, L + 150, b.y + 70, 16, 'ramp');
   b.line(R, b.y, R - 150, b.y + 70, 16, 'ramp');
-  b.y += 150;
+  b.y += 170;
 
+  let stage = 1;
   sequence.forEach((item, index) => {
     const key = typeof item === 'string' ? item : item.type;
     const seg = SEGMENTS[key];
     if (!seg) return;
     const y0 = b.y;
     b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
-    const name = (typeof item === 'object' && item.name) || seg.name;
+    let name = (typeof item === 'object' && item.name) || seg.name;
+    if (key === 'queue') name = `Fronta ${stage++}`;
     b.sections.push({ index, key, name, y0, y1: b.y });
     b.labels.push({ text: name, y: y0 + 30 });
   });
@@ -332,8 +586,8 @@ export function buildTrack(sequence, rng) {
   const y0 = b.y;
   b.line(L, y0, L + INNER * 0.3, y0 + 120, 18, 'ramp');
   b.line(R, y0, R - INNER * 0.3, y0 + 120, 18, 'ramp');
-  const finishY = y0 + 220;
-  const basin = finishY + 240;
+  const finishY = y0 + 230;
+  const basin = finishY + 260;
   b.line(L, basin - 60, WORLD_W / 2, basin, 24, 'wall');
   b.line(WORLD_W / 2, basin, R, basin - 60, 24, 'wall');
   const bottom = basin + 60;
@@ -344,14 +598,14 @@ export function buildTrack(sequence, rng) {
     b.add(Bodies.rectangle(x, top + h / 2, 60, h + 60, { isStatic: true, friction: 0.02, restitution: 0.2 }), 'side');
   }
 
-  // startovní pozice – náhodné pořadí na roštu
+  // startovní pozice
   const starts = [];
   for (let i = 0; i < 8; i++) {
-    starts.push({ x: L + 50 + (i * (INNER - 100)) / 7 + rng.range(-12, 12), y: gateY - 40 - rng.range(0, 40) });
+    starts.push({ x: L + 60 + (i * (INNER - 120)) / 7 + rng.range(-10, 10), y: gateY - 50 - rng.range(0, 50) });
   }
 
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
-    sections: b.sections, labels: b.labels, gate, finishY, top, bottom, starts,
+    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, gate, finishY, top, bottom, starts,
   };
 }

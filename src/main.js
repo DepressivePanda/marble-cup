@@ -9,6 +9,8 @@ import { loadCustomMaps, importFromHash } from './custom-maps.js';
 const $ = (id) => document.getElementById(id);
 const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 const CHAMP_KEY = 'marble-cup-championship';
+const SIM_RATE = 0.8;      // závod běží o něco pomaleji než realita
+const SLOWMO_RATE = 0.35;  // dramatické zpomalení před cílem
 
 const renderer = new Renderer($('game'), $('minimap'));
 let race = null;
@@ -90,9 +92,13 @@ function startRace(opts = {}) {
   renderer.setRace(race);
   if (renderer.mode === 'free') setCamera('auto');
   $('seedLabel').textContent = `${map.name} · seed: ${seed}`;
-  $('mapInfo').innerHTML = `<b>${esc(map.name)}</b><br>${esc(map.desc || '')}<br><br>Sekcí: ${race.sequence.length}`;
+  $('mapInfo').innerHTML = `<b>${esc(map.name)}</b><br>${esc(map.desc || '')}<br><br>Překážek: ${race.sequence.filter((s) => s !== 'queue').length}<br>Etap: ${race.track.pens.length + 1}`;
   $('intro').classList.add('hidden');
   $('results').classList.add('hidden');
+  $('banner').classList.add('hidden');
+  $('feed').innerHTML = '';
+  lastLeadMsg = -99; lastBanner = -99;
+  buildStandings();
   resultsShown = false;
   countdown = 3;
   acc = 0;
@@ -106,29 +112,135 @@ function fmtTime(t) {
   return `${m}:${s.toFixed(1).padStart(4, '0')}`;
 }
 
-function renderStandings() {
+// ---------------------------------------------------------------- živé pořadí
+const ROW_H = 50;
+let rows = new Map();      // team.id -> { el, rank, flashUntil, deltaUntil, delta }
+
+function buildStandings() {
+  const box = $('standings');
+  box.innerHTML = '';
+  rows = new Map();
+  race.marbles.forEach((m) => {
+    const el = document.createElement('div');
+    el.className = 'row';
+    el.dataset.team = m.team.id;
+    el.innerHTML = `<span class="pos"></span><img class="flag" src="${flags[m.team.id]}"><span class="name">${m.team.name}</span><span class="delta"></span><span class="info"></span>`;
+    box.appendChild(el);
+    rows.set(m.team.id, { el, rank: null, flashUntil: 0, deltaUntil: 0, delta: 0 });
+  });
+  box.style.height = race.marbles.length * ROW_H + 'px';
+}
+
+function renderStandings(now) {
   if (!race) return;
   const list = race.standings();
   const winnerT = race.finishOrder[0]?.finishTime;
-  const leaderY = list.find((m) => !m.finished)?.body.position.y;
-  const ol = $('standings');
-  const html = list.map((m, i) => {
+  list.forEach((m, i) => {
+    const r = rows.get(m.team.id);
+    if (!r) return;
+    const el = r.el;
+    if (r.rank !== null && r.rank !== i && race.state !== 'ready') {
+      const d = r.rank - i;
+      r.delta = d; r.deltaUntil = now + 3000; r.flashUntil = now + 900;
+      el.classList.toggle('up', d > 0); el.classList.toggle('down', d < 0);
+    }
+    if (r.rank !== i) { el.style.transform = `translateY(${i * ROW_H}px)`; r.rank = i; el.style.zIndex = 20 - i; }
+    if (now > r.flashUntil) { el.classList.remove('up'); el.classList.remove('down'); }
+    el.querySelector('.pos').textContent = i + 1 + '.';
+    const dEl = el.querySelector('.delta');
+    if (now < r.deltaUntil) { dEl.textContent = (r.delta > 0 ? '▲' : '▼') + Math.abs(r.delta); dEl.className = 'delta ' + (r.delta > 0 ? 'pos-up' : 'pos-down'); }
+    else dEl.textContent = '';
     let info;
     if (m.finished) info = i === 0 ? fmtTime(m.finishTime) : `+${(m.finishTime - winnerT).toFixed(2)} s`;
     else if (m.dnf) info = 'DNF';
+    else if (m.waiting) info = '⏸ fronta';
     else info = `${Math.round(race.progress(m) * 100)} %`;
-    const cls = [m.finished ? 'finished' : '', renderer.followTeam === m.team.id && renderer.mode === 'team' ? 'followed' : ''].join(' ');
-    return `<li class="${cls}" data-team="${m.team.id}"><span class="pos">${i + 1}.</span><img class="flag" src="${flags[m.team.id]}"><span class="name">${m.team.name}</span><span class="info">${info}</span></li>`;
-  }).join('');
-  if (ol.innerHTML !== html) ol.innerHTML = html;
+    el.querySelector('.info').textContent = info;
+    el.classList.toggle('finished', m.finished);
+    el.classList.toggle('waiting', !!m.waiting && !m.finished);
+    el.classList.toggle('leader', i === 0);
+    el.classList.toggle('followed', renderer.followTeam === m.team.id && renderer.mode === 'team');
+  });
+  const pens = race.track.pens;
+  const stage = pens.filter((p) => p.released).length + 1;
+  $('stageInfo').textContent = pens.length ? `etapa ${Math.min(stage, pens.length + 1)}/${pens.length + 1}` : '';
 }
 
 $('standings').addEventListener('click', (e) => {
-  const li = e.target.closest('li');
-  if (!li) return;
-  renderer.followTeam = li.dataset.team;
+  const row = e.target.closest('.row');
+  if (!row) return;
+  renderer.followTeam = row.dataset.team;
   setCamera('team');
 });
+
+// ---------------------------------------------------------------- komentář a bannery
+let bannerTimer = null, lastLeadMsg = -99, lastBanner = -99;
+
+function banner(html, cls = '', dur = 2200) {
+  const b = $('banner');
+  b.className = cls;
+  b.innerHTML = html;
+  void b.offsetWidth; // restart animace
+  b.classList.remove('hidden');
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => b.classList.add('hidden'), dur);
+  lastBanner = race.time;
+}
+
+function say(text, cls = '') {
+  const li = document.createElement('li');
+  li.className = cls;
+  li.innerHTML = `<span class="t">${fmtTime(race.time)}</span>${text}`;
+  const feed = $('feed');
+  feed.prepend(li);
+  while (feed.children.length > 8) feed.lastChild.remove();
+}
+
+const nm = (m) => `<b>${m.team.name}</b>`;
+
+function processFeed() {
+  while (race.feed.length) {
+    const e = race.feed.shift();
+    switch (e.type) {
+      case 'start':
+        say('🚦 Závod odstartoval!', 'big');
+        break;
+      case 'lead':
+        if (race.time - lastLeadMsg > 2.5) {
+          lastLeadMsg = race.time;
+          say(`🔥 ${nm(e.marble)} se dostává do vedení${e.prev ? ` před ${e.prev.team.name}` : ''}!`, 'hot');
+          if (race.time - lastBanner > 6) banner(`🔥 ${esc(e.marble.team.name)} VEDE!`, 'hot', 1600);
+        }
+        break;
+      case 'queueFirst':
+        say(`⏸ ${nm(e.marble)} je první ve frontě ${e.pen}.`);
+        break;
+      case 'queueFull':
+        say(e.missing ? `⏳ Fronta ${e.pen}: ${e.missing} chybí, dál se nečeká – start za 3 s!` : `⏸ Fronta ${e.pen} je plná – hromadný start za 3 s!`, 'big');
+        banner(`HROMADNÝ START ZA 3 s<small>Fronta ${e.pen}</small>`, '', 2400);
+        break;
+      case 'release':
+        say(`💥 Hromadný start! Vede ${nm(e.leader)}, poslední ${nm(e.last)}.`, 'big');
+        banner(`💥 HROMADNÝ START!<small>vede ${esc(e.leader.team.name)} · poslední ${esc(e.last.team.name)}</small>`, '', 2200);
+        break;
+      case 'finish':
+        if (e.rank === 1) {
+          if (e.from >= 5) {
+            say(`🤯 ZÁZRAK! ${nm(e.marble)} vyhrává z ${e.from}. místa!`, 'big');
+            banner(`🤯 ZÁZRAK!<small>${esc(e.marble.team.name)} vyhrává z ${e.from}. místa!</small>`, 'gold', 4000);
+          } else {
+            say(`🏆 ${nm(e.marble)} vyhrává závod!`, 'big');
+            banner(`🏆 ${esc(e.marble.team.name).toUpperCase()} VÍTĚZÍ!`, 'gold', 3500);
+          }
+        } else say(`🏁 ${nm(e.marble)} v cíli na ${e.rank}. místě${e.from - e.rank >= 3 ? ` (z ${e.from}. místa!)` : ''}.`);
+        break;
+      case 'photo':
+        say(`📸 Fotofiniš! ${nm(e.a)} o ${e.gap.toFixed(2)} s před ${nm(e.b)}.`, 'hot');
+        setTimeout(() => banner(`📸 FOTOFINIŠ!<small>rozdíl ${e.gap.toFixed(2)} s</small>`, 'hot', 2500), 900);
+        break;
+    }
+  }
+}
 
 // ---------------------------------------------------------------- šampionát
 function loadChamp() {
@@ -178,6 +290,9 @@ function showResults() {
 }
 
 // ---------------------------------------------------------------- smyčka
+const slowTag = document.createElement('div');
+slowTag.id = 'slowmoTag'; slowTag.className = 'hidden'; slowTag.textContent = '◉ ZPOMALENÍ';
+$('stage').appendChild(slowTag);
 let last = performance.now();
 function frame(now) {
   const realDt = Math.min((now - last) / 1000, 0.1);
@@ -194,17 +309,21 @@ function frame(now) {
         setTimeout(() => $('countdown').classList.add('hidden'), 600);
       }
     } else if (race.state === 'running') {
-      acc += realDt * 1000 * speed;
+      const slow = $('slowmo').checked && race.isDramatic();
+      slowTag.classList.toggle('hidden', !slow);
+      acc += realDt * 1000 * speed * SIM_RATE * (slow ? SLOWMO_RATE : 1);
       let n = 0;
       while (acc >= STEP_MS && n < 200) { race.step(); acc -= STEP_MS; n++; }
       if (n >= 200) acc = 0;
     }
+    if (race.state === 'finished') slowTag.classList.add('hidden');
     if (race.state === 'finished' && !resultsShown) {
       resultsShown = true;
-      setTimeout(showResults, 1200);
+      setTimeout(showResults, 3500);
     }
     $('timer').textContent = fmtTime(race.time);
-    renderStandings();
+    processFeed();
+    renderStandings(now);
   }
   renderer.draw(realDt);
   requestAnimationFrame(frame);

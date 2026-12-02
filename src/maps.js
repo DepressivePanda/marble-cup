@@ -1,59 +1,90 @@
-// MAPY – tady si můžeš tvořit vlastní tratě.
+// MAPY – tady si můžeš tvořit vlastní tratě (nebo v editoru map).
 //
-// Každá mapa je buď pevná sekvence segmentů (`sequence`), nebo náhodný výběr
-// z `pool` o délce `length` [min, max]. Rozměry, úhly, rychlosti a pozice
-// překážek se VŽDY losují podle seedu, takže i pevná mapa je pokaždé jiná.
+// Mapa je buď pevná sekvence (`sequence`), nebo náhodný výběr z `pool`.
+//   unique: true  – každá překážka nejvýš jednou
+//   stage: 3      – po každých 3 překážkách se vloží Fronta (čekání + hromadný start)
+// Rozměry, úhly, rychlosti a pozice překážek se VŽDY losují podle seedu.
 //
-// Dostupné segmenty:
-//   zigzag      – klikaté rampy ze strany na stranu
-//   pegs        – plinko pole kolíků
-//   spinners    – rotující vrtule (jednoduché i křížové)
-//   funnel      – trychtýř s úzkým hrdlem
-//   bumpers     – odrážeče, které kuličky vystřelí
-//   pistons     – posuvné plošiny
-//   paddleWheel – mlýnek s lopatkami
-//   seesaw      – houpačky (skutečná fyzika, naklápí se pod váhou)
-//   split       – rozdvojka: dvě různé dráhy vedle sebe
-//   random      – při každém závodě jiný náhodný segment
-//   { type: 'custom', height, items: [...] } – ručně nakreslená sekce (z editoru map)
-//
-// Vlastní mapy z editoru (editor.html) se ukládají v prohlížeči. Když se ti
-// nějaká líbí, exportuj ji jako JSON a vlož sem do pole MAPS.
+// Překážky (15 unikátních):
+//   zigzag      – Klikatice: klikaté rampy
+//   pegs        – Plinko: pole kolíků s „jackpot" odrážečem
+//   spinners    – Vrtule: rotující lopatky
+//   funnel      – Trychtýř: úzké hrdlo + rozrážeč
+//   bumpers     – Pinball: odrážeče a praky
+//   pistons     – Písty: posuvné plošiny
+//   paddleWheel – Mlýnek: lopatkové kolo
+//   seesaw      – Houpačky
+//   split       – Rozdvojka: oklika vs. loterie
+//   pendulums   – Kyvadla: kladiva shazují kuličky zpět
+//   drum        – Buben: rotující buben, kdo vleze dovnitř, točí se
+//   shelves     – Děravá patra: díry = zkratky
+//   switcher    – Výhybka: houpačka posílá na krátkou nebo dlouhou cestu
+//   threeWay    – Tři cesty: zkratka / past s padacími dvířky / oklika
+//   gates       – Semafory: dvířka se otevírají v intervalech
+// Speciální:
+//   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
+//   random      – náhodná překážka
+//   { type: 'custom', height, items: [...] } – ručně nakreslená sekce z editoru
 
-export const ALL = ['zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw', 'split'];
+export const ALL = [
+  'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
+  'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates',
+];
 
 export const MAPS = [
   {
-    id: 'random', name: '🎲 Náhodná trať', desc: 'Každý závod úplně nová trať ze všech překážek.',
-    pool: ALL, length: [8, 11],
+    id: 'cup', name: '🏆 Velká cena', desc: '15 různých překážek v 5 etapách. Mezi etapami fronta a hromadný start.',
+    pool: ALL, length: [15, 15], unique: true, stage: 3,
   },
   {
-    id: 'klikatice', name: 'Klikatice', desc: 'Dlouhé klikaté rampy, trychtýře a rozdvojky.',
-    sequence: ['zigzag', 'funnel', 'zigzag', 'pegs', 'zigzag', 'split', 'zigzag', 'funnel', 'zigzag'],
+    id: 'sprint', name: '⚡ Sprint', desc: '6 náhodných překážek, jedna fronta. Rychlý závod.',
+    pool: ALL, length: [6, 6], unique: true, stage: 3,
   },
   {
-    id: 'plinko', name: 'Plinko údolí', desc: 'Kolíky, odrážeče – čistá loterie.',
-    sequence: ['pegs', 'funnel', 'pegs', 'bumpers', 'pegs', 'split', 'bumpers', 'pegs'],
+    id: 'random', name: '🎲 Náhodná trať', desc: 'Náhodné překážky (můžou se opakovat), fronta po každých třech.',
+    pool: ALL, length: [9, 12], stage: 3,
   },
   {
-    id: 'tovarna', name: 'Továrna', desc: 'Vrtule, písty, mlýnky a houpačky.',
-    sequence: ['zigzag', 'spinners', 'pistons', 'paddleWheel', 'seesaw', 'spinners', 'funnel', 'pistons', 'paddleWheel', 'zigzag'],
+    id: 'zkratky', name: '🔀 Zkratky a pasti', desc: 'Rozdvojky, výhybky, pasti a díry – kdo zvolí lepší cestu?',
+    sequence: ['split', 'shelves', 'threeWay', 'queue', 'switcher', 'drum', 'pendulums', 'queue', 'threeWay', 'gates', 'split'],
   },
   {
-    id: 'chaos', name: '🔥 Chaos', desc: 'Extra dlouhá náhodná trať. Dlouhý závod.',
-    pool: ALL, length: [13, 16],
+    id: 'tovarna', name: '🏭 Továrna', desc: 'Vrtule, písty, mlýnky, kyvadla a houpačky.',
+    sequence: ['spinners', 'pistons', 'paddleWheel', 'queue', 'pendulums', 'seesaw', 'drum', 'queue', 'gates', 'spinners', 'paddleWheel'],
+  },
+  {
+    id: 'chaos', name: '🔥 Chaos', desc: 'Extra dlouhá náhodná trať, 6 etap.',
+    pool: ALL, length: [18, 18], stage: 3,
   },
 ];
 
 export function resolveSequence(map, rng) {
-  // 'random' v sekvenci = při každém závodě se vylosuje jiný segment
-  if (map.sequence) return map.sequence.map((it) => (it === 'random' ? rng.pick(ALL) : it));
-  const n = rng.int(map.length[0], map.length[1]);
-  const seq = [];
-  for (let i = 0; i < n; i++) {
-    let s;
-    do { s = rng.pick(map.pool); } while (seq.length && s === seq[seq.length - 1]);
-    seq.push(s);
+  let seq;
+  if (map.sequence) seq = map.sequence.map((it) => (it === 'random' ? rng.pick(ALL) : it));
+  else {
+    const n = rng.int(map.length[0], map.length[1]);
+    seq = [];
+    if (map.unique) {
+      let bag = [];
+      for (let i = 0; i < n; i++) {
+        if (!bag.length) bag = rng.shuffle(map.pool);
+        seq.push(bag.pop());
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        let s;
+        do { s = rng.pick(map.pool); } while (seq.length && s === seq[seq.length - 1]);
+        seq.push(s);
+      }
+    }
+  }
+  if (map.stage) {
+    const out = [];
+    seq.forEach((s, i) => {
+      out.push(s);
+      if ((i + 1) % map.stage === 0 && i < seq.length - 1) out.push('queue');
+    });
+    return out;
   }
   return seq;
 }

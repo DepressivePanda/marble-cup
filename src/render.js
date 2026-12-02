@@ -13,13 +13,18 @@ export const STYLE = {
   piston:  { fill: '#21b38a', stroke: '#8cf2d3' },
   seesaw:  { fill: '#a46cff', stroke: '#dcc6ff' },
   gate:    { fill: '#ffb627', stroke: '#fff' },
+  kicker:  { fill: '#e0367a', stroke: '#ff9cc4' },
+  pendulum:{ fill: '#c0c8d8', stroke: '#ffffff' },
+  drum:    { fill: '#3aa0ff', stroke: '#b5dcff' },
+  door:    { fill: '#ff5a5a', stroke: '#ffc2c2' },
+  floor:   { fill: '#6b5a2a', stroke: '#ffb627' },
 };
 
 export function drawBody(ctx, body) {
   let st = STYLE[body.kind] || STYLE.wall;
   const parts = body.parts.length > 1 ? body.parts.slice(1) : [body];
   let fill = st.fill;
-  if (body.kind === 'bumper' && body.flash > 0) {
+  if ((body.kind === 'bumper' || body.kind === 'kicker') && body.flash > 0) {
     fill = `rgb(255,${150 + 100 * body.flash},${200 + 55 * body.flash})`;
     body.flash = Math.max(0, body.flash - 0.06);
   }
@@ -86,9 +91,7 @@ export class Renderer {
     if (!race) return;
     const W = this.canvas.width, H = this.canvas.height;
     const fitW = W / (WORLD_W + 60);
-    let baseH = H / fitW; // výška světa viditelná při šířce na celé okno
-    baseH = Math.max(baseH, 900);
-    let targetY, wantH = Math.min(baseH, 1100);
+    let targetY, wantH = 850;
 
     const running = race.marbles.filter((m) => !m.finished);
     const pool = running.length ? running : race.marbles;
@@ -98,8 +101,8 @@ export class Renderer {
       targetY = this.freeY;
     } else if (this.mode === 'team' && this.followTeam) {
       const m = race.marbles.find((q) => q.team.id === this.followTeam);
-      targetY = m.body.position.y + 80;
-      wantH = 800;
+      targetY = m.body.position.y + 60;
+      wantH = 700;
     } else if (this.mode === 'pack') {
       const ys = pool.map((m) => m.body.position.y);
       const min = Math.min(...ys), max = Math.max(...ys);
@@ -110,17 +113,23 @@ export class Renderer {
       const lead = sorted[0];
       const third = sorted[Math.min(2, sorted.length - 1)];
       const span = lead.body.position.y - third.body.position.y;
-      if (span < 900) {
-        targetY = (lead.body.position.y + third.body.position.y) / 2 + 120;
-        wantH = Math.max(900, span + 600);
+      const pen = race.activePen();
+      if (pen && lead.waiting) {
+        // fronta se plní – ukaž frontu i přijíždějící
+        const minY = Math.min(...pool.map((m) => m.body.position.y));
+        targetY = (Math.max(minY, pen.y1 - 1500) + pen.y1) / 2 + 40;
+        wantH = Math.min(Math.max(pen.y1 - minY + 300, 800), 1600);
+      } else if (span < 650) {
+        targetY = (lead.body.position.y + third.body.position.y) / 2 + 90;
+        wantH = Math.max(780, span + 450);
       } else {
-        targetY = lead.body.position.y + 150;
-        wantH = 950;
+        targetY = lead.body.position.y + 120;
+        wantH = 800;
       }
-      if (race.state === 'ready') { targetY = race.track.top + 380; wantH = 900; }
+      if (race.state === 'ready') { targetY = race.track.top + 330; wantH = 760; }
     }
     if (race.state === 'finished' && this.mode !== 'free' && this.mode !== 'team') {
-      targetY = race.track.finishY + 100; wantH = 900;
+      targetY = race.track.finishY + 120; wantH = 800;
     }
 
     const targetScale = Math.min(fitW, H / wantH);
@@ -188,7 +197,7 @@ export class Renderer {
     const all = race.track.bodies.concat(race.track.dynamic);
     if (race.track.gate) all.push(race.track.gate);
     for (const body of all) {
-      if (body.bounds.max.y < viewTop || body.bounds.min.y > viewBot) continue;
+      if (body.removed || body.bounds.max.y < viewTop || body.bounds.min.y > viewBot) continue;
       drawBody(this.ctx, body);
     }
 
@@ -203,6 +212,16 @@ export class Renderer {
       }
     }
     ctx.globalAlpha = 1;
+
+    // popisky cest (ZKRATKA, PAST…)
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 18px Segoe UI, sans-serif';
+    for (const d of race.track.decor) {
+      if (d.y < viewTop || d.y > viewBot) continue;
+      ctx.fillStyle = d.color || 'rgba(255,255,255,0.55)';
+      ctx.fillText(d.text, d.x, d.y);
+    }
+    this.drawPens(viewTop, viewBot);
 
     // kuličky
     for (const m of race.marbles) this.drawMarble(m);
@@ -222,6 +241,29 @@ export class Renderer {
     this.drawMinimap();
   }
 
+  drawPens(viewTop, viewBot) {
+    const ctx = this.ctx, race = this.race;
+    const racing = race.marbles.filter((m) => !m.finished).length;
+    for (const pen of race.track.pens) {
+      if (pen.released || pen.labelY < viewTop - 100 || pen.labelY > viewBot) continue;
+      const n = pen.arrivals.filter((m) => m.waiting).length;
+      ctx.textAlign = 'center';
+      let text = `FRONTA ${n}/${racing}`;
+      let color = '#ffb627';
+      if (pen.releaseAt !== null) {
+        const left = Math.max(0, pen.releaseAt - race.time);
+        text = left > 0.05 ? `START ZA ${Math.ceil(left)}` : 'START!';
+        color = '#ff5a5a';
+      }
+      ctx.font = 'bold 30px Segoe UI, sans-serif';
+      const w = ctx.measureText(text).width + 30;
+      ctx.fillStyle = 'rgba(8,10,16,0.75)';
+      ctx.fillRect(pen.labelX - w / 2, pen.labelY - 30, w, 42);
+      ctx.fillStyle = color;
+      ctx.fillText(text, pen.labelX, pen.labelY + 2);
+    }
+  }
+
   drawMarble(m) {
     const ctx = this.ctx, b = m.body, r = MARBLE_R;
     const x = b.position.x, y = b.position.y;
@@ -233,21 +275,24 @@ export class Renderer {
     ctx.restore();
     // skleněný lesk (nerotuje)
     const g = ctx.createRadialGradient(x - r * 0.4, y - r * 0.45, r * 0.1, x, y, r);
-    g.addColorStop(0, 'rgba(255,255,255,0.75)');
-    g.addColorStop(0.35, 'rgba(255,255,255,0.08)');
-    g.addColorStop(1, 'rgba(0,0,0,0.35)');
+    g.addColorStop(0, 'rgba(255,255,255,0.55)');
+    g.addColorStop(0.3, 'rgba(255,255,255,0.0)');
+    g.addColorStop(0.85, 'rgba(0,0,0,0.0)');
+    g.addColorStop(1, 'rgba(0,0,0,0.3)');
     ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fillStyle = g; ctx.fill();
-    ctx.lineWidth = 1.5; ctx.strokeStyle = this.followTeam === m.team.id ? '#ffb627' : 'rgba(0,0,0,0.6)'; ctx.stroke();
+    ctx.lineWidth = this.followTeam === m.team.id ? 4 : 2.5; ctx.strokeStyle = this.followTeam === m.team.id ? '#ffb627' : 'rgba(255,255,255,0.85)'; ctx.stroke();
 
     // jmenovka
-    if (this.cam.scale > 0.45) {
-      const label = m.rank ? `${m.rank}. ${m.team.id}` : m.team.id;
-      ctx.font = 'bold 12px Segoe UI, sans-serif';
-      const w = ctx.measureText(label).width + 8;
-      ctx.fillStyle = 'rgba(0,0,0,0.55)';
-      ctx.fillRect(x - w / 2, y - r - 20, w, 15);
-      ctx.fillStyle = '#fff'; ctx.textAlign = 'center';
-      ctx.fillText(label, x, y - r - 8);
+    if (this.cam.scale > 0.3) {
+      const pos = this.race.standings().indexOf(m) + 1;
+      const label = `${pos}. ${m.team.id}`;
+      const fs = Math.max(14, 13 / this.cam.scale);
+      ctx.font = `bold ${fs}px Segoe UI, sans-serif`;
+      const w = ctx.measureText(label).width + 10;
+      ctx.fillStyle = pos === 1 ? 'rgba(255,182,39,0.92)' : 'rgba(0,0,0,0.65)';
+      ctx.fillRect(x - w / 2, y - r - fs - 8, w, fs + 5);
+      ctx.fillStyle = pos === 1 ? '#111' : '#fff'; ctx.textAlign = 'center';
+      ctx.fillText(label, x, y - r - 7);
     }
   }
 

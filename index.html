@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Marble Cup – závody kuliček</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="style.css?v=4" />
   <script src="vendor/matter.min.js"></script>
 </head>
 <body>
@@ -24,7 +24,6 @@
       <button data-speed="2">2×</button>
       <button data-speed="4">4×</button>
     </div>
-    <button id="editorLink" title="Vytvoř si vlastní trať">🛠 Editor map</button>
     <label>Kamera
       <select id="cameraSelect">
         <option value="auto">Čelo závodu</option>
@@ -33,13 +32,16 @@
         <option value="free">Volná (kolečko myši)</option>
       </select>
     </label>
+    <label title="Zpomalí závod při těsném souboji před cílem"><input type="checkbox" id="slowmo" checked /> zpomalovačka</label>
+    <button id="editorLink" title="Vytvoř si vlastní trať">🛠 Editor map</button>
   </header>
 
   <main>
     <aside class="left">
-      <h3>Trať</h3>
-      <canvas id="minimap"></canvas>
-      <div id="mapInfo" class="muted"></div>
+      <h3>Pořadí <span id="stageInfo" class="stage"></span></h3>
+      <div id="standings"></div>
+      <h3>Komentář</h3>
+      <ul id="feed"></ul>
     </aside>
 
     <div id="stage">
@@ -48,25 +50,29 @@
         <div id="timer">0:00.0</div>
         <div id="seedLabel"></div>
       </div>
+      <div id="banner" class="hidden"></div>
       <div id="countdown" class="hidden"></div>
       <div id="results" class="hidden"></div>
       <div id="intro">
         <h1>Marble Cup</h1>
-        <p>8 národních týmů, náhodně generovaná trať a skutečná fyzika.<br/>
-          Vyber mapu a pusť závod – od té chvíle rozhoduje jen náhoda.</p>
+        <p>8 národních týmů, 15 různých překážek, zkratky, pasti a skutečná fyzika.<br/>
+          Po každé etapě se kuličky seřadí do fronty a vyrazí hromadně – zázraky se dějí až do cíle.</p>
         <button class="primary big" id="introStart">▶ Start závodu</button>
         <p class="muted" style="margin-top:18px">Vlastní trať si postavíš v <a href="editor.html" style="color:#ffb627">🛠 editoru map</a>.</p>
       </div>
     </div>
 
     <aside class="right">
-      <h3>Pořadí</h3>
-      <ol id="standings"></ol>
+      <h3>Trať</h3>
+      <div class="minirow">
+        <canvas id="minimap"></canvas>
+        <div id="mapInfo" class="muted"></div>
+      </div>
       <h3>Šampionát <button id="resetChamp" class="tiny" title="Vynulovat šampionát">↺</button></h3>
       <table id="champ"></table>
     </aside>
   </main>
 
-  <script src="dist/game.js"></script>
+  <script src="dist/game.js?v=4"></script>
 </body>
 </html>

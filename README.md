@@ -11,16 +11,21 @@ Spustíš závod – a od té chvíle rozhoduje jen náhoda a fyzika.
 Funguje to bez instalace a bez internetu.
 
 ## Funkce
-- Procedurálně generovaná trať: klikaté rampy, plinko, vrtule, trychtýře, odrážeče, písty, mlýnky, houpačky, rozdvojky
-- 5 map (Náhodná, Klikatice, Plinko údolí, Továrna, Chaos)
-- Seed – stejný seed = přesně stejný závod (odkaz se dá sdílet, např. `?map=plinko&seed=puk-1234`)
-- Živé pořadí, minimapa, kamera (čelo / celé pole / vybraný tým / volná)
-- Šampionát s body 10-8-6-5-4-3-2-1 (ukládá se v prohlížeči)
-- Zrychlení ½× – 4×
+- **15 různých překážek**: Klikatice, Plinko, Vrtule, Trychtýř, Pinball, Písty, Mlýnek, Houpačky,
+  Rozdvojka (oklika × loterie), Kyvadla, Buben, Děravá patra, Výhybka (dlouhá × krátká), Tři cesty
+  (zkratka × past × oklika) a Semafory
+- **Etapy**: po každých 3 překážkách čekací fronta – kuličky se seřadí, otevře se podlaha a všechny vyrazí naráz
+- Zkratky, slepé cesty a pasti – předjíždění a zázraky z posledního místa až do cíle
+- Mapy: 🏆 Velká cena (všech 15 překážek, každá jednou), ⚡ Sprint, 🎲 Náhodná, 🔀 Zkratky a pasti, 🏭 Továrna, 🔥 Chaos
+- Živé pořadí vlevo, které se v reálném čase přeskupuje (▲▼), komentář a bannery (vedení, fronta, hromadný start, cíl, fotofiniš)
+- Zpomalovačka při těsném souboji před cílem, velké kuličky s vlajkou a zkratkou země
+- Seed – stejný seed = přesně stejný závod (např. `?map=cup&seed=puk-1234`)
+- Minimapa, kamera (čelo / celé pole / vybraný tým / volná), šampionát s body 10-8-6-5-4-3-2-1
+- Rychlost ½× – 4×
 
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):
-- trať skládáš ze sekcí (Klikatice, Plinko, Vrtule, Trychtýř, … nebo 🎲 Náhodná), které se při každém závodě vylosují znovu,
+- trať skládáš ze sekcí (všech 15 překážek, ⏸ Fronta, nebo 🎲 Náhodná), které se při každém závodě vylosují znovu,
 - do **Vlastní sekce** kreslíš překážky ručně: rampy (táhnutím myší), kolíky, odrážeče, vrtule, křížové vrtule, houpačky,
 - nástroj Posun přesouvá překážky i konce ramp, Guma maže, Ctrl+Z vrací zpět,
 - mapy se ukládají automaticky v prohlížeči a objeví se v menu závodu jako ★,

@@ -91,7 +91,7 @@ export function drawFlag(ctx, team, s) {
 }
 
 // Kruhová textura kuličky s vlajkou
-export function makeMarbleTexture(team, size = 128) {
+export function makeMarbleTexture(team, size = 256) {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d');

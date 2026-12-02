@@ -17,11 +17,18 @@ const SIZES = {
   seesaw: { min: 120, max: 500, label: 'délka' },
 };
 const sizes = { peg: 8, bumper: 26, spinner: 120, cross: 120, seesaw: 300 };
-const ICONS = { zigzag: '〰', pegs: '⁘', spinners: '✢', funnel: '⏷', bumpers: '⬤', pistons: '⇆', paddleWheel: '✺', seesaw: '⚖', split: '⑂', random: '🎲', custom: '✏️' };
+const ICONS = {
+  zigzag: '〰', pegs: '⁘', spinners: '✢', funnel: '⏷', bumpers: '⬤', pistons: '⇆', paddleWheel: '✺', seesaw: '⚖', split: '⑂',
+  pendulums: '🔨', drum: '◎', shelves: '☰', switcher: '⤨', threeWay: '⫚', gates: '🚦', queue: '⏸', random: '🎲', custom: '✏️',
+};
 const DESCS = {
-  zigzag: 'Klikaté rampy ze strany na stranu.', pegs: 'Pole kolíků (plinko).', spinners: 'Rotující vrtule.',
-  funnel: 'Trychtýř s úzkým hrdlem.', bumpers: 'Odrážeče, které kuličky vystřelí.', pistons: 'Posuvné plošiny.',
-  paddleWheel: 'Mlýnek s lopatkami.', seesaw: 'Houpačky.', split: 'Rozdvojka – dvě různé dráhy.',
+  zigzag: 'Klikaté rampy ze strany na stranu.', pegs: 'Pole kolíků (plinko) s jackpot odrážečem.', spinners: 'Rotující vrtule.',
+  funnel: 'Trychtýř s úzkým hrdlem a rozrážečem.', bumpers: 'Pinball – odrážeče a praky u stěn.', pistons: 'Posuvné plošiny.',
+  paddleWheel: 'Mlýnek s lopatkami.', seesaw: 'Houpačky.', split: 'Rozdvojka – oklika vs. loterie.',
+  pendulums: 'Kyvadla – kladiva shazují kuličky zpátky.', drum: 'Rotující buben – kdo vleze dovnitř, točí se.',
+  shelves: 'Děravá patra – díry jsou zkratky.', switcher: 'Výhybka – houpačka pošle na krátkou nebo dlouhou cestu.',
+  threeWay: 'Tři cesty – zkratka, past s padacími dvířky, oklika.', gates: 'Semafory – dvířka se otevírají v intervalech.',
+  queue: 'Fronta – kuličky se seřadí v pořadí příjezdu a pak vyrazí hromadně.',
   random: 'Při každém závodě jiný náhodný segment.',
 };
 
@@ -142,7 +149,7 @@ function renderLists() {
     };
     $('secHeight').onchange = () => { drag = null; changed(); };
   } else {
-    const opts = ['random', ...ALL].map((k) => `<option value="${k}" ${k === it ? 'selected' : ''}>${ICONS[k]} ${k === 'random' ? 'Náhodná' : SEGMENTS[k].name}</option>`).join('');
+    const opts = ['queue', 'random', ...ALL].map((k) => `<option value="${k}" ${k === it ? 'selected' : ''}>${ICONS[k]} ${k === 'random' ? 'Náhodná' : SEGMENTS[k].name}</option>`).join('');
     props.innerHTML = `<b>${ICONS[it] || ''} ${segName(it)}</b><p class="muted" style="text-align:left">${DESCS[it] || ''}<br>Tvar se při každém závodě vylosuje znovu. Tlačítkem 🎲 náhled uvidíš jinou podobu.</p>
       <label>Změnit typ <select id="secType">${opts}</select></label>`;
     $('secType').onchange = (e) => { pushUndo(); map.sequence[sel] = e.target.value; changed(); };
@@ -173,7 +180,7 @@ function addSection(entry) {
 
 // palette
 $('palette').innerHTML =
-  ['random', ...ALL].map((k) => `<button data-seg="${k}" title="${DESCS[k]}">${ICONS[k]} ${k === 'random' ? 'Náhodná' : SEGMENTS[k].name}</button>`).join('') +
+  ['queue', 'random', ...ALL].map((k) => `<button data-seg="${k}" title="${DESCS[k]}">${ICONS[k]} ${k === 'random' ? 'Náhodná' : SEGMENTS[k].name}</button>`).join('') +
   `<button data-seg="custom" class="wide">✏️ Vlastní sekce (kreslení)</button>`;
 $('palette').onclick = (e) => {
   const k = e.target.closest('button')?.dataset.seg;
