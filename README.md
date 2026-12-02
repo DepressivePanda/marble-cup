@@ -38,7 +38,14 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
 - závody se počítají na pozadí; **kterýkoli dnešní závod si pustíš naživo ve fyzice** (s velikostí, váhou a výkonem kuliček)
   a jeho skutečný výsledek se zapíše do světa.
 
-Svět se ukládá v prohlížeči (localStorage).
+- **Rodiny a genetika:** muži i ženy, svatby (úspěšní si berou úspěšné), děti jen v párech. Dítě dědí od rodičů
+  talent, velikost, váhu, povahu i průběh kariéry – vznikají sportovní dynastie (Rekordy → Nejslavnější rodiny).
+- **Jména** jsou náhodná podle země, ženy mají ženský tvar příjmení. Velké talenty občas dostanou easter egg:
+  příjmení legendy (Messi, Bryant, Brady, Jágr…), jazykový vtípek (Hulmiho Ukolen, Justin Case…) nebo je rodiče
+  pojmenují po legendě (LeBron, Serena…). Čím větší potenciál, tím větší šance.
+- Při založení se nasimuluje **historie 0–50 let** (výchozí 30 let ≈ 90 sezón, ~5 000 kuliček, desítky tisíc závodů).
+
+Svět se ukládá v prohlížeči (IndexedDB).
 
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):

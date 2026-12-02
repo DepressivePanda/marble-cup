@@ -14,7 +14,7 @@ DIST = ROOT / "dist"
 ENTRIES = {"game.js": "main.js", "editor.js": "editor.js", "world.js": "world-ui.js"}
 
 IMPORT_RE = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*['\"]\./([\w\-]+)\.js['\"];?\s*$", re.M)
-EXPORT_DECL_RE = re.compile(r"^export\s+(const|let|function|class)\s+([A-Za-z_$][\w$]*)", re.M)
+EXPORT_DECL_RE = re.compile(r"^export\s+(const|let|function|class|async function)\s+([A-Za-z_$][\w$]*)", re.M)
 
 
 def module_name(file):

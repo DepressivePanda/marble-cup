@@ -89,3 +89,8 @@ details summary { cursor: pointer; margin: 16px 0 8px; color: #9aa6bf; }
 .bar b { text-align: right; }
 svg.spark { width: 100%; height: 70px; margin-top: 10px; }
 svg.spark polyline { fill: none; stroke: #ffb627; stroke-width: 2; }
+.sx { font-size: 11px; opacity: 0.8; }
+.sx.m { color: #7db4ff; }
+.sx.f { color: #ff9cc4; }
+a.ml.egg { color: #ffe3a3; }
+.eggnote { color: #ffe3a3; font-size: 13px; }
