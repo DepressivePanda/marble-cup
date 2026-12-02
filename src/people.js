@@ -159,7 +159,10 @@ function inherit(rng, key, pa, pb) {
   return clamp(mean + h * (mid - mean) + gauss(rng) * sd * Math.sqrt(1 - h * h / 2), lo, hi);
 }
 
-export function derivePot(genes) {
+// ženy: v průměru menší a lehčí, ve fyzických vlastnostech pomalejší (jako u lidí)
+export const SEX_PHYS = { m: { r: 1, w: 1 }, f: { r: 0.95, w: 0.88 } };
+export const SEX_ATTR = { m: {}, f: { speed: 0.86, accel: 0.87, stamina: 0.9 } };
+export function derivePot(genes, sex = 'm') {
   const sum = genes.raw.reduce((a, b) => a + b, 0);
   const pot = {};
   ATTRS.forEach((a, i) => { pot[a.id] = clamp(Math.round(genes.budget * (genes.raw[i] * ATTRS.length) / sum), 25, 99); });
@@ -168,6 +171,7 @@ export function derivePot(genes) {
   pot.technique = clamp(Math.round(pot.technique - (genes.r - 20) * 1.3 - (genes.b - 0.4) * 25), 20, 99);
   pot.speed = clamp(Math.round(pot.speed + (genes.w - 1) * 10 + (genes.r - 20) * 0.8), 20, 99);
   pot.racecraft = clamp(Math.round(pot.racecraft + (genes.w - 1) * 18 + (genes.r - 20) * 1.0), 20, 99);
+  for (const [k, f] of Object.entries(SEX_ATTR[sex] || {})) pot[k] = clamp(Math.round(pot[k] * f), 18, 99);
   return pot;
 }
 
@@ -193,11 +197,12 @@ export function makeMarble(rng, { id, born, nat, sex, father = null, mother = nu
   const lastNat = pa ? pa.lastNat || pa.nat : nat;   // ženský tvar podle země, odkud rod pochází
   const fixed = nm.fixed || (pa && pa.lastFixed);
   const look = makeLook(rng, pa && pb ? rng.pick([pa, pb]) : null);
+  const phys = { r: +(genes.r * SEX_PHYS[sex].r).toFixed(1), w: +(genes.w * SEX_PHYS[sex].w).toFixed(2), b: +genes.b.toFixed(2) };
   return {
     id, sex, first: nm.first, lastBase: nm.lastBase, lastNat, lastFixed: fixed || undefined, last: fixed ? nm.lastBase : genderLast(nm.lastBase, lastNat, sex), egg: nm.egg,
     nick: rng.chance(0.1) ? rng.pick(NICKS) : null, nat, born, died: null, status: 'baby', stable: null,
     parents: pa && pb ? [pa.id, pb.id] : null, children: [], spouse: null, exes: [],
-    phys: { r: +genes.r.toFixed(1), w: +genes.w.toFixed(2), b: +genes.b.toFixed(2) }, pot: derivePot(genes), genes, trait,
+    phys, pot: derivePot({ ...genes, r: phys.r, w: phys.w }, sex), genes, trait,
     fav: rng.pick(FAV_OBSTACLES), look,
     form: 0, ovrHist: [], seasons: [], titles: [], events: [],
     career: { races: 0, wins: 0, podiums: 0, points: 0 }, junior: { races: 0, wins: 0, podiums: 0 },

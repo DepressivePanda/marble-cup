@@ -1,7 +1,7 @@
 // Svět kuliček – uživatelské rozhraní.
 import {
   createWorld, loadWorld, saveWorld, deleteWorld, runDay, planDay, alive, getMarble, roster, stableOf, seasonOf, dayInSeason,
-  LEAGUES, CAL, toRacer, LIVE_KEY, LIVE_RESULT_KEY, WORLD_KEY,
+  LEAGUES, CAL, toRacer, toRelayRacer, LIVE_KEY, LIVE_RESULT_KEY, WORLD_KEY, lgName, SEXES,
 } from './world.js';
 import {
   NATIONS, NATION_IDS, ATTRS, TRAITS, current, ovr, potOvr, ageOf, fullName, shortName, humanAge, SEASON_DAYS, YEAR_DAYS, g, traitName,
@@ -22,7 +22,8 @@ const STATUS_F = { baby: 'mimino', kid: 'žákyně', dorost: 'dorostenka', pro: 
 const STATUS = { baby: 'mimina', kid: 'žáci', dorost: 'dorost', pro: 'profíci', amateur: 'amatéři', retired: 'v důchodu', dead: 'zesnulí' };
 const stat = (m, k) => (m.sex === 'm' ? STATUS_M : STATUS_F)[k ?? (m.died != null ? 'dead' : m.status)];
 const sexIcon = (m) => (m.sex === 'm' ? '<span class="sx m">♂</span>' : '<span class="sx f">♀</span>');
-const COMP = { league: 'Liga', kid: 'Žáci', dorost: 'Dorost', amateur: 'Amatéři', cup: 'Zlatý pohár', ms: 'MS národů' };
+const COMP = { league: 'Liga', kid: 'Žáci', dorost: 'Dorost', amateur: 'Amatéři', cup: 'Zlatý pohár', ms: 'MS národů', relay: 'Štafeta' };
+const SXN = { m: '♂ Muži', f: '♀ Ženy' };
 
 function marblePic(m, size = 44) {
   const key = m.id + ':' + size;
@@ -46,7 +47,7 @@ async function boot() {
     const res = JSON.parse(localStorage.getItem(LIVE_RESULT_KEY) || 'null');
     if (res && w.today && res.day === w.day && w.today.races.some((r) => r.id === res.raceId)) {
       w.live = w.live || {};
-      w.live[res.raceId] = { order: res.order.filter((id) => w.marbles[id]), times: res.times };
+      w.live[res.raceId] = { order: res.order.filter((id) => typeof id === 'string' || w.marbles[id]), times: res.times };
       saveWorld(w);
       tab = 'today';
     }
@@ -61,8 +62,9 @@ function showWelcome() {
     <p>Kuličky se tu rodí, vyrůstají, závodí od žáků přes dorost až po profi ligy, stárnou a umírají.<br>
     Každá má jiný vzhled, velikost, váhu, povahu a vlastnosti. Kulička žije zhruba desetinu lidského života (~8 let),
     jeden její rok má 3 sezóny po 100 dnech.</p>
-    <p>Na pozadí se simulují stovky závodů – <b>Extraliga, 1. a 2. liga</b> stájí, <b>Zlatý pohár</b>, <b>Mistrovství světa národů</b>,
-    žákovské a dorostenecké okruhy. Každou sezónu je <b>draft</b>. Kterýkoli závod si můžeš pustit <b>naživo ve fyzice</b>.</p>
+    <p>Na pozadí se simulují stovky závodů – <b>Extraliga, 1. a 2. liga</b> mužů i žen, <b>Zlatý pohár</b>, <b>Mistrovství světa národů</b>
+    a <b>smíšená štafeta</b>, žákovské a dorostenecké okruhy. Ženy mají vlastní soutěže, společně se jezdí jen štafeta národů.
+    Každou sezónu je <b>draft</b>. Kterýkoli závod si můžeš pustit <b>naživo ve fyzice</b>.</p>
     <label>Seed světa <input id="worldSeed" placeholder="náhodný" size="16"></label>
     <label>Historie před startem <select id="preYears"><option value="0">žádná</option><option value="5">5 let</option><option value="15">15 let</option><option value="30" selected>30 let</option><option value="50">50 let</option><option value="100">100 let</option></select></label>
     <button class="primary big" id="createBtn">🌱 Stvořit svět</button>
@@ -122,11 +124,11 @@ function render() {
 // ---------------------------------------------------------------- přehled
 function home() {
   const s = seasonOf(w.day), d = dayInSeason(w.day);
-  const pros = alive(w).filter((m) => m.status === 'pro').sort((a, b) => ovr(b, w.day) - ovr(a, w.day)).slice(0, 10);
+  const prosOf = (sx) => alive(w).filter((m) => m.status === 'pro' && m.sex === sx).sort((a, b) => ovr(b, w.day) - ovr(a, w.day)).slice(0, 6);
   const youth = alive(w).filter((m) => m.status === 'kid' || m.status === 'dorost')
     .map((m) => ({ m, J: w.cur.junior[m.status][m.id] })).filter((x) => x.J)
     .sort((a, b) => b.J.w - a.J.w || b.J.pts - a.J.pts).slice(0, 8);
-  const lg0 = w.stables.filter((st) => st.league === 0).sort((a, b) => w.cur.league[b.id].pts - w.cur.league[a.id].pts);
+  const lg0 = (sx) => w.stables.filter((st) => st.league === 0 && st.sex === sx).sort((a, b) => w.cur.league[b.id].pts - w.cur.league[a.id].pts);
   const next = [];
   for (let k = d; k <= SEASON_DAYS && next.length < 6; k++) {
     const items = [];
@@ -134,6 +136,7 @@ function home() {
     if (CAL.junior(k)) items.push('mládež');
     if (CAL.cup[k]) items.push(`🥇 Zlatý pohár – ${CAL.cup[k]}`);
     if (CAL.ms[k]) items.push(`🌍 MS – ${CAL.ms[k]}`);
+    if (k === CAL.relay) items.push('🏃 smíšená štafeta národů');
     if (k === 1) items.push('✍ draft');
     if (k === SEASON_DAYS) items.push('🏁 konec sezóny');
     if (items.length) next.push(`<li><b>den ${k}</b> ${items.join(', ')}</li>`);
@@ -144,8 +147,9 @@ function home() {
     <section><h2>📰 Zprávy</h2><ul class="news">${w.news.slice(0, 60).map((n) => `<li class="${n.k}"><span class="d">${dateStr(n.d)}</span>${richText(n.t)}</li>`).join('')}</ul></section>
     <section>
       <h2>📅 Program</h2><ul class="cal">${next.join('')}</ul>
-      <h2>🏆 Extraliga</h2>${leagueTable(lg0, 0, 8)}
-      <h2>⭐ Nejlepší profíci</h2>${marbleTable(pros, ['ovr', 'stable', 'age', 'wins'])}
+      <div class="grid2 tight"><div><h2>🏆 Extraliga</h2>${leagueTable(lg0('m'), 0, 8)}</div><div><h2>🏆 Extraliga žen</h2>${leagueTable(lg0('f'), 0, 8)}</div></div>
+      <h2>⭐ Nejlepší profíci</h2>${marbleTable(prosOf('m'), ['ovr', 'stable', 'age', 'wins'])}
+      <h2>⭐ Nejlepší profesionálky</h2>${marbleTable(prosOf('f'), ['ovr', 'stable', 'age', 'wins'])}
       <h2>🌟 Mládež – kdo vyhrává</h2>${youth.length ? `<table class="t">${youth.map((x) => `<tr><td>${mlink(x.m)}</td><td>${stat(x.m)}</td><td>${ageStr(x.m)}</td><td class="n">${x.J.w}× 🥇 / ${x.J.races}</td></tr>`).join('')}</table>` : '<p class="muted">Zatím nikdo.</p>'}
       <p class="muted">Ve světě žije ${alive(w).length} kuliček: ${counts.pro || 0} profíků, ${(counts.kid || 0) + (counts.dorost || 0)} v mládeži, ${counts.amateur || 0} amatérek, ${counts.baby || 0} miminek, ${counts.retired || 0} v důchodu.</p>
     </section></div>`;
@@ -178,8 +182,8 @@ function marbleTable(list, cols) {
 // ---------------------------------------------------------------- dnešní závody
 function today() {
   const plan = planDay(w);
-  const order = { ms: 0, cup: 1, league: 2, dorost: 3, kid: 4, amateur: 5 };
-  const races = plan.races.slice().sort((a, b) => order[a.comp] - order[b.comp] || (a.lg ?? 0) - (b.lg ?? 0));
+  const order = { relay: 0, ms: 1, cup: 2, league: 3, dorost: 4, kid: 5, amateur: 6 };
+  const races = plan.races.slice().sort((a, b) => order[a.comp] - order[b.comp] || (a.sx === 'f') - (b.sx === 'f') || (a.lg ?? 0) - (b.lg ?? 0));
   const live = w.live || {};
   const card = (r) => {
     const ents = r.entrants.map((id) => w.marbles[id]).filter(Boolean);
@@ -187,19 +191,24 @@ function today() {
     const team = (m) => (r.teamOf ? (r.comp === 'ms' ? flag(r.teamOf[m.id]) : stLink(stableOf(w, r.teamOf[m.id]))) : '');
     return `<div class="race ${r.comp}"><div class="rh"><b>${esc(r.title)}</b><span class="muted">📍 ${esc(r.track.venue)}</span></div>
       <div class="obs">${r.track.seq.map((it) => { const k = typeof it === 'string' ? it : it.type; const extra = k === 'sieve' ? ` ⌀<${(it.thr * 2).toFixed(0)}` : k === 'scale' ? ` ≥${Math.round(it.thr * 20)} g${it.trap ? ' past' : ''}` : ''; return `<span class="ob ${k}">${SEGMENTS[k]?.name || k}${extra}</span>`; }).join('')}</div>
-      ${done ? `<div class="done">✅ Odjeto naživo – vítěz: ${mlink(w.marbles[done.order[0]] || ents[0])}</div>` : ''}
-      <table class="t small">${ents.map((m) => { const c = current(m, w.day); return `<tr><td>${flag(m.nat)} ${mlink(m)}</td><td>${team(m)}</td><td class="n">${ovr(m, w.day)}</td><td class="muted">⌀${(c.phys.r * 2).toFixed(0)} · ${(c.phys.w * 20).toFixed(1)} g</td></tr>`; }).join('')}</table>
+      ${done ? `<div class="done">✅ Odjeto naživo – vítěz: ${r.comp === 'relay' ? flag(done.order[0]) + ' ' + NATIONS[done.order[0]].name : mlink(w.marbles[done.order[0]] || ents[0])}</div>` : ''}
+      ${r.comp === 'relay' ? `<table class="t small">${r.teams.map((t) => `<tr><td>${flag(t.nat)} <b>${t.nat}</b></td><td>${t.legs.map((id) => w.marbles[id]).filter(Boolean).map((m) => `${sexIcon(m)} ${mlink(m)}`).join(' → ')}</td></tr>`).join('')}</table>`
+        : `<table class="t small">${ents.map((m) => { const c = current(m, w.day); return `<tr><td>${flag(m.nat)} ${mlink(m)}</td><td>${team(m)}</td><td class="n">${ovr(m, w.day)}</td><td class="muted">⌀${(c.phys.r * 2).toFixed(0)} · ${(c.phys.w * 20).toFixed(1)} g</td></tr>`; }).join('')}</table>`}
       ${done ? '' : `<button class="primary" data-live="${r.id}">👁 Sledovat naživo</button>`}</div>`;
   };
-  const big = races.filter((r) => ['ms', 'cup', 'league'].includes(r.comp));
-  const small = races.filter((r) => !['ms', 'cup', 'league'].includes(r.comp));
+  const big = races.filter((r) => ['relay', 'ms', 'cup', 'league'].includes(r.comp));
+  const small = races.filter((r) => !['relay', 'ms', 'cup', 'league'].includes(r.comp));
   const recent = w.races.slice(0, 40);
   return `<h2>🏁 Dnes – ${dateStr(w.day)}</h2>
     ${races.length ? '' : '<p class="muted">Dnes se nezávodí. Klikni na ▶ Další den.</p>'}
     <div class="races">${big.map(card).join('')}</div>
     ${small.length ? `<details><summary>Mládež a amatéři – ${small.length} rozjížděk</summary><div class="races">${small.map(card).join('')}</div></details>` : ''}
     <h2>🗒 Poslední výsledky</h2>
-    <table class="t">${recent.map((r) => { const win = getMarble(w, r.res[0]); return `<tr><td class="muted">${dateStr(r.d)}</td><td>${esc(r.title)}${r.live ? ' <span class="tag">živě</span>' : ''}</td><td>🥇 ${win ? mlink(win) : '?'}</td><td class="muted">${r.res.slice(1, 3).map((id) => { const m = getMarble(w, id); return m ? shortName(m) : '?'; }).join(', ')}</td></tr>`; }).join('')}</table>`;
+    <table class="t">${recent.map((r) => {
+      if (r.comp === 'relay') return `<tr><td class="muted">${dateStr(r.d)}</td><td>${esc(r.title)}${r.live ? ' <span class="tag">živě</span>' : ''}</td><td>🥇 ${flag(r.res[0])} ${NATIONS[r.res[0]].name}</td><td class="muted">${r.res.slice(1, 3).map((n) => NATIONS[n].name).join(', ')}</td></tr>`;
+      const win = getMarble(w, r.res[0]);
+      return `<tr><td class="muted">${dateStr(r.d)}</td><td>${esc(r.title)}${r.live ? ' <span class="tag">živě</span>' : ''}</td><td>🥇 ${win ? mlink(win) : '?'}</td><td class="muted">${r.res.slice(1, 3).map((id) => { const m = getMarble(w, id); return m ? shortName(m) : '?'; }).join(', ')}</td></tr>`;
+    }).join('')}</table>`;
 }
 
 async function goLive(raceId) {
@@ -208,35 +217,38 @@ async function goLive(raceId) {
   await saveWorld(w);
   localStorage.setItem(LIVE_KEY, JSON.stringify({
     raceId: r.id, day: w.day, title: r.title, venue: r.track.venue, seq: r.track.seq, seed: r.track.seed,
-    racers: r.entrants.map((id) => toRacer(w, w.marbles[id])),
+    racers: r.comp === 'relay' ? r.teams.map((t) => toRelayRacer(w, t)) : r.entrants.map((id) => toRacer(w, w.marbles[id])),
   }));
   location.href = 'index.html?live=1';
 }
 
 // ---------------------------------------------------------------- ligy
-let lgView = 0;
+let lgView = 0, lgSex = 'm';
 function leagues() {
-  const tabs = LEAGUES.map((n, l) => `<button data-lg="${l}" class="${lgView === l ? 'active' : ''}">${n}</button>`).join('') +
+  const tabs = SEXES.map((sx) => `<button data-lsx="${sx}" class="sxb ${lgSex === sx ? 'active' : ''}">${SXN[sx]}</button>`).join('') + '<span class="sep"></span>' +
+    LEAGUES.map((n, l) => `<button data-lg="${l}" class="${lgView === l ? 'active' : ''}">${n}</button>`).join('') +
     ['kid', 'dorost', 'amateur'].map((c) => `<button data-lg="${c}" class="${lgView === c ? 'active' : ''}">${COMP[c]}</button>`).join('') +
     `<button data-lg="cup" class="${lgView === 'cup' ? 'active' : ''}">🥇 Pohár & MS</button>`;
   let body = '';
   if (typeof lgView === 'number') {
     const l = lgView;
-    const list = w.stables.filter((st) => st.league === l).sort((a, b) => w.cur.league[b.id].pts - w.cur.league[a.id].pts || w.cur.league[b.id].w - w.cur.league[a.id].w);
-    const drv = Object.entries(w.cur.drivers).filter(([, D]) => D.lg === l).map(([id, D]) => ({ m: w.marbles[id], ...D })).filter((x) => x.m).sort((a, b) => b.pts - a.pts).slice(0, 25);
-    body = `<div class="grid2"><section><h2>Tabulka stájí</h2>${leagueTable(list, l)}<p class="muted">Zeleně postup, červeně sestup (2 stáje). Každé kolo pošle každá stáj 2 kuličky do 2 závodů.</p></section>
-      <section><h2>Pořadí jezdců a jezdkyň</h2><table class="t"><tr><th></th><th>Kulička</th><th>Stáj</th><th class="n">Z</th><th class="n">🥇</th><th class="n">Body</th></tr>${drv.map((x, i) => `<tr><td>${i + 1}.</td><td>${flag(x.m.nat)} ${mlink(x.m)}</td><td>${stLink(stableOf(w, x.m.stable))}</td><td class="n">${x.races}</td><td class="n">${x.w}</td><td class="n"><b>${x.pts}</b></td></tr>`).join('')}</table></section></div>`;
+    const list = w.stables.filter((st) => st.league === l && st.sex === lgSex).sort((a, b) => w.cur.league[b.id].pts - w.cur.league[a.id].pts || w.cur.league[b.id].w - w.cur.league[a.id].w);
+    const drv = Object.entries(w.cur.drivers).filter(([, D]) => D.lg === l && D.sx === lgSex).map(([id, D]) => ({ m: w.marbles[id], ...D })).filter((x) => x.m).sort((a, b) => b.pts - a.pts).slice(0, 25);
+    body = `<div class="grid2"><section><h2>${lgName(l, lgSex)} – tabulka stájí</h2>${leagueTable(list, l)}<p class="muted">Zeleně postup, červeně sestup (2 stáje). Každé kolo pošle každá stáj 2 kuličky do 2 závodů.</p></section>
+      <section><h2>${lgSex === 'f' ? 'Pořadí jezdkyň' : 'Pořadí jezdců'}</h2><table class="t"><tr><th></th><th>Kulička</th><th>Stáj</th><th class="n">Z</th><th class="n">🥇</th><th class="n">Body</th></tr>${drv.map((x, i) => `<tr><td>${i + 1}.</td><td>${flag(x.m.nat)} ${mlink(x.m)}</td><td>${stLink(stableOf(w, x.m.stable))}</td><td class="n">${x.races}</td><td class="n">${x.w}</td><td class="n"><b>${x.pts}</b></td></tr>`).join('')}</table></section></div>`;
   } else if (lgView === 'cup') {
-    const cup = w.cur.cup, ms = w.cur.ms;
+    const cup = w.cur.cups[lgSex], ms = w.cur.ms[lgSex], relay = w.cur.ms.relayOrder;
     const msRows = Object.entries(ms.pts).sort((a, b) => b[1] - a[1]);
-    body = `<div class="grid2"><section><h2>🥇 Zlatý pohár</h2>
-      ${cup.winner ? `<p>Vítěz: ${mlink(w.marbles[cup.winner] || getMarble(w, cup.winner))}</p>` : cup.alive ? `<p>Ve hře zůstává ${cup.alive.length} kuliček (po kole: ${CAL.cup[cup.round] || '–'}).</p><div class="chips">${cup.alive.map((id) => w.marbles[id]).filter(Boolean).map((m) => mlink(m)).join('')}</div>` : '<p class="muted">Kvalifikace je 30. den sezóny: 56 nejlepších profíků + 8 nejlepších z dorostu.</p>'}
-      </section><section><h2>🌍 Mistrovství světa národů</h2><table class="t">${msRows.map(([n, p], i) => `<tr><td>${i + 1}.</td><td>${flag(n)} ${NATIONS[n].name}</td><td class="n"><b>${p}</b></td></tr>`).join('')}</table>
-      ${ms.champion ? `<p>Mistr světa: ${flag(ms.champion)} <b>${NATIONS[ms.champion].name}</b>, finále vyhrála ${mlink(getMarble(w, ms.final))}</p>` : '<p class="muted">Dny 80, 84 a 88 skupiny, den 92 finále (dvojnásobné body).</p>'}</section></div>`;
+    body = `<div class="grid2"><section><h2>🥇 Zlatý pohár${lgSex === 'f' ? ' žen' : ''}</h2>
+      ${cup.winner ? `<p>${lgSex === 'f' ? 'Vítězka' : 'Vítěz'}: ${mlink(w.marbles[cup.winner] || getMarble(w, cup.winner))}</p>` : cup.alive ? `<p>Ve hře zůstává ${cup.alive.length} kuliček (po kole: ${CAL.cup[cup.round] || '–'}).</p><div class="chips">${cup.alive.map((id) => w.marbles[id]).filter(Boolean).map((m) => mlink(m)).join('')}</div>` : `<p class="muted">Kvalifikace je 30. den sezóny: 56 nejlepších ${lgSex === 'f' ? 'profesionálek' : 'profíků'} + 8 nejlepších z dorostu.</p>`}
+      <h2>🏃 Smíšená štafeta národů</h2>${relay ? `<table class="t">${relay.map((n, i) => `<tr><td>${i + 1}.</td><td>${flag(n)} ${NATIONS[n].name}</td></tr>`).join('')}</table>` : `<p class="muted">Den ${CAL.relay}: za každý národ 2 muži a 2 ženy, předávka ve frontách.</p>`}
+      </section><section><h2>🌍 MS národů ${lgSex === 'f' ? 'žen' : 'mužů'}</h2><table class="t">${msRows.map(([n, p], i) => `<tr><td>${i + 1}.</td><td>${flag(n)} ${NATIONS[n].name}</td><td class="n"><b>${p}</b></td></tr>`).join('')}</table>
+      ${ms.champion ? `<p>Mistr světa: ${flag(ms.champion)} <b>${NATIONS[ms.champion].name}</b>, finále ${lgSex === 'f' ? 'vyhrála' : 'vyhrál'} ${mlink(getMarble(w, ms.final))}</p>` : '<p class="muted">Dny 80, 84 a 88 skupiny, den 92 finále (dvojnásobné body).</p>'}</section></div>`;
   } else {
     const J = w.cur.junior[lgView];
-    const rows = Object.entries(J).map(([id, x]) => ({ m: w.marbles[id], ...x })).filter((x) => x.m).sort((a, b) => b.pts - a.pts).slice(0, 40);
-    body = `<h2>${COMP[lgView]} – průběžné pořadí</h2><table class="t"><tr><th></th><th>Kulička</th><th>Věk</th><th class="n">OVR</th><th class="n">Z</th><th class="n">🥇</th><th class="n">Body</th></tr>${rows.map((x, i) => `<tr><td>${i + 1}.</td><td>${flag(x.m.nat)} ${mlink(x.m)}</td><td>${ageStr(x.m)}</td><td class="n">${ovr(x.m, w.day)}</td><td class="n">${x.races}</td><td class="n">${x.w}</td><td class="n"><b>${x.pts}</b></td></tr>`).join('')}</table>`;
+    const rows = Object.entries(J).map(([id, x]) => ({ m: w.marbles[id], ...x })).filter((x) => x.m && (lgView === 'kid' || x.m.sex === lgSex)).sort((a, b) => b.pts - a.pts).slice(0, 40);
+    const title = lgView === 'kid' ? 'Žáci (společně)' : lgView === 'dorost' ? (lgSex === 'f' ? 'Dorostenky' : 'Dorostenci') : lgSex === 'f' ? 'Amatérky' : 'Amatéři';
+    body = `<h2>${title} – průběžné pořadí</h2><table class="t"><tr><th></th><th>Kulička</th><th>Věk</th><th class="n">OVR</th><th class="n">Z</th><th class="n">🥇</th><th class="n">Body</th></tr>${rows.map((x, i) => `<tr><td>${i + 1}.</td><td>${flag(x.m.nat)} ${mlink(x.m)}</td><td>${ageStr(x.m)}</td><td class="n">${ovr(x.m, w.day)}</td><td class="n">${x.races}</td><td class="n">${x.w}</td><td class="n"><b>${x.pts}</b></td></tr>`).join('')}</table>`;
   }
   return `<div class="subtabs">${tabs}</div>${body}`;
 }
@@ -275,7 +287,7 @@ function bindMarbleFilters() {
 
 // ---------------------------------------------------------------- stáje
 function stables() {
-  return [0, 1, 2].map((l) => `<h2>${LEAGUES[l]}</h2><div class="cards">${w.stables.filter((st) => st.league === l).map((st) => {
+  return SEXES.flatMap((sx) => [0, 1, 2].map((l) => [sx, l])).map(([sx, l]) => `<h2>${lgName(l, sx)}</h2><div class="cards">${w.stables.filter((st) => st.league === l && st.sex === sx).map((st) => {
     const ro = roster(w, st.id).sort((a, b) => ovr(b, w.day) - ovr(a, w.day));
     return `<div class="card stc" style="--h:${st.hue}"><div class="ch">${flag(st.nat)} ${stLink(st)} <span class="muted">${st.titles.length ? '🏆×' + st.titles.length : ''}</span></div>
       ${ro.map((m) => `<div class="rr">${mlink(m)} <span class="muted">${ovr(m, w.day)}</span></div>`).join('')}</div>`;
@@ -285,10 +297,10 @@ function stableDetail(id) {
   const st = stableOf(w, id);
   const ro = roster(w, id).sort((a, b) => ovr(b, w.day) - ovr(a, w.day));
   const alumni = alive(w).concat(w.dead).filter((m) => m.stable === id && m.status !== 'pro').sort((a, b) => b.career.wins - a.career.wins).slice(0, 12);
-  return `<div class="prof"><h2>${flag(st.nat)} ${esc(st.name)}</h2><p class="muted">${LEAGUES[st.league]} · ${NATIONS[st.nat].name}</p>
+  return `<div class="prof"><h2>${flag(st.nat)} ${esc(st.name)}</h2><p class="muted">${lgName(st.league, st.sex)} · ${NATIONS[st.nat].name}</p>
     <h3>Soupiska</h3>${marbleTable(ro, ['age', 'ovr', 'races', 'wins', 'titles'])}
     <h3>Tituly</h3><p>${st.titles.length ? st.titles.map(esc).join(' · ') : '<span class="muted">zatím žádné</span>'}</p>
-    <h3>Historie</h3><table class="t small"><tr><th>Sezóna</th><th>Liga</th><th class="n">Místo</th><th class="n">Body</th></tr>${st.hist.slice().reverse().map((h) => `<tr><td>S${h.s}</td><td>${LEAGUES[h.lg]}</td><td class="n">${h.pos}.</td><td class="n">${h.pts}</td></tr>`).join('')}</table>
+    <h3>Historie</h3><table class="t small"><tr><th>Sezóna</th><th>Liga</th><th class="n">Místo</th><th class="n">Body</th></tr>${st.hist.slice().reverse().map((h) => `<tr><td>S${h.s}</td><td>${lgName(h.lg, st.sex)}</td><td class="n">${h.pos}.</td><td class="n">${h.pts}</td></tr>`).join('')}</table>
     <h3>Bývalé hvězdy</h3>${marbleTable(alumni, ['status', 'races', 'wins', 'titles'])}</div>`;
 }
 
@@ -296,9 +308,11 @@ function stableDetail(id) {
 function history() {
   if (!w.history.length) return '<p class="muted">Zatím neskončila žádná sezóna.</p>';
   const nm = (id) => { const m = id && getMarble(w, id); return m ? mlink(m) : '–'; };
-  return `<h2>📜 Síň historie</h2><table class="t"><tr><th>Sezóna</th><th>Extraliga</th><th>👑 Kulička roku</th><th>🥇 Zlatý pohár</th><th>🌍 MS národů</th><th>⭐ Nováček</th><th>🌟 Talent</th></tr>${w.history.slice().reverse().map((h) => {
-    const ch = stableOf(w, h.leagues[0][0].id);
-    return `<tr><td><b>S${h.s}</b></td><td>${stLink(ch)}</td><td>${nm(h.awards.mvp)}</td><td>${nm(h.cup)}</td><td>${h.ms ? flag(h.ms) + ' ' + NATIONS[h.ms].name : '–'}${h.msFinal ? ' · ' + nm(h.msFinal) : ''}</td><td>${nm(h.awards.rookie)}</td><td>${nm(h.awards.talent)}</td></tr>`;
+  const nat = (n) => (n ? flag(n) + ' ' + n : '–');
+  return `<h2>📜 Síň historie</h2><table class="t hist"><tr><th>Sezóna</th><th></th><th>🏆 Extraliga</th><th>👑 Kulička roku</th><th>🥇 Zlatý pohár</th><th>🌍 MS národů</th><th>🏃 Štafeta</th><th>🌟 Talent</th></tr>${w.history.slice().reverse().map((h) => {
+    const ch = stableOf(w, h.leagues[0][0].id), chF = h.leaguesF?.[0]?.[0] && stableOf(w, h.leaguesF[0][0].id);
+    return `<tr><td rowspan="2"><b>S${h.s}</b></td><td>♂</td><td>${stLink(ch)}</td><td>${nm(h.awards.mvp)}</td><td>${nm(h.cup)}</td><td>${nat(h.ms)}${h.msFinal ? ' · ' + nm(h.msFinal) : ''}</td><td rowspan="2">${nat(h.relay)}</td><td rowspan="2">${nm(h.awards.talent)}</td></tr>
+      <tr class="f"><td>♀</td><td>${stLink(chF)}</td><td>${nm(h.awards.mvpF)}</td><td>${nm(h.cupF)}</td><td>${nat(h.msF)}${h.msFinalF ? ' · ' + nm(h.msFinalF) : ''}</td></tr>`;
   }).join('')}</table>`;
 }
 // rodiny: příjmení po otci (lastBase + země)
@@ -316,14 +330,16 @@ function dynasties(all) {
   return `<h2>👑 Nejslavnější rodiny</h2><table class="t"><tr><th></th><th>Rod</th><th class="n">Členů</th><th class="n">Titulů</th><th class="n">Vítězství</th><th>Největší hvězda</th></tr>${list.map((f, i) => `<tr><td>${i + 1}.</td><td>${flag(f.nat)} <b>${esc(f.base)}</b></td><td class="n">${f.n}</td><td class="n">${f.titles}</td><td class="n">${f.wins}</td><td>${mlink(f.best)} <span class="muted">${f.best.titles.length} titulů</span></td></tr>`).join('')}</table>`;
 }
 
+let recSex = '';
 function records() {
-  const all = alive(w).concat(w.dead);
+  const all = alive(w).concat(w.dead).filter((m) => !recSex || m.sex === recSex);
   const pros = all.filter((m) => m.career.races > 0);
   const top = (list, f, n = 10) => list.slice().sort((a, b) => f(b) - f(a)).slice(0, n);
   const box = (title, list, f, fmt = (v) => v) => `<section class="rec"><h3>${title}</h3><ol>${list.map((m) => `<li>${flag(m.nat)} ${mlink(m)} <b>${fmt(f(m))}</b>${m.died !== null ? ' <span class="muted">✝</span>' : ''}</li>`).join('')}</ol></section>`;
   const winners = all.filter((m) => m.firstWin != null);
   const lived = w.dead.filter((m) => m.died != null);
-  return `<h2>📊 Rekordy</h2><div class="recs">
+  const tabs = [['', 'Všichni'], ['m', '♂ Muži'], ['f', '♀ Ženy']].map(([k, t]) => `<button data-rsx="${k}" class="${recSex === k ? 'active' : ''}">${t}</button>`).join('');
+  return `<h2>📊 Rekordy</h2><div class="subtabs">${tabs}</div><div class="recs">
     ${box('Nejvíc profi vítězství', top(pros, (m) => m.career.wins), (m) => m.career.wins)}
     ${box('Nejvíc titulů', top(all, (m) => m.titles.length), (m) => m.titles.length)}
     ${box('Nejvíc bodů', top(pros, (m) => m.career.points), (m) => m.career.points)}
@@ -389,7 +405,7 @@ function profile(id) {
         <tr><td>Mládež/amatéři</td><td class="n">${m.junior.races}</td><td class="n">${m.junior.wins}</td><td class="n">${m.junior.podiums}</td><td class="n">–</td></tr></table>
       ${fam.length ? `<h3>Rodina</h3><p>${fam.join('<br>')}</p>` : ''}
     </section><section>
-      ${seasons.length ? `<h3>Po sezónách</h3><table class="t small"><tr><th>S</th><th>Kategorie</th><th>Stáj</th><th class="n">Z</th><th class="n">🥇</th><th class="n">Body</th><th class="n">Pořadí</th></tr>${seasons.map((r) => `<tr><td>S${r.s}</td><td>${stat(m, r.cat) || r.cat}${r.lg != null && r.cat === 'pro' ? ' · ' + LEAGUES[r.lg] : ''}</td><td>${r.cat === 'pro' ? stLink(stableOf(w, r.st)) : ''}</td><td class="n">${r.races}</td><td class="n">${r.w}</td><td class="n">${r.pts}</td><td class="n">${r.rank ? r.rank + '.' : ''}</td></tr>`).join('')}</table>` : ''}
+      ${seasons.length ? `<h3>Po sezónách</h3><table class="t small"><tr><th>S</th><th>Kategorie</th><th>Stáj</th><th class="n">Z</th><th class="n">🥇</th><th class="n">Body</th><th class="n">Pořadí</th></tr>${seasons.map((r) => `<tr><td>S${r.s}</td><td>${stat(m, r.cat) || r.cat}${r.lg != null && r.cat === 'pro' ? ' · ' + lgName(r.lg, m.sex) : ''}</td><td>${r.cat === 'pro' ? stLink(stableOf(w, r.st)) : ''}</td><td class="n">${r.races}</td><td class="n">${r.w}</td><td class="n">${r.pts}</td><td class="n">${r.rank ? r.rank + '.' : ''}</td></tr>`).join('')}</table>` : ''}
       ${m.events?.length ? `<h3>Životní příběh</h3><ul class="life">${m.events.slice().reverse().map(([d, t]) => `<li><span class="d">${dateStr(Math.max(0, d))}</span>${richText(t)}</li>`).join('')}</ul>` : ''}
     </section></div></div>`;
 }
@@ -404,6 +420,10 @@ document.addEventListener('click', (e) => {
   if (s) { e.preventDefault(); openModal(stableDetail(s.dataset.s)); return; }
   const t = e.target.closest('#tabs button');
   if (t) { tab = t.dataset.tab; $('modal').classList.add('hidden'); render(); return; }
+  const lsx = e.target.closest('[data-lsx]');
+  if (lsx) { lgSex = lsx.dataset.lsx; render(); return; }
+  const rsx = e.target.closest('[data-rsx]');
+  if (rsx) { recSex = rsx.dataset.rsx; render(); return; }
   const lg = e.target.closest('[data-lg]');
   if (lg) { lgView = /^\d$/.test(lg.dataset.lg) ? +lg.dataset.lg : lg.dataset.lg; render(); return; }
   const lv = e.target.closest('[data-live]');

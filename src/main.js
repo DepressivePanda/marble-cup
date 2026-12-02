@@ -2,6 +2,7 @@
 import { TEAMS, flagDataUrl } from './teams.js';
 import { MAPS } from './maps.js';
 import { Race, STEP_MS } from './race.js';
+import { ruleText } from './track.js';
 import { Renderer } from './render.js';
 import { randomSeed } from './rng.js';
 import { loadCustomMaps, importFromHash } from './custom-maps.js';
@@ -160,6 +161,7 @@ function renderStandings(now) {
     let info;
     if (m.finished) info = i === 0 ? fmtTime(m.finishTime) : `+${(m.finishTime - winnerT).toFixed(2)} s`;
     else if (m.dnf) info = 'DNF';
+    else if (m.trapped) info = `🪤 ${Math.max(0, m.trapped.until - race.time).toFixed(0)} s`;
     else if (m.waiting) info = '⏸ fronta';
     else info = `${Math.round(race.progress(m) * 100)} %`;
     el.querySelector('.info').textContent = info;
@@ -220,15 +222,37 @@ function processFeed() {
         }
         break;
       case 'queueFirst':
-        say(`⏸ ${nm(e.marble)} je první ve frontě ${e.pen}.`);
+        say(`⏸ ${nm(e.marble)} je první ve frontě ${e.pen} – ${ruleText(e.rule).toLowerCase()}.`);
         break;
-      case 'queueFull':
-        say(e.missing ? `⏳ Fronta ${e.pen}: ${e.missing} chybí, dál se nečeká – start za 3 s!` : `⏸ Fronta ${e.pen} je plná – hromadný start za 3 s!`, 'big');
-        banner(`HROMADNÝ START ZA 3 s<small>Fronta ${e.pen}</small>`, '', 2400);
+      case 'queueGo': {
+        const w = Math.ceil(e.wait);
+        if (w >= 3) say(`⏳ Fronta ${e.pen}: start za ${w} s – kdo nestihne, jede pozadu!`, 'big');
+        else say(`⏳ Fronta ${e.pen}: ${e.missing ? `${e.missing} ${e.missing === 1 ? 'kulička chybí' : e.missing < 5 ? 'kuličky chybí' : 'kuliček chybí'}, nečeká se` : 'všechny jsou tu'} – start ${w > 0 ? `za ${w} s` : 'hned'}!`, 'big');
+        if (w > 0) banner(`START ZA ${w} s<small>Fronta ${e.pen}${e.missing ? ` · ${e.missing} chybí` : ''}</small>`, '', 1800);
         break;
+      }
       case 'release':
-        say(`💥 Hromadný start! Vede ${nm(e.leader)}, poslední ${nm(e.last)}.`, 'big');
-        banner(`💥 HROMADNÝ START!<small>vede ${esc(e.leader.team.name)} · poslední ${esc(e.last.team.name)}</small>`, '', 2200);
+        if (e.launch === 'cannon') {
+          say(`💥 Dělo! Fronta ${e.pen} střílí kuličky ven – první ${nm(e.leader)}.`, 'big');
+          banner(`💥 DĚLO STŘÍLÍ!<small>první ${esc(e.leader.team.name)}</small>`, '', 2000);
+        } else {
+          say(`🚪 Brána ${e.pen} se zvedá! Ven se kutálí ${nm(e.leader)}${e.n > 1 ? `, poslední ve frontě ${nm(e.last)}` : ''}.`, 'big');
+          banner(`🚪 BRÁNA SE OTEVÍRÁ!<small>první ${esc(e.leader.team.name)}</small>`, '', 1800);
+        }
+        break;
+      case 'handoff':
+        say(`🏃 Předávka ${e.leg}/${e.of}: ${nm(e.marble)} – ${esc(e.from.name)} → <b>${esc(e.to.name)}</b>`, e.leg === e.of ? 'big' : '');
+        break;
+      case 'secret':
+        say(`🕳 ${nm(e.marble)} propadla TAJNOU CHODBOU!`, 'hot');
+        banner(`🕳 TAJNÁ CHODBA!<small>${esc(e.marble.team.name)} zkracuje trať</small>`, 'gold', 2600);
+        break;
+      case 'trap':
+        say(`🪤 ${nm(e.marble)} uvízla v pasti na ${Math.round(e.hold)} s!`, 'hot');
+        banner(`🪤 PAST!<small>${esc(e.marble.team.name)} stojí ${Math.round(e.hold)} s</small>`, 'hot', 2400);
+        break;
+      case 'trapOut':
+        say(`🔓 ${nm(e.marble)} se dostala z pasti.`);
         break;
       case 'finish':
         if (e.rank === 1) {
@@ -307,7 +331,7 @@ function showLiveResults() {
   const medals = ['🥇', '🥈', '🥉'];
   const rows = list.map((m, i) => `<tr><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" style="vertical-align:middle" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
     <td>${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td><td>+${POINTS[i] || 0} b.</td></tr>`).join('');
-  $('results').innerHTML = `<div class="box"><h2>🏁 Vítězka: ${esc(list[0].team.name)}</h2>
+  $('results').innerHTML = `<div class="box"><h2>🏁 ${list[0].team.legs ? 'Štafetu vyhrává' : 'Vítězí'}: ${esc(list[0].team.name)}</h2>
     <div class="podium">${esc(live.title)} · 📍 ${esc(live.venue)}</div>
     <table>${rows}</table>
     <div class="buttons"><button class="primary" id="backWorld">🌍 Zapsat výsledek a zpět do světa</button><button id="closeResults">Zavřít</button></div></div>`;
@@ -360,7 +384,7 @@ if (live) {
   document.body.classList.add('live');
   $('intro').querySelector('h1').textContent = live.title;
   $('intro').querySelector('p').innerHTML = `📍 ${esc(live.venue)} · živý přenos ze Světa kuliček<br>Výsledek se zapíše do světa místo simulace.`;
-  $('champ').innerHTML = `<tr><td style="text-align:left">${RACERS.map((r) => `<div style="padding:3px 0"><img class="flag" style="width:16px;height:16px;vertical-align:-3px" src="${flags[r.id]}"> ${esc(r.name)} <span class="muted">⌀${(r.radius * 2).toFixed(0)} · ${(r.weight * 20).toFixed(1)} g</span></div>`).join('')}<p><a href="world.html" style="color:#ffb627">← zpět do světa bez závodu</a></p></td></tr>`;
+  $('champ').innerHTML = `<tr><td style="text-align:left">${RACERS.map((r) => `<div style="padding:3px 0"><img class="flag" style="width:16px;height:16px;vertical-align:-3px" src="${flags[r.id]}"> ${esc(r.name)} ${r.legs ? `<div class="muted" style="font-size:11px;padding-left:20px">${r.legs.map((l) => esc(l.name)).join(' → ')}</div>` : `<span class="muted">⌀${(r.radius * 2).toFixed(0)} · ${(r.weight * 20).toFixed(1)} g</span>`}</div>`).join('')}<p><a href="world.html" style="color:#ffb627">← zpět do světa bez závodu</a></p></td></tr>`;
   document.querySelector('aside.right h3:nth-of-type(2)').firstChild.textContent = 'Startovka ';
   startRace();
 } else renderChamp();

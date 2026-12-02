@@ -11,13 +11,21 @@ Spustíš závod – a od té chvíle rozhoduje jen náhoda a fyzika.
 Funguje to bez instalace a bez internetu.
 
 ## Funkce
-- **17 různých překážek**: Klikatice, Plinko, Vrtule, Trychtýř, Pinball, Písty, Mlýnek, Houpačky,
+- **21 různých překážek**: Klikatice, Plinko, Vrtule, Trychtýř, Pinball, Písty, Mlýnek, Houpačky,
   Rozdvojka (oklika × loterie), Kyvadla, Buben, Děravá patra, Výhybka (dlouhá × krátká), Tři cesty
   (zkratka × past × oklika), Semafory, **Síto** (malé kuličky projedou nízkým tunelem, velké jedou oklikou)
-  a **Váha** (plošina se propadne jen pod těžkou kuličkou – do zkratky, nebo do pasti)
-- **Etapy**: po každých 3 překážkách čekací fronta – kuličky se seřadí, otevře se podlaha a všechny vyrazí naráz
+  a **Váha** (plošina se propadne jen pod těžkou kuličkou – do zkratky, nebo do pasti), **Válce** (poháněné válce,
+  mezerami propadnou malé kuličky), **Plácačky** (pinballové páky odpalují kuličky zpět), **Větrníky** (boční vítr,
+  lehké a velké kuličky odfoukne do kapsy) a **Magnet** (elektromagnet v intervalech přitahuje a drží kuličky)
+- **Etapy s frontami**: každá fronta má jiné pravidlo startu – čeká se 3–8 s, na N-tou kuličku, „2. kulička → 3 s“,
+  nebo „min. 4 s a 3 kuličky“. Na všechny se nečeká. Pak se brána zvedne a kuličky se vykutálí v pořadí,
+  nebo je **dělo** vystřelí jednu po druhé
+- **Tajné prvky** (vzácné, ale v každém závodě možné): poklopy s otazníkem na rampách – **tajná chodba**
+  (kulička propadne až do další fronty), nebo **past** (kulička stojí v kleci 8–12 s). Plus zrychlovače.
+- Grafika: předkreslená trať se stíny a lesky, neonové odrážeče, výstražné pruhy, skleněné kuličky se září,
+  jiskry při nárazech, kouř z děla, konfety v cíli
 - Zkratky, slepé cesty a pasti – předjíždění a zázraky z posledního místa až do cíle
-- Mapy: 🏆 Velká cena (všech 17 překážek, každá jednou), ⚡ Sprint, 🎲 Náhodná, 🔀 Zkratky a pasti, 🏭 Továrna, 🔥 Chaos
+- Mapy: 🏆 Velká cena (18 překážek, každá jednou), ⚡ Sprint, 🎲 Náhodná, 🔀 Zkratky a pasti, 🏭 Továrna, 🔥 Chaos
 - Živé pořadí vlevo, které se v reálném čase přeskupuje (▲▼), komentář a bannery (vedení, fronta, hromadný start, cíl, fotofiniš)
 - Zpomalovačka při těsném souboji před cílem, velké kuličky s vlajkou a zkratkou země
 - Seed – stejný seed = přesně stejný závod (např. `?map=cup&seed=puk-1234`)
@@ -32,8 +40,12 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
 - kulička žije ~8 let (desetina lidského života), 1 její rok = 3 sezóny po 100 dnech; každý den se rodí a umírají,
   potomci dědí geny i vzhled rodičů,
 - v dětství jsou obrovské rozdíly (kdo dřív dozraje, vyhrává), v dospělosti se vlastnosti srovnají; občas se narodí zázračné dítě,
-- **Žáci → Dorost → draft → profi stáje** (24 stájí, Extraliga / 1. liga / 2. liga s postupy a sestupy), amatéři, konec kariéry, důchod,
-- **Zlatý pohár** (vyřazovací), **Mistrovství světa národů**, ocenění Kulička roku, Nováček roku, Talent roku…,
+- **Žáci → Dorost → draft → profi stáje** (24 klubů, každý s mužským i ženským týmem; Extraliga / 1. liga / 2. liga
+  mužů i žen s postupy a sestupy), amatéři, konec kariéry, důchod,
+- **ženy mají vlastní soutěže** (ligy, Zlatý pohár žen, MS žen, vlastní draft a ocenění) a jako u lidí jsou v průměru
+  menší, lehčí a ve fyzických vlastnostech pomalejší; žáci jezdí společně, od dorostu zvlášť,
+- **Zlatý pohár** (vyřazovací), **Mistrovství světa národů**, **smíšená štafeta národů** (2 muži + 2 ženy, předávka
+  ve frontách – i naživo ve fyzice), ocenění Kulička roku, Nováček roku, Talent roku…,
 - zprávy, životní příběh každé kuličky, statistiky po sezónách, historie, rekordy, rodokmen,
 - závody se počítají na pozadí; **kterýkoli dnešní závod si pustíš naživo ve fyzice** (s velikostí, váhou a výkonem kuliček)
   a jeho skutečný výsledek se zapíše do světa.
@@ -45,7 +57,7 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
   pojmenují po legendě (LeBron, Serena…). Čím větší potenciál, tím větší šance.
 - Při založení se nasimuluje **historie 0–100 let** (výchozí 30 let ≈ 90 sezón, ~5 000 kuliček, desítky tisíc závodů).
 
-Svět se ukládá v prohlížeči (IndexedDB).
+Svět se ukládá v prohlížeči (IndexedDB). Svět ze starší verze (bez ženských soutěží) se nenačte – stačí založit nový.
 
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):

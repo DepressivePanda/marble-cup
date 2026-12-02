@@ -86,7 +86,7 @@ const FLAGS = {
 };
 
 export function drawFlag(ctx, team, s) {
-  const fn = FLAGS[team.id];
+  const fn = FLAGS[team.nat || team.id];
   if (fn) fn(ctx, s);
   else { ctx.fillStyle = team.color; ctx.fillRect(0, 0, s, s); }
 }

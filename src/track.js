@@ -21,6 +21,9 @@ class Builder {
     this.decor = [];        // malé popisky (ZKRATKA, PAST…)
     this.pens = [];         // čekací fronty
     this.scales = [];       // váhy (otevírají se podle hmotnosti kuličky)
+    this.rollers = [];      // poháněné válce
+    this.winds = [];        // pásy větru
+    this.magnets = [];      // elektromagnety
   }
 
   add(body, kind) {
@@ -36,6 +39,7 @@ class Builder {
       isStatic: true, angle: Math.atan2(y2 - y1, x2 - x1),
       chamfer: { radius: t / 2 - 0.5 }, friction: 0.05, restitution: 0.2, ...opts,
     });
+    body.len = len; body.th = t / 2;
     return this.add(body, kind);
   }
 
@@ -586,7 +590,149 @@ function scale(b, rng, p = {}) {
   return y1 + 40;
 }
 
-// ---------------------------------------------------------------- Fronta (čekání + hromadný start)
+// ---------------------------------------------------------------- 18. Válce (dopravník z rotujících válců)
+// Válce kuličky popohánějí; mezerami mezi nimi propadnou jen malé kuličky (zkratka o patro níž).
+function rollers(b, rng) {
+  const n = rng.int(3, 4);
+  let side = rng.int(0, 1);
+  let y = b.y + 60, prevEndX = null, prevEndY = null;
+  for (let i = 0; i < n; i++) {
+    const rr = rng.range(17, 21);
+    const wide = rng.chance(0.3);
+    const gap = wide ? rng.range(36, 42) : rng.range(6, 10);
+    const len = INNER * rng.range(0.66, 0.74);
+    const slope = rng.range(0.1, 0.16);
+    const xWall = side === 0 ? L : R, dir = side === 0 ? 1 : -1;
+    const yStart = prevEndX === null ? y : prevEndY + rng.range(130, 160) - Math.abs(xWall - prevEndX) * slope;
+    const step = rr * 2 + gap;
+    const count = Math.floor(len / step);
+    const base = rng.range(1.6, 2.4);
+    b.line(xWall, yStart - 30, xWall + dir * 40, yStart + 4, 14, 'ramp');
+    for (let k = 0; k < count; k++) {
+      const d = 30 + rr + k * step;
+      const x = xWall + dir * d, yy = yStart + d * slope;
+      const kind = rng.chance(0.12) ? 'turbo' : rng.chance(0.1) ? 'slow' : 'normal';
+      const v = kind === 'turbo' ? 4.2 : kind === 'slow' ? 0.6 : base;
+      const body = b.circle(x, yy, rr, 'roller', { restitution: 0.15, friction: 0.05 });
+      body.rollerKind = kind;
+      const ul = Math.hypot(1, slope);
+      b.rollers.push({ x, y: yy, r: rr, w: (dir * v) / rr, v, ux: dir / ul, uy: slope / ul, gap, body, a: rng.range(0, 6) });
+    }
+    if (wide) b.text('MEZERY', xWall + dir * len * 0.5, yStart + len * 0.5 * slope - 50, '#5fe08a');
+    prevEndX = xWall + dir * (30 + count * step); prevEndY = yStart + (30 + count * step) * slope;
+    side = 1 - side;
+  }
+  return prevEndY + 120;
+}
+
+// ---------------------------------------------------------------- 19. Plácačky (pinballové páky)
+// Páky se v náhodných intervalech vymrští a odpálí kuličky zpátky nahoru. Cesta dál vede mezerou mezi nimi.
+function flippers(b, rng) {
+  const tiers = rng.int(2, 3);
+  let y = b.y + 60;
+  for (let i = 0; i < tiers; i++) {
+    const cx = WORLD_W / 2 + rng.range(-120, 120);
+    const len = rng.range(120, 145), drain = rng.range(84, 100), rest = 0.42, swing = 0.95;
+    const py = y + 210;
+    const pxL = cx - drain / 2 - len * Math.cos(rest), pxR = cx + drain / 2 + len * Math.cos(rest);
+    b.line(L, py - 190, pxL - 12, py - 6, 18, 'ramp');
+    b.line(R, py - 190, pxR + 12, py - 6, 18, 'ramp');
+    if (rng.chance(0.7)) b.circle(cx + rng.range(-40, 40), py - 150, rng.range(20, 26), 'bumper', { restitution: 0.9 });
+    for (const s of [-1, 1]) {
+      const px = s < 0 ? pxL : pxR;
+      const body = Bodies.rectangle(px - (s * len) / 2, py, len, 18, { isStatic: true, chamfer: { radius: 8 }, restitution: 0.35 });
+      b.add(body, 'flipper');
+      const P = rng.range(1.4, 2.8), off = rng.range(0, P);
+      // levá páka: klid = špička dolů ke středu, úder = nahoru
+      b.pivot(body, px, py, (tt) => -s * (rest - swing * timedOpen(tt, P, 0.22, off, 0.06)));
+      b.circle(px, py, 10, 'hub');
+    }
+    y = py + len * Math.sin(rest) + 120;
+  }
+  return y + 40;
+}
+
+// ---------------------------------------------------------------- 20. Větrníky (boční vítr)
+// Vítr fouká v pásech a vypíná se. Lehké a velké kuličky odfoukne víc – můžou skončit v kapse u stěny.
+function fans(b, rng) {
+  const y0 = b.y + 40;
+  const H = rng.range(620, 760);
+  const bands = rng.int(2, 3);
+  for (let k = 0; k < bands; k++) {
+    const by = y0 + 60 + (k + 0.5) * (H / bands) - 70;
+    const dir = rng.sign();
+    b.winds.push({ x0: L, x1: R, y0: by, y1: by + 140, dir, str: rng.range(0.8, 1.25), P: rng.range(3, 5), on: rng.range(1.4, 2.4), off: rng.range(0, 5) });
+  }
+  // řídké kolíky
+  for (let row = 0; row < 5; row++) {
+    const yy = y0 + 80 + row * (H / 5);
+    const n = rng.int(3, 5);
+    for (let c = 0; c < n; c++) b.circle(L + 90 + ((c + 0.5) * (INNER - 180)) / n + rng.range(-30, 30), yy + rng.range(-20, 20), 9, 'peg');
+  }
+  // kapsy u stěn s padacími dvířky
+  const py = y0 + H + 40;
+  for (const s of [-1, 1]) {
+    const xw = s < 0 ? L : R, pw = 150;
+    const xin = xw - s * pw;
+    b.line(xin, py - 70, xin, py + 10, 14, 'wall');
+    const door = Bodies.rectangle(xw - (s * pw) / 2, py + 14, pw - 10, 14, { isStatic: true, chamfer: { radius: 6 } });
+    b.add(door, 'door');
+    const P = rng.range(4.5, 6.5), off = rng.range(0, P);
+    b.pivot(door, xw - s * 5, py + 14, (tt) => -s * 1.3 * timedOpen(tt, P, 1, off));
+    b.circle(xw - s * 5, py + 14, 8, 'hub');
+    b.text('KAPSA', xw - (s * pw) / 2, py - 30, '#ff6b6b');
+  }
+  funnelTo(b, py + 120, WORLD_W / 2 + rng.range(-60, 60), py + 300, 130);
+  return py + 360;
+}
+
+// ---------------------------------------------------------------- 21. Magnet
+// Elektromagnet se v intervalech zapíná a přitáhne kuličky k sobě. Těžké kuličky drží slaběji.
+function magnet(b, rng) {
+  const y0 = b.y + 40;
+  const cy = y0 + 280;
+  const two = rng.chance(0.55);
+  const xs = two ? [L + INNER * 0.28, R - INNER * 0.28] : [WORLD_W / 2 + rng.range(-80, 80)];
+  b.line(L, y0, L + 90, y0 + 60, 14, 'ramp');
+  b.line(R, y0, R - 90, y0 + 60, 14, 'ramp');
+  for (const x of xs) {
+    const mx = x + rng.range(-30, 30), my = cy + rng.range(-40, 40);
+    b.circle(mx, my, 30, 'magnet', { restitution: 0.1 });
+    const P = rng.range(4.5, 6.5);
+    b.magnets.push({ x: mx, y: my, R: 250, P, on: rng.range(1.8, 2.6), off: rng.range(0, P), str: rng.range(0.9, 1.15) });
+    // prstenec kolíků s mezerami
+    const n = 10, rad = 118;
+    for (let k = 0; k < n; k++) {
+      if (k % 3 === 1) continue;
+      const a = (k / n) * Math.PI * 2 + rng.range(-0.1, 0.1);
+      b.circle(mx + Math.cos(a) * rad, my + Math.sin(a) * rad, 8, 'peg');
+    }
+  }
+  const by = cy + 230;
+  funnelTo(b, by, WORLD_W / 2 + rng.range(-60, 60), by + 170, 130);
+  return by + 230;
+}
+
+// ---------------------------------------------------------------- Fronta (čekání + start)
+// Pravidla startu se losují: čeká se pár sekund, na N-tou kuličku, nebo kombinace.
+// Po startu se brána zvedne a kuličky se vykutálí v pořadí – nebo je vystřelí dělo.
+function queueRule(rng) {
+  const r = rng.next();
+  if (r < 0.3) return { type: 'timer', t: Math.round(rng.range(3, 8)) };
+  if (r < 0.6) return { type: 'count', n: rng.int(3, 6) };
+  if (r < 0.85) return { type: 'countTimer', n: rng.int(2, 3), t: Math.round(rng.range(2, 4)) };
+  return { type: 'final', minT: rng.int(3, 5), minN: rng.int(2, 4) };
+}
+export function ruleText(rule) {
+  switch (rule.type) {
+    case 'timer': return `ČEKÁ SE ${rule.t} s`;
+    case 'count': return `ČEKÁ SE NA ${rule.n}. KULIČKU`;
+    case 'countTimer': return `${rule.n}. KULIČKA → ${rule.t} s`;
+    case 'final': return `MIN. ${rule.minT} s A ${rule.minN} KULIČKY`;
+  }
+  return '';
+}
+
 function queue(b, rng) {
   const s = rng.sign();                 // +1 = fronta vede doprava
   const y0 = b.y + 30;
@@ -604,12 +750,18 @@ function queue(b, rng) {
   b.line(xa, y0 + 60, xa + s * 30, y0 + 90, 12, 'ramp');
   const gate = Bodies.rectangle(xb + s * 2, yb - ceil / 2, 18, ceil + 18, { isStatic: true, chamfer: { radius: 6 } });
   b.add(gate, 'gate');
-  b.pens.push({
-    x0: Math.min(xa, xb), x1: Math.max(xa, xb), y0: cy0 - 30, y1: yb + 20, gate, floor,
+  const pen = {
+    x0: Math.min(xa, xb), x1: Math.max(xa, xb), y0: cy0 - 30, y1: yb + 20, gate, floor, s, gx: xb, gy: yb - ceil / 2,
     labelX: (xa + xb) / 2, labelY: Math.min(ya, yb) - ceil - 60,
     entryX0: Math.min(xa, xa + s * entry), entryX1: Math.max(xa, xa + s * entry),
+    spawn: { x: xa + s * 70, y: ya - 70 },
+    rule: queueRule(rng), launch: rng.chance(0.4) ? 'cannon' : 'roll', open: 0,
     released: false, arrivals: [], releaseAt: null, firstT: null, lastCountT: null, lastCount: 0,
-  });
+  };
+  const gy0 = gate.position.y;
+  b.kinematic.push({ body: gate, update: () => Body.setPosition(gate, { x: gate.position.x, y: gy0 - pen.open * (ceil + 26) }, true) });
+  b.pens.push(pen);
+  if (pen.launch === 'cannon') b.text('💥 DĚLO', xb - s * 70, yb + 40, '#ff8a1f');
   b.text('FRONTA', xa + s * 60, ya - ceil - 10, '#ffb627');
   return yb + 130;
 }
@@ -647,9 +799,56 @@ export const SEGMENTS = {
   gates: { name: 'Semafory', fn: gates },
   sieve: { name: 'Síto', fn: sieve },
   scale: { name: 'Váha', fn: scale },
+  rollers: { name: 'Válce', fn: rollers },
+  flippers: { name: 'Plácačky', fn: flippers },
+  fans: { name: 'Větrníky', fn: fans },
+  magnet: { name: 'Magnet', fn: magnet },
   queue: { name: 'Fronta', fn: queue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
+
+// ---------------------------------------------------------------- tajné zóny
+function placeZones(b, rng, finishY, finishTop) {
+  const cands = [];
+  for (const body of b.bodies) {
+    if (body.kind !== 'ramp' || !body.len) continue;
+    const a = body.angle;
+    const slope = Math.abs(Math.tan(a));
+    if (slope < 0.08 || slope > 0.45) continue;
+    const len = body.len;
+    if (len < 300 || body.position.y < 300 || body.position.y > finishTop - 200) continue;
+    if (b.pens.some((p) => body.position.y > p.y0 - 60 && body.position.y < p.y1 + 40)) continue;
+    cands.push({ body, len });
+  }
+  const zones = [];
+  const pool = rng.shuffle(cands);
+  const want = [];
+  const nSecret = rng.chance(0.75) ? rng.int(1, 2) : 0, nTrap = rng.chance(0.75) ? rng.int(1, 2) : 0, nBoost = rng.int(2, 4);
+  for (let i = 0; i < nSecret; i++) want.push('secret');
+  for (let i = 0; i < nTrap; i++) want.push('trap');
+  for (let i = 0; i < nBoost; i++) want.push('boost');
+  for (const kind of want) {
+    const c = pool.pop();
+    if (!c) break;
+    const { body, len } = c;
+    const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
+    const f = rng.range(-0.28, 0.28) * len;
+    // horní povrch rampy (normála směřuje nahoru)
+    let nx = -sa, ny = ca; if (ny > 0) { nx = -nx; ny = -ny; }
+    const th = body.th;
+    const x = body.position.x + ca * f + nx * th, y = body.position.y + sa * f + ny * th;
+    const down = sa >= 0 ? 1 : -1;                       // směr z kopce podél rampy
+    const z = { kind, x, y, a, dx: ca * down, dy: sa * down, nx, ny, used: false, hits: 0 };
+    if (kind === 'secret') {
+      const pen = b.pens.find((p) => p.y0 > y + 300);
+      z.dest = pen ? { x: pen.spawn.x, y: pen.spawn.y } : { x: WORLD_W / 2 + rng.range(-120, 120), y: finishTop - 60 };
+      z.p = 0.08;
+    } else if (kind === 'trap') { z.p = 0.07; z.hold = rng.range(8, 12); }
+    else z.p = 1;
+    zones.push(z);
+  }
+  return zones;
+}
 
 // ---------------------------------------------------------------- celá trať
 
@@ -696,6 +895,12 @@ export function buildTrack(sequence, rng) {
     b.add(Bodies.rectangle(x, top + h / 2, 60, h + 60, { isStatic: true, friction: 0.02, restitution: 0.2 }), 'side');
   }
 
+  // poslední fronta před cílem: přísnější pravidlo
+  if (b.pens.length && rng.chance(0.6)) b.pens[b.pens.length - 1].rule = { type: 'final', minT: rng.int(4, 5), minN: 3 };
+
+  // tajné prvky na rampách: tajná chodba (propadne na další frontu), past (zdržení), zrychlovač
+  const zones = placeZones(b, rng, finishY, y0);
+
   // startovní pozice
   const starts = [];
   for (let i = 0; i < 8; i++) {
@@ -704,6 +909,6 @@ export function buildTrack(sequence, rng) {
 
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
-    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, gate, finishY, top, bottom, starts,
+    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate, finishY, top, bottom, starts,
   };
 }

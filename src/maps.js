@@ -5,7 +5,7 @@
 //   stage: 3      – po každých 3 překážkách se vloží Fronta (čekání + hromadný start)
 // Rozměry, úhly, rychlosti a pozice překážek se VŽDY losují podle seedu.
 //
-// Překážky (17 unikátních):
+// Překážky (21 unikátních):
 //   zigzag      – Klikatice: klikaté rampy
 //   pegs        – Plinko: pole kolíků s „jackpot" odrážečem
 //   spinners    – Vrtule: rotující lopatky
@@ -23,6 +23,11 @@
 //   gates       – Semafory: dvířka se otevírají v intervalech
 //   sieve       – Síto: malé kuličky propadnou (zkratka), velké jedou oklikou
 //   scale       – Váha: plošina se propadne jen pod těžkou kuličkou
+//   rollers     – Válce: poháněné válce, mezerami propadnou malé kuličky
+//   flippers    – Plácačky: pinballové páky odpalují kuličky zpět
+//   fans        – Větrníky: boční vítr, kapsy u stěn
+//   magnet      – Magnet: elektromagnet v intervalech přitahuje kuličky
+// Na každé trati se navíc náhodně schovají tajné chodby, pasti a zrychlovače.
 // Speciální:
 //   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
 //   random      – náhodná překážka
@@ -31,12 +36,13 @@
 export const ALL = [
   'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
   'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates', 'sieve', 'scale',
+  'rollers', 'flippers', 'fans', 'magnet',
 ];
 
 export const MAPS = [
   {
-    id: 'cup', name: '🏆 Velká cena', desc: '17 různých překážek v 6 etapách. Mezi etapami fronta a hromadný start.',
-    pool: ALL, length: [17, 17], unique: true, stage: 3,
+    id: 'cup', name: '🏆 Velká cena', desc: '18 různých překážek v 6 etapách. Mezi etapami fronty s různými pravidly startu.',
+    pool: ALL, length: [18, 18], unique: true, stage: 3,
   },
   {
     id: 'sprint', name: '⚡ Sprint', desc: '6 náhodných překážek, jedna fronta. Rychlý závod.',
@@ -52,7 +58,7 @@ export const MAPS = [
   },
   {
     id: 'tovarna', name: '🏭 Továrna', desc: 'Vrtule, písty, mlýnky, kyvadla a houpačky.',
-    sequence: ['spinners', 'pistons', 'paddleWheel', 'queue', 'pendulums', 'seesaw', 'drum', 'queue', 'gates', 'spinners', 'paddleWheel'],
+    sequence: ['spinners', 'pistons', 'rollers', 'queue', 'pendulums', 'flippers', 'drum', 'queue', 'magnet', 'fans', 'paddleWheel'],
   },
   {
     id: 'chaos', name: '🔥 Chaos', desc: 'Extra dlouhá náhodná trať, 6 etap.',

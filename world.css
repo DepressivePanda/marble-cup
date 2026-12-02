@@ -94,3 +94,8 @@ svg.spark polyline { fill: none; stroke: #ffb627; stroke-width: 2; }
 .sx.f { color: #ff9cc4; }
 a.ml.egg { color: #ffe3a3; }
 .eggnote { color: #ffe3a3; font-size: 13px; }
+.grid2.tight { gap: 14px; grid-template-columns: 1fr 1fr; }
+.subtabs .sep { width: 14px; }
+.subtabs .sxb.active { background: #ff6fae; color: #1a0b12; }
+table.hist tr.f td { background: rgba(255,111,174,0.05); }
+table.hist td[rowspan] { vertical-align: middle; border-bottom: 1px solid rgba(255,255,255,0.08); }
