@@ -10,13 +10,22 @@ const MAX_STEP_DIST = 6.5;             // ochrana proti protunelování stěnou
 const STUCK_TIME = 7;                  // s bez pokroku = šťouchnutí
 const DNF_AFTER_WINNER = 60;
 const MAX_RACE_TIME = 900;
-const SWAP_MARGIN = 30;                // px – hystereze, ať pořadí nebliká
+const SWAP_MARGIN = 40;                // px – hystereze, ať pořadí nebliká
+const V_SOFT = 3.2;                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
+const PENALTY = 3;                     // s – trest za předčasný start
+const gauss = (rng) => { let u = 0; for (let i = 0; i < 6; i++) u += rng.next(); return (u - 3) / 1.22; };
 
 export class Race {
-  constructor({ map, seed, teams }) {
+  // grid: pořadí id na startovním roštu (z kvalifikace); qual: sólo jízda kvalifikace;
+  // sequence + trackSeed: pevná trať nezávislá na seedu jízdy (kvalifikace = stejná trať pro všechny)
+  constructor({ map, seed, teams, grid = null, qual = false, sequence = null, trackSeed = null }) {
     this.map = map;
     this.seed = seed;
     this.teams = teams;
+    this.grid = grid;
+    this.qual = qual;
+    this.seqOverride = sequence;
+    this.trackSeed = trackSeed;
     this.rng = makeRng(seed);
     this.time = 0;
     this.state = 'ready'; // ready | running | finished
@@ -29,8 +38,11 @@ export class Race {
 
   build() {
     const rng = this.rng;
-    this.sequence = resolveSequence(this.map, rng);
-    this.track = buildTrack(this.sequence, rng, this.teams.length);
+    const trng = this.trackSeed ? makeRng(this.trackSeed) : rng;
+    this.sequence = this.seqOverride || resolveSequence(this.map, trng);
+    this.track = buildTrack(this.sequence, trng, this.teams.length);
+    // kvalifikace má být férová: bez tajných chodeb a pastí (zrychlovače zůstávají)
+    if (this.qual) this.track.zones = this.track.zones.filter((z) => z.kind === 'boost');
     const engine = (this.engine = Engine.create({ gravity: { x: 0, y: 1, scale: 0.001 } }));
     engine.positionIterations = 10;
     engine.velocityIterations = 8;
@@ -38,17 +50,23 @@ export class Race {
     const t = this.track;
     // bez statického tření – jinak Matter.js „lepí" kuličky na mírné svahy
     for (const body of [...t.bodies, ...t.dynamic]) for (const p of body.parts) p.frictionStatic = 0;
-    Composite.add(engine.world, [...t.bodies, ...t.dynamic, ...t.constraints, t.gate]);
+    Composite.add(engine.world, [...t.bodies, ...t.dynamic, ...t.constraints]);
 
-    const order = rng.shuffle(this.teams);
+    let order = rng.shuffle(this.teams);
+    if (this.grid) order = this.grid.map((id) => this.teams.find((q) => q.id === id)).filter(Boolean).concat(this.teams.filter((q) => !this.grid.includes(q.id)));
+    // světla: rozsvěcí se jedno po druhém, po náhodné pauze zhasnou = start (čas 0)
+    const n = 5, stepL = this.qual ? 0.3 : 0.7, hold = this.qual ? 0.4 : rng.range(0.5, 1.8);
+    this.lights = { n, step: stepL, T: n * stepL + hold };
+    this.time = -this.lights.T;
     this.marbles = order.map((team, i) => {
-      const s = t.starts[i];
+      const slot = t.grid.slots[i];
       // vlastnosti kuličky (světový režim); národní týmy mají výchozí hodnoty. Štafeta: první úsek.
       const leg = team.legs ? team.legs[0] : null;
       const src = leg || team;
       const r = src.radius ?? MARBLE_R;
       const weight = src.weight ?? 1;
       const perf = src.perf || null;
+      const s = { x: slot.x + (this.qual ? rng.range(-3, 3) : 0), y: slot.surf - r - 0.5 };
       const body = Bodies.circle(s.x, s.y, r, {
         // tření 0: Matter.js jinak valení kuliček nesmyslně brzdí (rotace se dopočítává vizuálně)
         restitution: src.bounce ?? 0.4, friction: 0, frictionStatic: 0,
@@ -59,13 +77,19 @@ export class Race {
       const m = {
         team, body, r, weight, perf, roll: rng.range(0, Math.PI * 2), best: s.y, lastProgress: 0,
         finished: false, finishTime: null, rank: null, trail: [], nudges: 0, pens: new Set(), waiting: false,
-        leg, legIdx: 0,
+        leg, legIdx: 0, slot: i, lane: slot.lane, holdPos: { x: s.x, y: s.y }, held: true, onGrid: true, pv: s.y,
+        hopPh: rng.range(0, 6.28),
       };
+      // reakce na zhasnutí světel; odvážné kuličky riskují – kdo vyrazí před zhasnutím, dostane trest
+      const risk = team.risk ?? src.risk ?? 0.2;
+      m.risky = !this.qual && rng.chance(risk);
+      const base = perf ? 0.34 - 0.2 * perf.accel : 0.24;
+      m.react = this.qual ? 0.15 : m.risky ? 0.035 + gauss(rng) * 0.055 : base + rng.range(0, 0.14);
       body.marble = m;
       return m;
     });
     Composite.add(engine.world, this.marbles.map((m) => m.body));
-    this.order = this.marbles.slice().sort((a, b) => b.body.position.y - a.body.position.y);
+    this.order = this.marbles.slice();
     this.stageStartRank = new Map(this.order.map((m, i) => [m, i]));
 
     Events.on(engine, 'collisionStart', (ev) => this.onCollision(ev));
@@ -91,6 +115,7 @@ export class Race {
         marble.positionPrev.x = marble.position.x - (dx / d) * kick;
         marble.positionPrev.y = marble.position.y - (dy / d) * kick;
         other.flash = 1;
+        if (marble.marble) marble.marble.kickUntil = this.time + 0.3;
       } else if (other.kind === 'kicker') {
         let { x, y } = pair.collision.normal;
         if (x * (marble.position.x - other.position.x) + y * (marble.position.y - other.position.y) < 0) { x = -x; y = -y; }
@@ -98,17 +123,46 @@ export class Race {
         marble.positionPrev.x = marble.position.x - x * kick;
         marble.positionPrev.y = marble.position.y - y * kick;
         other.flash = 1;
+        if (marble.marble) marble.marble.kickUntil = this.time + 0.3;
       }
     }
   }
 
+  // spustí světla; samotný start (čas 0) nastane po jejich zhasnutí
   start() {
     if (this.state !== 'ready') return;
-    Composite.remove(this.engine.world, this.track.gate);
-    this.track.gate = null;
     this.state = 'running';
-    for (const m of this.marbles) m.body.positionPrev.x = m.body.position.x - this.rng.range(-0.6, 0.6);
-    this.feed.push({ type: 'start' });
+    this.feed.push({ type: 'lights' });
+  }
+
+  lightsOn() {
+    if (this.time >= 0) return 0;
+    return Math.max(0, Math.min(this.lights.n, Math.floor((this.time + this.lights.T) / this.lights.step)));
+  }
+
+  // držení na roštu, reakce, předčasné starty
+  updateGrid() {
+    for (const m of this.marbles) {
+      if (!m.held) continue;
+      const b = m.body;
+      if (this.time >= m.react) {
+        m.held = false;
+        const ln = this.track.grid.lanes[m.lane];
+        const k = 0.35 / Math.hypot(1, ln.slope);
+        b.positionPrev.x = b.position.x - k; b.positionPrev.y = b.position.y - k * ln.slope;
+        if (m.react < 0 && !this.qual) {
+          // předčasný start: čidlo zaznamená pohyb před zhasnutím → stojí PENALTY s (ostatní projedou)
+          m.jumped = true;
+          b.collisionFilter.mask = 0;
+          m.trapped = { until: this.time + PENALTY, zone: null, pos: { x: b.position.x + 4, y: b.position.y + 0.5 }, hold: PENALTY, penalty: true };
+          this.events.push({ type: 'jump', marble: m });
+          this.feed.push({ type: 'jump', marble: m, early: -m.react });
+        }
+        continue;
+      }
+      Body.setPosition(b, m.holdPos); Body.setVelocity(b, { x: 0, y: 0 });
+      m.lastProgress = this.time;
+    }
   }
 
   racing() { return this.marbles.filter((m) => !m.finished); }
@@ -116,6 +170,8 @@ export class Race {
   step() {
     if (this.state === 'ready') return;
     const dt = STEP_MS / 1000;
+    const before = this.time;
+    this.updateGrid();
     this.updateScales(dt);
     for (const k of this.track.kinematic) k.update(this.time);
     this.updateRollers();
@@ -123,6 +179,13 @@ export class Race {
     Engine.update(this.engine, STEP_MS);
     this.time += dt;
     this.steps++;
+    if (before < 0 && this.time >= 0) {
+      this.feed.push({ type: 'start' });
+      if (!this.qual) {
+        const ok = this.marbles.filter((m) => !m.jumped).sort((a, b) => a.react - b.react)[0];
+        if (ok && ok.react < 0.12) this.feed.push({ type: 'bestStart', marble: ok, react: ok.react });
+      }
+    }
 
     this.updatePens();
     this.updateZones();
@@ -132,8 +195,14 @@ export class Race {
       const vx = b.position.x - b.positionPrev.x, vy = b.position.y - b.positionPrev.y;
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
-      if (m.perf && !m.finished && !m.waiting && !m.trapped) this.propel(m, vx, vy, v);
-      if (v > MAX_STEP_DIST) {
+      if (m.perf && !m.finished && !m.waiting && !m.trapped && !m.held) this.propel(m, vx, vy, v);
+      if (m.onGrid && b.position.y > this.track.grid.exitY) m.onGrid = false;
+      if (v > V_SOFT && !(m.kickUntil > this.time)) {
+        // měkký strop rychlosti: kuličky nepadají střemhlav, déle zůstanou v záběru
+        const nv = V_SOFT + (v - V_SOFT) * 0.94, k = nv / v;
+        b.positionPrev.x = b.position.x - vx * k;
+        b.positionPrev.y = b.position.y - vy * k;
+      } else if (v > MAX_STEP_DIST) {
         const s = MAX_STEP_DIST / v;
         b.positionPrev.x = b.position.x - vx * s;
         b.positionPrev.y = b.position.y - vy * s;
@@ -206,7 +275,7 @@ export class Race {
   // Výkon kuličky: zrychlení (tah ve směru pohybu) slábne s únavou podle výdrže
   propel(m, vx, vy, v) {
     const p = m.perf;
-    const fatigue = Math.min(1, (this.time - (m.legStart || 0)) / (70 + 140 * p.stamina));
+    const fatigue = Math.max(0, Math.min(1, (this.time - (m.legStart || 0)) / (70 + 140 * p.stamina)));
     const k = 0.05 * p.accel * (1 - 0.55 * fatigue) * (v < 2.5 ? 1 : 0.35);
     if (k <= 0 || v < 0.05) return;
     const f = m.body.mass * 0.001 * k;
@@ -255,6 +324,7 @@ export class Race {
             const v = this.rng.range(5, 6.4);
             m.body.positionPrev.x = p.x - pen.s * v;
             m.body.positionPrev.y = p.y + this.rng.range(1.2, 2.6);
+            m.kickUntil = this.time + 0.8;
             this.events.push({ type: 'shot', x: pen.gx, y: pen.gy, s: pen.s });
           }
           pen.nextShot = this.time + this.rng.range(0.28, 0.45);
@@ -359,9 +429,29 @@ export class Race {
     }
   }
 
-  // Vítr a magnety: síly nezávislé na hmotnosti → lehké kuličky ovlivní víc
+  // Vítr a magnety: síly nezávislé na hmotnosti → lehké kuličky ovlivní víc. Voda: odpor + vztlak.
   updateFields() {
     const t = this.time;
+    if (this.track.waters.length) {
+      for (const m of this.marbles) {
+        if (m.finished || m.trapped) continue;
+        const b = m.body, p = b.position;
+        const wa = this.track.waters.find((q) => p.x > q.x0 && p.x < q.x1 && p.y > q.y0 && p.y < q.y1);
+        if (!wa) { m.inWater = null; continue; }
+        if (m.inWater !== wa) {
+          m.inWater = wa;
+          const vy = p.y - b.positionPrev.y;
+          if (vy > 0.5) this.events.push({ type: 'splash', x: p.x, y: wa.y0, f: Math.min(1, vy / 3), color: m.team.color });
+        }
+        // hustota vůči vodě: těžká a malá kulička klesá rychleji
+        const rel = m.weight / (m.r / MARBLE_R) ** 3;
+        const buoy = Math.min(0.8, 0.36 / rel);
+        Body.applyForce(b, p, { x: 0, y: -b.mass * 0.001 * buoy });
+        const d = 0.015;
+        b.positionPrev.x = p.x - (p.x - b.positionPrev.x) * (1 - d);
+        b.positionPrev.y = p.y - (p.y - b.positionPrev.y) * (1 - d);
+      }
+    }
     for (const wd of this.track.winds) {
       wd.active = (t + wd.off) % wd.P < wd.on;
       if (!wd.active) continue;
@@ -394,6 +484,15 @@ export class Race {
       if (m.trapped) {
         Body.setPosition(b, m.trapped.pos); Body.setVelocity(b, { x: 0, y: 0 });
         m.lastProgress = this.time;
+        if (this.time >= m.trapped.until && !m.trapped.zone) {
+          // trest odpykán – pustí se, až kolem nebude jiná kulička
+          const p = m.trapped.pos;
+          if (this.marbles.some((o) => o !== m && Math.hypot(o.body.position.x - p.x, o.body.position.y - p.y) < o.r + m.r + 4)) continue;
+          b.collisionFilter.mask = 0xFFFFFFFF;
+          m.trapped = null;
+          this.feed.push({ type: 'penaltyOut', marble: m });
+          continue;
+        }
         if (this.time >= m.trapped.until) {
           const z = m.trapped.zone;
           b.collisionFilter.mask = 0xFFFFFFFF;
@@ -440,21 +539,30 @@ export class Race {
 
   // ---------------------------------------------------------------- pořadí
   // Pořadí se počítá z postupu dráhou s hysterezí – předjetí se projeví až o kus vpředu.
+  // Na roštu rozhoduje startovní pozice, jinak vyhlazená výška (pořadí se nemění zběsile každou vteřinu).
   updateOrder() {
     const prevLeader = this.order[0];
     const done = this.finishOrder.slice();
     const rest = this.order.filter((m) => !m.finished);
+    for (const m of rest) {
+      const y = m.body.position.y;
+      m.pv = m.pv == null ? y : m.pv + (y - m.pv) * 0.12;
+    }
+    const gx = this.track.grid.exitY;
+    const key = (m) => (m.onGrid ? gx - 1e5 - m.slot * 1e3 + (m.body.position.x - m.holdPos.x) : m.pv);
     for (let pass = 0; pass < rest.length; pass++) {
       let swapped = false;
       for (let i = 0; i < rest.length - 1; i++) {
         const a = rest[i], b = rest[i + 1];
-        if (b.body.position.y > a.body.position.y + SWAP_MARGIN) { rest[i] = b; rest[i + 1] = a; swapped = true; }
+        const ka = key(a), kb = key(b);
+        const margin = a.onGrid || b.onGrid ? 0 : SWAP_MARGIN;
+        if (kb > ka + margin) { rest[i] = b; rest[i + 1] = a; swapped = true; }
       }
       if (!swapped) break;
     }
     this.order = done.concat(rest);
     const leader = this.order[0];
-    if (this.state === 'running' && leader !== prevLeader && !leader.finished && this.time > 2) {
+    if (this.state === 'running' && leader !== prevLeader && !leader.finished && this.time > 2 && !this.qual) {
       this.feed.push({ type: 'lead', marble: leader, prev: prevLeader });
     }
   }
@@ -463,7 +571,8 @@ export class Race {
 
   progress(m) {
     if (m.finished) return 1;
-    return Math.max(0, Math.min(1, m.body.position.y / this.track.finishY));
+    const t = this.track;
+    return Math.max(0, Math.min(1, (m.body.position.y - t.grid.exitY) / (t.finishY - t.grid.exitY)));
   }
 
   // Dramatické zpomalení: souboj o vedení těsně před cílem

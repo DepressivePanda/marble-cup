@@ -28,10 +28,17 @@
 //   fans        – Větrníky: boční vítr, kapsy u stěn
 //   magnet      – Magnet: elektromagnet v intervalech přitahuje kuličky
 // Na každé trati se navíc náhodně schovají tajné chodby, pasti a zrychlovače.
+// Plynulé úseky (vkládají se mezi překážky, aby závod nebyl jen padání):
+//   serpentine  – Serpentina: skleněná trubka, jede se za sebou jako vláček
+//   tower       – Spirálová věž: úzká vysoká serpentina
+//   tank        – Akvárium: pomalé klesání vodou
+//   flow: false v mapě je vypne
 // Speciální:
 //   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
 //   random      – náhodná překážka
 //   { type: 'custom', height, items: [...] } – ručně nakreslená sekce z editoru
+
+import { FLOW } from './track.js';
 
 export const ALL = [
   'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
@@ -92,7 +99,25 @@ export function resolveSequence(map, rng) {
       out.push(s);
       if ((i + 1) % map.stage === 0 && i < seq.length - 1) out.push('queue');
     });
-    return out;
+    seq = out;
   }
-  return seq;
+  return map.flow === false || map.custom ? seq : addFlow(seq, rng);
+}
+
+// Mezi překážky vloží plynulé úseky (serpentina, věž, akvárium) – kuličky déle v záběru, méně chaosu.
+export function addFlow(seq, rng, share = 0.5) {
+  const out = [];
+  let last = null;
+  seq.forEach((s, i) => {
+    out.push(s);
+    const key = typeof s === 'string' ? s : s.type;
+    const next = seq[i + 1];
+    if (key === 'queue' || next === 'queue' || FLOW.includes(key) || !next) return;
+    if (rng.chance(share)) {
+      let f;
+      do { f = rng.pick(FLOW); } while (f === last && FLOW.length > 1);
+      out.push(f); last = f;
+    }
+  });
+  return out;
 }

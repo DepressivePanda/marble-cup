@@ -5,7 +5,7 @@
 import { makeRng } from './rng.js';
 import { SEASON_DAYS, YEAR_DAYS, makeMarble, current, ovr, potOvr, ageOf, gauss, clamp, shortName, tag, g, ATTRS } from './people.js';
 import { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight } from './nations.js';
-import { ALL } from './maps.js';
+import { ALL, addFlow } from './maps.js';
 
 export const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
 const DB_NAME = 'marble-world', DB_STORE = 'world';
@@ -54,6 +54,7 @@ const OBST_W = {
   drum: { stamina: 0.6, luck: 0.6 }, shelves: { technique: 0.5, speed: 0.4, luck: 0.3 }, switcher: { speed: 0.4, luck: 0.8 },
   threeWay: { racecraft: 0.3, luck: 1 }, gates: { accel: 1 }, sieve: { speed: 0.3 }, scale: { speed: 0.3 }, queue: { accel: 0.8 },
   relay: { stamina: 0.4, accel: 0.4 },
+  serpentine: { speed: 0.6, stamina: 0.3 }, tower: { speed: 0.4, technique: 0.3 }, tank: { stamina: 0.3 },
   rollers: { speed: 0.6, technique: 0.4 }, flippers: { luck: 1, racecraft: 0.3 }, fans: { technique: 0.5, luck: 0.5 }, magnet: { accel: 0.6, luck: 0.5 },
 };
 
@@ -217,7 +218,7 @@ export function makeTrack(rng, n = 6, venue = '', legs = 0, sig = null) {
     // štafeta: fronta = předávka; jinak jedna fronta uprostřed
     if (legs ? (i + 1) % per === 0 && queues < legs - 1 && i < n - 1 : i === 2 && n > 4) { seq.push('queue'); queues++; }
   });
-  return { venue, seq, seed: 'w' + rng.int(1, 1e9) };
+  return { venue, seq: addFlow(seq, rng, 0.45), seed: 'w' + rng.int(1, 1e9) };
 }
 export const seqKey = (it) => (typeof it === 'string' ? it : it.type);
 
@@ -365,6 +366,9 @@ export function simulateRace(w, race, rng) {
       if (it.type === 'sieve') sc += P.r * 2 < it.thr * 2 ? 5 : -2;
       if (it.type === 'scale') { const heavy = P.w >= it.thr; sc += it.trap ? (heavy ? -6 : 3) : (heavy ? 5 : -1); }
     }
+    // akvárium: hustá (těžká a malá) kulička klesá vodou rychleji
+    const tanks = keys.filter((k) => k === 'tank').length;
+    if (tanks) sc += tanks * Math.max(-4, Math.min(4, (P.w / (P.r / 20) ** 3 - 1) * 8));
     const sd = 7 * (1.25 - m.genes.consistency / 200) * (1 + 0.06 * wsum.luck);
     sc += gauss(rng) * sd;
     let inc = 0.06; if (m.trait === 'lucky') inc /= 2; if (m.trait === 'unlucky') inc *= 2;
@@ -820,5 +824,7 @@ export function toRacer(w, m) {
     id: 'M' + m.id, wid: m.id, name: shortName(m), short: tag(m), color: `hsl(${m.look.h},${m.look.s}%,${m.look.l}%)`, look: m.look,
     radius: c.phys.r, weight: c.phys.w, bounce: c.phys.b,
     perf: { speed: c.attrs.speed / 100, accel: c.attrs.accel / 100, stamina: c.attrs.stamina / 100 },
+    // ochota riskovat start: raketa a showman víc, klidná méně
+    risk: m.trait === 'rocket' || m.trait === 'showman' ? 0.45 : m.trait === 'calm' ? 0.05 : m.trait === 'nervous' ? 0.3 : 0.15,
   };
 }

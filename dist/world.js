@@ -443,1116 +443,6 @@ function drawLook(ctx, look, size) {
 return { SEASON_DAYS, YEAR_DAYS, genderLast, LEGENDS, PUNS, LEGEND_FIRST, TRAITS, ATTRS, FAV_OBSTACLES, clamp, gauss, g, SEX_PHYS, SEX_ATTR, derivePot, makeMarble, makeLook, ageOf, maturity, current, ovr, potOvr, fullName, shortName, tag, humanAge, traitName, drawLook };
 })();
 
-__m['maps'] = (function () {
-// MAPY – tady si můžeš tvořit vlastní tratě (nebo v editoru map).
-//
-// Mapa je buď pevná sekvence (`sequence`), nebo náhodný výběr z `pool`.
-//   unique: true  – každá překážka nejvýš jednou
-//   stage: 3      – po každých 3 překážkách se vloží Fronta (čekání + hromadný start)
-// Rozměry, úhly, rychlosti a pozice překážek se VŽDY losují podle seedu.
-//
-// Překážky (21 unikátních):
-//   zigzag      – Klikatice: klikaté rampy
-//   pegs        – Plinko: pole kolíků s „jackpot" odrážečem
-//   spinners    – Vrtule: rotující lopatky
-//   funnel      – Trychtýř: úzké hrdlo + rozrážeč
-//   bumpers     – Pinball: odrážeče a praky
-//   pistons     – Písty: posuvné plošiny
-//   paddleWheel – Mlýnek: lopatkové kolo
-//   seesaw      – Houpačky
-//   split       – Rozdvojka: oklika vs. loterie
-//   pendulums   – Kyvadla: kladiva shazují kuličky zpět
-//   drum        – Buben: rotující buben, kdo vleze dovnitř, točí se
-//   shelves     – Děravá patra: díry = zkratky
-//   switcher    – Výhybka: houpačka posílá na krátkou nebo dlouhou cestu
-//   threeWay    – Tři cesty: zkratka / past s padacími dvířky / oklika
-//   gates       – Semafory: dvířka se otevírají v intervalech
-//   sieve       – Síto: malé kuličky propadnou (zkratka), velké jedou oklikou
-//   scale       – Váha: plošina se propadne jen pod těžkou kuličkou
-//   rollers     – Válce: poháněné válce, mezerami propadnou malé kuličky
-//   flippers    – Plácačky: pinballové páky odpalují kuličky zpět
-//   fans        – Větrníky: boční vítr, kapsy u stěn
-//   magnet      – Magnet: elektromagnet v intervalech přitahuje kuličky
-// Na každé trati se navíc náhodně schovají tajné chodby, pasti a zrychlovače.
-// Speciální:
-//   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
-//   random      – náhodná překážka
-//   { type: 'custom', height, items: [...] } – ručně nakreslená sekce z editoru
-
-const ALL = [
-  'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
-  'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates', 'sieve', 'scale',
-  'rollers', 'flippers', 'fans', 'magnet',
-];
-
-const MAPS = [
-  {
-    id: 'cup', name: '🏆 Velká cena', desc: '18 různých překážek v 6 etapách. Mezi etapami fronty s různými pravidly startu.',
-    pool: ALL, length: [18, 18], unique: true, stage: 3,
-  },
-  {
-    id: 'sprint', name: '⚡ Sprint', desc: '6 náhodných překážek, jedna fronta. Rychlý závod.',
-    pool: ALL, length: [6, 6], unique: true, stage: 3,
-  },
-  {
-    id: 'random', name: '🎲 Náhodná trať', desc: 'Náhodné překážky (můžou se opakovat), fronta po každých třech.',
-    pool: ALL, length: [9, 12], stage: 3,
-  },
-  {
-    id: 'zkratky', name: '🔀 Zkratky a pasti', desc: 'Rozdvojky, výhybky, pasti a díry – kdo zvolí lepší cestu?',
-    sequence: ['split', 'shelves', 'threeWay', 'queue', 'switcher', 'drum', 'pendulums', 'queue', 'threeWay', 'gates', 'split'],
-  },
-  {
-    id: 'tovarna', name: '🏭 Továrna', desc: 'Vrtule, písty, mlýnky, kyvadla a houpačky.',
-    sequence: ['spinners', 'pistons', 'rollers', 'queue', 'pendulums', 'flippers', 'drum', 'queue', 'magnet', 'fans', 'paddleWheel'],
-  },
-  {
-    id: 'chaos', name: '🔥 Chaos', desc: 'Extra dlouhá náhodná trať, 6 etap.',
-    pool: ALL, length: [18, 18], stage: 3,
-  },
-];
-
-function resolveSequence(map, rng) {
-  let seq;
-  if (map.sequence) seq = map.sequence.map((it) => (it === 'random' ? rng.pick(ALL) : it));
-  else {
-    const n = rng.int(map.length[0], map.length[1]);
-    seq = [];
-    if (map.unique) {
-      let bag = [];
-      for (let i = 0; i < n; i++) {
-        if (!bag.length) bag = rng.shuffle(map.pool);
-        seq.push(bag.pop());
-      }
-    } else {
-      for (let i = 0; i < n; i++) {
-        let s;
-        do { s = rng.pick(map.pool); } while (seq.length && s === seq[seq.length - 1]);
-        seq.push(s);
-      }
-    }
-  }
-  if (map.stage) {
-    const out = [];
-    seq.forEach((s, i) => {
-      out.push(s);
-      if ((i + 1) % map.stage === 0 && i < seq.length - 1) out.push('queue');
-    });
-    return out;
-  }
-  return seq;
-}
-
-return { ALL, MAPS, resolveSequence };
-})();
-
-__m['world'] = (function () {
-// Svět kuliček – simulace na pozadí: život, vývoj, profesionální ligy jednotlivců (1.–5. liga po 16 kuličkách
-// + otevřená kvalifikace), postupy a sestupy, Světový pohár, olympiáda a reprezentační štafeta.
-// Závody se na pozadí počítají rychlým statistickým modelem (stejné vlastnosti jako ve fyzice).
-// Kterýkoli závod se dá pustit naživo ve fyzice – pak platí jeho skutečný výsledek.
-const { makeRng } = __m['rng'];
-const { SEASON_DAYS, YEAR_DAYS, makeMarble, current, ovr, potOvr, ageOf, gauss, clamp, shortName, tag, g, ATTRS } = __m['people'];
-const { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight } = __m['nations'];
-const { ALL } = __m['maps'];
-const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
-const DB_NAME = 'marble-world', DB_STORE = 'world';
-const LIVE_KEY = 'marble-live-race';
-const LIVE_RESULT_KEY = 'marble-live-result';
-const WORLD_V = 5;
-const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
-const SEXES = ['m', 'f'];
-const AGE = { kid: 0.6, dorost: 1.2, pro: 1.7 };
-const TARGET_ALIVE = 1300;
-const WEEK_DAYS = 5;
-const RELAY_LEGS = 4;
-const RELAY_DAY = 100;
-const RELAY_TEAMS = 8;
-
-// ligy: 1.–5. liga po 16 kuličkách, pod nimi otevřená kvalifikace (6) pro všechny ostatní profíky
-const LEAGUES = 5;
-const LG_SIZE = 16;
-const QUAL = 6;
-const MOVE = 3;
-const LG_PTS = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
-const LG = {
-  1: { name: '1. liga', imp: 1.5, len: 7 }, 2: { name: '2. liga', imp: 1.3, len: 6 }, 3: { name: '3. liga', imp: 1.15, len: 6 },
-  4: { name: '4. liga', imp: 1.0, len: 5 }, 5: { name: '5. liga', imp: 0.95, len: 5 }, 6: { name: 'Kvalifikace', imp: 0.8, len: 4 },
-};
-const lgName = (k) => LG[k]?.name || 'Kvalifikace';
-// kolo ligy každý 3. den pětidenního týdne → 20 kol za sezónu
-const ROUNDS = 20;
-const isLeagueDay = (d) => d >= 3 && (d - 3) % WEEK_DAYS === 0;
-const roundOfDay = (d) => (d - 3) / WEEK_DAYS;
-// poháry
-const CUP_DAY = 41;
-const OLY_DAY = 66;
-const CUP_QUAL = 16;
-const isOlyS = (s) => s % 3 === 2; // olympiáda jednou za rok kuliček
-const TIERS = {
-  CUP: { name: 'Světový pohár', icon: '🏆', imp: 1.6, len: 6, fin: 8 },
-  OG: { name: 'Olympijské hry', icon: '🏅', imp: 1.9, len: 6, fin: 9 },
-};
-
-// váhy vlastností podle překážek (statistický model)
-const OBST_W = {
-  zigzag: { speed: 1, technique: 0.5 }, pegs: { technique: 0.4, luck: 1 }, spinners: { racecraft: 0.6, accel: 0.5 },
-  funnel: { racecraft: 1 }, bumpers: { technique: 0.8, luck: 0.4 }, pistons: { accel: 0.8 }, paddleWheel: { accel: 0.6, technique: 0.4 },
-  seesaw: { technique: 0.6, luck: 0.4 }, split: { speed: 0.5, luck: 0.8 }, pendulums: { accel: 0.7, technique: 0.5 },
-  drum: { stamina: 0.6, luck: 0.6 }, shelves: { technique: 0.5, speed: 0.4, luck: 0.3 }, switcher: { speed: 0.4, luck: 0.8 },
-  threeWay: { racecraft: 0.3, luck: 1 }, gates: { accel: 1 }, sieve: { speed: 0.3 }, scale: { speed: 0.3 }, queue: { accel: 0.8 },
-  relay: { stamina: 0.4, accel: 0.4 },
-  rollers: { speed: 0.6, technique: 0.4 }, flippers: { luck: 1, racecraft: 0.3 }, fans: { technique: 0.5, luck: 0.5 }, magnet: { accel: 0.6, luck: 0.5 },
-};
-
-// ---------------------------------------------------------------- pomocníci
-const alive = (w) => Object.values(w.marbles).filter((m) => m.died === null);
-const seasonOf = (day) => Math.floor(day / SEASON_DAYS) + 1;
-const dayInSeason = (day) => (day % SEASON_DAYS) + 1;
-const weekOf = (day) => Math.floor((dayInSeason(day) - 1) / WEEK_DAYS);
-let deadIdx = null, deadIdxLen = -1, deadIdxW = null;
-function getMarble(w, id) {
-  if (w.marbles[id]) return w.marbles[id];
-  if (deadIdxW !== w || deadIdxLen !== w.dead.length) { deadIdx = new Map(w.dead.map((m) => [m.id, m])); deadIdxLen = w.dead.length; deadIdxW = w; }
-  return deadIdx.get(id) || null;
-}
-const titleCount = (m) => Object.values(m.tw || {}).reduce((a, b) => a + b, 0);
-const sxs = (sx) => (sx === 'f' ? ' žen' : '');
-
-function news(w, text, kind = '', ids = []) {
-  w.news.unshift({ d: w.day, t: text, k: kind, ids });
-  if (w.news.length > 800) w.news.length = 800;
-}
-function event(m, w, text) {
-  m.events.push([w.day, text]);
-  if (m.events.length > 34) m.events.splice(3, 1); // první události (narození…) zůstávají
-}
-const link = (m) => `[[${m.id}|${shortName(m)}]]`;
-const natName = (n) => NATIONS[n]?.name || n;
-
-function pickWeighted(rng, ids, weight) {
-  const ws = ids.map(weight), tot = ws.reduce((a, b) => a + b, 0);
-  let r = rng.next() * tot;
-  for (let i = 0; i < ids.length; i++) { r -= ws[i]; if (r <= 0) return ids[i]; }
-  return ids[ids.length - 1];
-}
-const pickNat = (rng) => pickWeighted(rng, NATION_IDS, (n) => NAT_SHARE[n]);
-function pickCity(rng, weight, avoid = new Set()) {
-  const nat = pickWeighted(rng, NATION_IDS.filter((n) => !avoid.has(n)), weight);
-  return { nat, city: rng.pick(NATIONS[nat].cities) };
-}
-const sig3 = (rng) => rng.shuffle(ALL.filter((k) => k !== 'sieve' && k !== 'scale')).slice(0, 3);
-
-function seasonRec(m, s, extra = {}) {
-  let r = m.seasons.find((q) => q.s === s);
-  if (!r) { r = { s, cat: m.status, races: 0, w: 0, pod: 0, pts: 0, tt: 0 }; m.seasons.push(r); }
-  Object.assign(r, extra);
-  return r;
-}
-
-// ---------------------------------------------------------------- založení světa
-function createWorld(seed = 'svet-' + Math.floor(Math.random() * 1e6)) {
-  const rng = makeRng(seed + ':genesis');
-  const w = {
-    v: WORLD_V, seed, day: 0, nextId: 1, nextEvId: 1, marbles: {}, dead: [], news: [], history: [], races: [], nextRaceId: 1, today: null, cur: null, used: {},
-    lg: { m: [[], [], [], [], []], f: [[], [], [], [], []] }, rank: { m: [], f: [] },
-    nat: Object.fromEntries(NATION_IDS.map((n) => [n, { champ: 0, cups: 0, wins: 0, og: [0, 0, 0], relay: 0, l1: 0 }])),
-  };
-  // počáteční populace všech věků; počet kuliček v zemi podle obyvatel a sportovní kultury
-  let guard = 0;
-  while (Object.keys(w.marbles).length < TARGET_ALIVE && guard++ < 6000) {
-    const age = rng.range(0, 9);
-    const m = makeMarble(rng, { id: w.nextId++, born: -Math.round(age * YEAR_DAYS), nat: pickNat(rng), used: w.used });
-    if (age >= m.genes.life) continue;
-    w.marbles[m.id] = m;
-  }
-  for (const m of alive(w)) {
-    const a = ageOf(m, 0);
-    m.status = a < AGE.kid ? 'baby' : a < AGE.dorost ? 'kid' : a < AGE.pro ? 'dorost' : a < Math.min(4.4, m.genes.peakEnd + 0.9) ? 'pro' : 'retired';
-    if (m.status === 'pro') { m.proSince = 0; m.lg = QUAL; }
-    m.ovrHist.push([0, ovr(m, 0)]);
-  }
-  // počáteční ligy podle výkonnosti
-  for (const sx of SEXES) {
-    const pros = alive(w).filter((m) => m.status === 'pro' && m.sex === sx).sort((a, b) => ovr(b, 0) - ovr(a, 0));
-    for (let k = 0; k < LEAGUES; k++) {
-      w.lg[sx][k] = pros.slice(k * LG_SIZE, (k + 1) * LG_SIZE).map((m) => m.id);
-      for (const id of w.lg[sx][k]) w.marbles[id].lg = k + 1;
-    }
-    pros.forEach((m, i) => { m.rank = i + 1; });
-  }
-  // počáteční manželství dospělých
-  const singles = rng.shuffle(alive(w).filter((m) => ageOf(m, 0) >= 2.2));
-  for (const a of singles) {
-    if (a.spouse || !rng.chance(0.65)) continue;
-    const b = singles.find((q) => !q.spouse && q !== a && q.sex !== a.sex && q.nat === a.nat && Math.abs(ageOf(q, 0) - ageOf(a, 0)) < 0.8);
-    if (b) { a.spouse = b.id; b.spouse = a.id; a.marriedAt = b.marriedAt = 0; }
-  }
-  newSeasonState(w);
-  const nn = new Set(alive(w).map((m) => m.nat)).size;
-  news(w, `🌍 Vznikl nový svět kuliček: ${Object.keys(w.marbles).length} kuliček z ${nn} zemí. Profesionálové jezdí ligy – 1. až 5. liga po 16 kuličkách a pod nimi otevřená kvalifikace. Každou sezónu tři nejlepší postupují a tři nejhorší sestupují. Ženy mají vlastní ligy.`, 'big');
-  return w;
-}
-
-function newSeasonState(w) {
-  w.cur = { s: seasonOf(w.day), junior: { kid: {}, dorost: {} }, done: [], events: [], relay: null, relayOrder: null, tab: { m: {}, f: {} }, venues: {} };
-  for (const sx of SEXES) fillLeagues(w, sx);
-  updateRanks(w, false);
-}
-
-// ---------------------------------------------------------------- ligy
-const isPro = (w, id, sx) => { const m = w.marbles[id]; return m && m.died === null && m.status === 'pro' && m.sex === sx; };
-const prevKey = (m, day) => [m.rank || 9999, -ovr(m, day)];
-const byPrev = (day) => (a, b) => { const A = prevKey(a, day), B = prevKey(b, day); return A[0] - B[0] || A[1] - B[1]; };
-
-// doplnění lig na 16: uvolněná místa (konec kariéry, úmrtí) dostanou nejlepší z lig pod nimi.
-// Všechny ligy se seřadí za sebe (uvnitř ligy podle loňského pořadí), pod ně kvalifikace, a rozdělí se po 16.
-function fillLeagues(w, sx) {
-  const day = w.day;
-  const L = w.lg[sx].map((l) => l.filter((id) => isPro(w, id, sx)).map((id) => w.marbles[id]));
-  const inL = new Set(L.flat().map((m) => m.id));
-  const qual = alive(w).filter((m) => m.status === 'pro' && m.sex === sx && !inL.has(m.id));
-  const chain = L.flatMap((l) => l.slice().sort(byPrev(day))).concat(qual.sort(byPrev(day)));
-  const next = [];
-  for (let k = 0; k < LEAGUES; k++) next.push(chain.slice(k * LG_SIZE, (k + 1) * LG_SIZE).map((m) => m.id));
-  w.lg[sx] = next;
-  for (const m of alive(w)) if (m.status === 'pro' && m.sex === sx) m.lg = QUAL;
-  next.forEach((l, k) => l.forEach((id) => { w.marbles[id].lg = k + 1; }));
-}
-
-const tabRow = (w, sx, k, id) => w.cur.tab[sx][k]?.[id];
-// členové ligy k (1–5) nebo kvalifikace (6) seřazení podle tabulky
-function standings(w, sx, k) {
-  const day = w.day;
-  const ids = k <= LEAGUES ? w.lg[sx][k - 1].filter((id) => isPro(w, id, sx)) : alive(w).filter((m) => m.status === 'pro' && m.sex === sx && m.lg === QUAL).map((m) => m.id);
-  const T = w.cur.tab[sx][k] || {};
-  const z = { p: 0, r: 0, w: 0, pod: 0 };
-  return ids.map((id) => w.marbles[id]).sort((a, b) => {
-    const A = T[a.id] || z, B = T[b.id] || z;
-    if (k === QUAL) { const av = (x) => (x.r ? x.p / x.r : -1); return av(B) - av(A) || B.w - A.w || byPrev(day)(a, b); } // kvalifikace: průměr bodů na závod
-    return B.p - A.p || B.w - A.w || B.pod - A.pod || byPrev(day)(a, b);
-  });
-}
-function rankOrder(w, sx) {
-  const out = [];
-  for (let k = 1; k <= QUAL; k++) out.push(...standings(w, sx, k));
-  return out;
-}
-// celkové pořadí: 1.–16. = 1. liga, 17.–32. = 2. liga … pak kvalifikace
-function updateRanks(w, afterRound) {
-  for (const sx of SEXES) {
-    const order = rankOrder(w, sx);
-    order.forEach((m, i) => {
-      m.prevRank = m.rank; m.rank = i + 1;
-      if (!m.bestRank || m.rank < m.bestRank) m.bestRank = m.rank;
-    });
-    w.rank[sx] = order.map((m) => m.id);
-    if (afterRound && order[0] && order[0].lg === 1) order[0].no1w = (order[0].no1w || 0) + 1; // kola v čele 1. ligy
-  }
-}
-
-// ---------------------------------------------------------------- trať pro závod
-function makeTrack(rng, n = 6, venue = '', legs = 0, sig = null) {
-  const rest = rng.shuffle(ALL.filter((k) => !sig || !sig.includes(k)));
-  const pool = rng.shuffle((sig || []).slice(0, Math.min(sig ? sig.length : 0, n - 1)).concat(rest)).slice(0, n);
-  const seq = [];
-  const per = legs ? Math.ceil(n / legs) : 0;
-  let queues = 0;
-  pool.forEach((key, i) => {
-    if (key === 'sieve') seq.push({ type: 'sieve', thr: +rng.range(18.5, 21.5).toFixed(1) });
-    else if (key === 'scale') seq.push({ type: 'scale', thr: +rng.range(0.92, 1.1).toFixed(2), trap: rng.chance(0.4) });
-    else seq.push(key);
-    // štafeta: fronta = předávka; jinak jedna fronta uprostřed
-    if (legs ? (i + 1) % per === 0 && queues < legs - 1 && i < n - 1 : i === 2 && n > 4) { seq.push('queue'); queues++; }
-  });
-  return { venue, seq, seed: 'w' + rng.int(1, 1e9) };
-}
-const seqKey = (it) => (typeof it === 'string' ? it : it.type);
-
-// ---------------------------------------------------------------- poháry (vyřazovací systém, z rozjížďky postupují 4)
-function makeEvent(w, tier, sx, base, field, start) {
-  const n = field.length;
-  if (n < 4) return;
-  const rounds = n <= 8 ? 1 : Math.ceil(Math.log2(n / 8)) + 1;
-  w.cur.events.push({
-    id: w.nextEvId++, tier, sx, name: base.name, city: base.city, nat: base.nat, sig: base.sig, s: w.cur.s,
-    field: field.map((m) => m.id), alive: field.map((m) => m.id), next: [], pend: 0, rounds, start, res: {}, done: false,
-  });
-}
-function createCup(w, rng, s) {
-  const p = pickCity(rng, hostWeight);
-  const base = { name: `Světový pohár ${p.city}`, city: p.city, nat: p.nat, sig: sig3(rng) };
-  for (const sx of SEXES) {
-    // všechny ligy + nejlepší z kvalifikace – šance na senzace „Davida proti Goliášovi"
-    const order = rankOrder(w, sx);
-    const field = order.filter((m) => m.lg <= LEAGUES).concat(order.filter((m) => m.lg === QUAL).slice(0, CUP_QUAL));
-    makeEvent(w, 'CUP', sx, base, field, dayInSeason(w.day));
-  }
-}
-function createOly(w, rng) {
-  const p = pickCity(rng, hostWeight);
-  const base = { name: `Olympijské hry ${p.city}`, city: p.city, nat: p.nat, sig: sig3(rng) };
-  for (const sx of SEXES) {
-    // nejvýš 2 kuličky za zemi
-    const per = {}, field = [];
-    for (const m of rankOrder(w, sx)) { if (field.length >= 32) break; if ((per[m.nat] || 0) >= 2) continue; per[m.nat] = (per[m.nat] || 0) + 1; field.push(m); }
-    makeEvent(w, 'OG', sx, base, field, dayInSeason(w.day));
-  }
-}
-const roundLabel = (nh, r) => (nh <= 1 ? 'Finále' : nh === 2 ? 'Semifinále' : nh <= 4 ? 'Čtvrtfinále' : `${r + 1}. kolo`);
-const evById = (w, id) => w.cur?.events.find((e) => e.id === id) || null;
-
-// ---------------------------------------------------------------- plán dne
-function planDay(w) {
-  if (w.today && w.today.day === w.day) return w.today;
-  const d = dayInSeason(w.day), s = seasonOf(w.day);
-  const rng = makeRng(`${w.seed}:plan:${w.day}`);
-  if (d === CUP_DAY && !w.cur.events.some((e) => e.tier === 'CUP')) createCup(w, rng, s);
-  if (d === OLY_DAY && isOlyS(s) && !w.cur.events.some((e) => e.tier === 'OG')) createOly(w, rng);
-  const races = [];
-  const add = (r) => { r.id = w.nextRaceId++; races.push(r); };
-  const day = w.day;
-  const living = alive(w);
-
-  // ligové kolo
-  if (isLeagueDay(d)) {
-    const rnd = roundOfDay(d);
-    for (const sx of SEXES) {
-      for (let k = 1; k <= LEAGUES; k++) {
-        const ents = standings(w, sx, k).map((m) => m.id);
-        if (ents.length < 2) continue;
-        const vk = `${rnd}:${k}`;
-        const v = (w.cur.venues[vk] ||= pickCity(rng, (n) => hostWeight(n) ** (k === 1 ? 1 : 0.5)));
-        add({ comp: 'league', lg: k, sx, rnd, home: v.nat, title: `${lgName(k)}${sxs(sx)} · ${rnd + 1}. kolo`, entrants: ents, importance: LG[k].imp, track: makeTrack(rng, LG[k].len, v.city) });
-      }
-      // kvalifikace: rozjížďky po 16
-      const q = rng.shuffle(standings(w, sx, QUAL).map((m) => m.id));
-      const nh = Math.ceil(q.length / LG_SIZE);
-      const heats = Array.from({ length: nh }, () => []);
-      q.forEach((id, i) => heats[i % nh].push(id));
-      heats.forEach((h, i) => { if (h.length >= 2) add({ comp: 'league', lg: QUAL, sx, rnd, title: `Kvalifikace${sxs(sx)} · ${rnd + 1}. kolo · rozjížďka ${i + 1}`, entrants: h, importance: LG[QUAL].imp, track: makeTrack(rng, LG[QUAL].len, 'Kvalifikační okruh') }); });
-    }
-  }
-
-  // poháry
-  for (const ev of w.cur.events) {
-    const r = d - ev.start;
-    if (ev.done || r < 0 || r >= ev.rounds) continue;
-    const T = TIERS[ev.tier];
-    const lbl = `${ev.name}${sxs(ev.sx)}`;
-    const seedIdx = new Map(ev.field.map((id, i) => [id, i]));
-    const ents = ev.alive.filter((id) => w.marbles[id] && w.marbles[id].died === null).sort((a, b) => seedIdx.get(a) - seedIdx.get(b));
-    const final = r === ev.rounds - 1 || ents.length <= 8;
-    const nh = final ? 1 : Math.max(1, Math.ceil(ents.length / 8));
-    const heats = Array.from({ length: nh }, () => []);
-    ents.forEach((id, i) => { const row = Math.floor(i / nh); heats[row % 2 ? nh - 1 - (i % nh) : i % nh].push(id); });
-    ev.pend = nh; ev.next = [];
-    heats.forEach((h, i) => add({
-      comp: 'cup', ev: ev.id, tier: ev.tier, sx: ev.sx, round: r, home: ev.nat, final,
-      title: `${lbl} · ${roundLabel(nh, r)}${nh > 1 ? ` · rozjížďka ${i + 1}` : ''}`, entrants: h,
-      importance: final ? T.imp : T.imp * 0.85, track: makeTrack(rng, final ? T.fin : T.len, ev.city, 0, ev.sig),
-    }));
-  }
-
-  if (d % WEEK_DAYS === 0) {
-    // mládež: žáci společně, dorost zvlášť chlapci a dívky
-    const cats = [['kid', null, 'Žáci'], ['dorost', 'm', 'Dorostenci'], ['dorost', 'f', 'Dorostenky']];
-    for (const [cat, sx, label] of cats) {
-      const list = rng.shuffle(living.filter((m) => m.status === cat && (!sx || m.sex === sx)).map((m) => m.id));
-      const nh = Math.ceil(list.length / 8);
-      const heats = Array.from({ length: nh }, () => []);
-      list.forEach((id, i) => heats[i % nh].push(id));
-      heats.forEach((h, i) => { if (h.length >= 3) add({ comp: cat, sx, title: `${label} · rozjížďka ${i + 1}`, entrants: h, importance: 0.6, track: makeTrack(rng, 4, cat === 'kid' ? 'Dětské hřiště' : 'Akademie') }); });
-    }
-  }
-  if (d === RELAY_DAY) {
-    // smíšená štafeta národů: 2 muži + 2 ženy z nejlepších zemí podle lig
-    const teams = [];
-    for (const nat of NATION_IDS) {
-      const best = (sx) => living.filter((m) => m.status === 'pro' && m.nat === nat && m.sex === sx).sort((a, b) => (a.rank || 9999) - (b.rank || 9999) || ovr(b, day) - ovr(a, day)).slice(0, 2);
-      const M = best('m'), F = best('f');
-      if (M.length < 2 || F.length < 2) continue;
-      const pattern = rng.pick(['mfmf', 'fmfm', 'mffm', 'fmmf']);
-      const pools = { m: M.slice(), f: F.slice() };
-      const str = M.concat(F).reduce((a, m) => a + 1000 / (m.rank || 999), 0);
-      teams.push({ nat, str, legs: [...pattern].map((sx) => pools[sx].shift().id) });
-    }
-    teams.sort((a, b) => b.str - a.str);
-    const field = teams.slice(0, RELAY_TEAMS).map(({ nat, legs }) => ({ nat, legs }));
-    if (field.length >= 2) add({ comp: 'relay', title: 'MS národů · Smíšená štafeta', teams: field, entrants: field.flatMap((t) => t.legs), importance: 1.6, track: makeTrack(rng, 8, 'MS národů', RELAY_LEGS) });
-  }
-  w.today = { day: w.day, races };
-  return w.today;
-}
-
-
-// ---------------------------------------------------------------- statistický model závodu
-function simulateRace(w, race, rng) {
-  const day = w.day;
-  const seq = race.track.seq;
-  const keys = seq.map(seqKey);
-  const wsum = { speed: 0.5, accel: 0.3, stamina: 0.35 + 0.05 * keys.length, technique: 0.3, racecraft: 0.3, luck: 0 };
-  for (const k of keys) for (const [a, v] of Object.entries(OBST_W[k] || {})) wsum[a] += v;
-  const tot = wsum.speed + wsum.accel + wsum.stamina + wsum.technique + wsum.racecraft;
-  const scoreOf = (id) => {
-    const m = w.marbles[id];
-    const c = current(m, day), A = c.attrs, P = c.phys;
-    let sc = (wsum.speed * A.speed + wsum.accel * A.accel + wsum.stamina * A.stamina + wsum.technique * A.technique + wsum.racecraft * A.racecraft) / tot;
-    const imp = race.importance;
-    let nerve = (A.nerves - 50) * 0.12 * imp;
-    if (m.trait === 'calm') nerve = Math.max(nerve, 0.5);
-    if (m.trait === 'nervous' && imp > 1) nerve -= 3;
-    if (m.trait === 'showman' && imp > 1.3) nerve += 2.5;
-    if (m.trait === 'fighter') sc += 1;
-    if (m.trait === 'rocket' && keys.includes('queue')) sc += 1.5;
-    sc += nerve + m.form;
-    if (keys.includes(m.fav)) sc += 2.5;
-    if (race.home && m.nat === race.home) sc += 1.2; // domácí publikum
-    for (const it of seq) {
-      if (typeof it !== 'object') continue;
-      if (it.type === 'sieve') sc += P.r * 2 < it.thr * 2 ? 5 : -2;
-      if (it.type === 'scale') { const heavy = P.w >= it.thr; sc += it.trap ? (heavy ? -6 : 3) : (heavy ? 5 : -1); }
-    }
-    const sd = 7 * (1.25 - m.genes.consistency / 200) * (1 + 0.06 * wsum.luck);
-    sc += gauss(rng) * sd;
-    let inc = 0.06; if (m.trait === 'lucky') inc /= 2; if (m.trait === 'unlucky') inc *= 2;
-    let note = null;
-    if (rng.chance(inc)) { sc -= rng.range(8, 20); note = 'past'; } else if (rng.chance(0.03)) { sc += rng.range(8, 15); note = 'zázrak'; }
-    return { id, sc, note };
-  };
-  if (race.comp === 'relay') {
-    // štafeta: součet úseků (každý úsek je kratší → menší rozptyl)
-    const teams = race.teams.map((t) => {
-      const legs = t.legs.map(scoreOf);
-      return { id: t.nat, sc: legs.reduce((a, l) => a + l.sc, 0) / legs.length + gauss(rng) * 2, legs };
-    }).sort((a, b) => b.sc - a.sc);
-    const base = 30 + keys.length * 8 + rng.range(-3, 3);
-    return { order: teams.map((t) => t.id), times: teams.map((t) => +(base + (teams[0].sc - t.sc) * 0.32).toFixed(2)) };
-  }
-  const scored = race.entrants.map(scoreOf);
-  scored.sort((a, b) => b.sc - a.sc);
-  const base = 30 + keys.length * 8 + rng.range(-3, 3);
-  return { order: scored.map((s) => s.id), times: scored.map((s) => +(base + (scored[0].sc - s.sc) * 0.32).toFixed(2)), notes: Object.fromEntries(scored.filter((s) => s.note).map((s) => [s.id, s.note])) };
-}
-
-// ---------------------------------------------------------------- odsimulování dne
-function runDay(w, live = {}) {
-  const today = planDay(w);
-  const d = dayInSeason(w.day);
-  const rng = makeRng(`${w.seed}:day:${w.day}`);
-
-  life(w, rng);
-
-  let lgRound = false;
-  for (const race of today.races) {
-    const ok = (id) => w.marbles[id] && w.marbles[id].died === null;
-    if (race.comp === 'relay') {
-      race.teams = race.teams.filter((t) => t.legs.every(ok));
-      if (race.teams.length < 2) continue;
-      applyRelay(w, race, live[race.id] || simulateRace(w, race, rng), !!live[race.id]);
-      continue;
-    }
-    race.entrants = race.entrants.filter(ok);
-    if (race.comp === 'cup') {
-      const res = race.entrants.length >= 2 ? live[race.id] || simulateRace(w, race, rng) : { order: race.entrants.slice() };
-      applyCup(w, race, res, !!live[race.id]);
-      continue;
-    }
-    if (race.entrants.length < 2) continue;
-    const res = live[race.id] || simulateRace(w, race, rng);
-    if (race.comp === 'league') { applyLeague(w, race, res, !!live[race.id]); lgRound = true; continue; }
-    applyJunior(w, race, res, !!live[race.id]);
-  }
-  if (lgRound) updateRanks(w, true);
-  if (d === SEASON_DAYS) endSeason(w, rng);
-
-  w.day++;
-  w.today = null;
-  if (dayInSeason(w.day) === 1) newSeasonState(w);
-}
-
-const fame = (m) => Math.log1p(titleCount(m) * 0.5 + 6 * m.titles.length + 0.1 * m.junior.wins);
-
-function life(w, rng) {
-  const day = w.day, s = seasonOf(day);
-  // úmrtí
-  for (const m of alive(w)) {
-    const age = ageOf(m, day);
-    if (age >= m.genes.life || rng.chance(0.000012)) {
-      m.died = day;
-      const notable = m.titles.length || titleCount(m) >= 5;
-      event(m, w, `✝ ${g(m, 'Zemřel', 'Zemřela')} ve věku ${age.toFixed(1)} let.`);
-      if (notable) news(w, `✝ ${g(m, 'Zemřel', 'Zemřela')} ${m.titles.length >= 3 ? 'legenda ' : ''}${link(m)} (${natName(m.nat)}, ${age.toFixed(1)} let)${m.tw?.L1 ? ` – ${m.tw.L1}× mistr 1. ligy` : ''}${m.tw?.CUP ? `, ${m.tw.CUP}× Světový pohár` : ''}.`, m.titles.length >= 3 ? 'dead big' : 'dead', [m.id]);
-      const sp = m.spouse && w.marbles[m.spouse];
-      if (sp) { sp.spouse = null; sp.exes = (sp.exes || []).concat(m.id); event(sp, w, `🖤 ${g(sp, 'Ovdověl', 'Ovdověla')} – ${g(m, 'zemřel manžel', 'zemřela manželka')} ${link(m)}.`); }
-      bury(w, m);
-    }
-  }
-  const all = alive(w);
-  // svatby – úspěšní se častěji berou s úspěšnými
-  const singles = all.filter((m) => !m.spouse && (() => { const a = ageOf(m, day); return a >= 1.9 && a <= 4.6; })());
-  const men = singles.filter((m) => m.sex === 'm'), women = singles.filter((m) => m.sex === 'f');
-  for (const a of men) {
-    if (!rng.chance(1 / 140) || !women.length) continue;
-    let best = null, bs = -1e9;
-    for (let k = 0; k < 10; k++) {
-      const b = rng.pick(women);
-      if (b.spouse || (a.parents && b.parents && a.parents[0] === b.parents[0])) continue;
-      const dAge = Math.abs(ageOf(a, day) - ageOf(b, day));
-      if (dAge > 1) continue;
-      const sc = -Math.abs(fame(a) - fame(b)) * 1.2 + (a.nat === b.nat ? 1.5 : 0) - dAge + gauss(rng) * 0.5;
-      if (sc > bs) { bs = sc; best = b; }
-    }
-    if (!best || (a.nat !== best.nat && !rng.chance(0.3))) continue;
-    a.spouse = best.id; best.spouse = a.id; a.marriedAt = best.marriedAt = day;
-    event(a, w, `💍 Oženil se s ${link(best)}.`);
-    event(best, w, `💍 Vdala se za ${link(a)}.`);
-    const stars = [a, best].filter((m) => m.titles.length);
-    if (stars.length === 2) news(w, `💍 Svatba roku! ${link(a)} a ${link(best)} – dohromady ${a.titles.length + best.titles.length} velkých titulů.`, 'big', [a.id, best.id]);
-    else if (stars.length) news(w, `💍 ${link(stars[0])} ${g(stars[0], 'se oženil', 'se vdala')} – ${g(stars[0], 'nevěstou je', 'ženichem je')} ${link(stars[0] === a ? best : a)}.`, 'birth', [a.id, best.id]);
-  }
-  // obyvatelstvo zemí: porodnost tlačí každou zemi k jejímu podílu (obyvatelé × sportovní kultura)
-  const cnt = {};
-  for (const m of all) cnt[m.nat] = (cnt[m.nat] || 0) + 1;
-  const target = (n) => TARGET_ALIVE * NAT_SHARE[n];
-  const glob = clamp((TARGET_ALIVE / Math.max(1, all.length)) ** 1.6, 0.25, 3);
-  for (const mother of all) {
-    if (mother.sex !== 'f' || !mother.spouse) continue;
-    const age = ageOf(mother, day);
-    if (age < 2 || age > 4.4) continue;
-    const father = w.marbles[mother.spouse];
-    if (!father) continue;
-    const loc = clamp((target(mother.nat) / Math.max(1, cnt[mother.nat] || 0)) ** 1.2, 0.3, 3);
-    if (!rng.chance(0.0042 * glob * loc)) continue;
-    const twins = rng.chance(0.03) ? 2 : 1;
-    for (let t = 0; t < twins; t++) {
-      const nat = father.nat === mother.nat ? father.nat : rng.pick([father.nat, mother.nat]);
-      const kid = makeMarble(rng, { id: w.nextId++, born: day, nat, father, mother, used: w.used });
-      w.marbles[kid.id] = kid;
-      father.children.push(kid.id); mother.children.push(kid.id);
-      event(kid, w, `👶 ${g(kid, 'Narodil se', 'Narodila se')} – rodiče ${link(father)} a ${link(mother)}${twins > 1 ? ' (dvojče)' : ''}.`);
-      event(mother, w, `👶 ${g(kid, 'Narodil se syn', 'Narodila se dcera')} ${link(kid)}.`);
-      event(father, w, `👶 ${g(kid, 'Narodil se syn', 'Narodila se dcera')} ${link(kid)}.`);
-      const leg = [father, mother].filter((p) => p.titles.length);
-      if (leg.length) news(w, `👶 ${leg.length > 1 ? 'Legendám' : 'Legendě'} ${leg.map(link).join(' a ')} ${g(kid, 'se narodil syn', 'se narodila dcera')} ${link(kid)}${twins > 1 ? ' (dvojčata!)' : ''}.`, 'birth', [kid.id]);
-    }
-  }
-  // noví sportovci bez sportovních rodičů (hlavně země, kde jich je málo) – občas i exotické země
-  for (const n of NATION_IDS) {
-    const T = target(n), c = cnt[n] || 0;
-    const p = c < T * 0.6 ? 0.004 * (T * 0.6 - c) : T < 3 ? 0.0006 : 0;
-    if (p && rng.chance(Math.min(0.5, p))) {
-      const kid = makeMarble(rng, { id: w.nextId++, born: day, nat: n, used: w.used });
-      w.marbles[kid.id] = kid;
-      event(kid, w, `👶 ${g(kid, 'Narodil se', 'Narodila se')} v zemi ${natName(n)}.`);
-    }
-  }
-  // stárnutí, kategorie, forma
-  for (const m of alive(w)) {
-    const age = ageOf(m, day);
-    if (m.status === 'baby' && age >= AGE.kid) { m.status = 'kid'; event(m, w, `🏁 ${g(m, 'Začal', 'Začala')} závodit v kategorii Žáci.`); }
-    else if (m.status === 'kid' && age >= AGE.dorost) {
-      m.status = 'dorost';
-      event(m, w, `⬆ ${g(m, 'Postoupil', 'Postoupila')} do dorostu.`);
-      academy(w, m, rng);
-    } else if (m.status === 'dorost' && age >= AGE.pro) turnPro(w, m, s);
-    m.form = clamp(m.form * 0.9 + gauss(rng) * 1.1, -6, 6);
-  }
-}
-
-// velký talent ze sportovně slabé země může odejít do zahraniční akademie
-function academy(w, m, rng) {
-  const home = NATIONS[m.nat];
-  if (!home || home.sport >= 0.6 || potOvr(m) < 68 || !rng.chance(0.4)) return;
-  const host = pickWeighted(rng, NATION_IDS.filter((n) => NATIONS[n].sport >= 0.8), hostWeight);
-  const f = natDev(host) / natDev(m.nat);
-  for (const a of ATTRS) m.pot[a.id] = clamp(Math.round(m.pot[a.id] * f), 18, 99);
-  m.academy = host;
-  event(m, w, `✈ ${g(m, 'Odešel', 'Odešla')} trénovat do akademie v zemi ${natName(host)}.`);
-  if (potOvr(m) >= 74) news(w, `✈ Velký talent z exotické země: ${link(m)} (${natName(m.nat)}) ${g(m, 'odešel', 'odešla')} do akademie v zemi ${natName(host)}.`, 'talent', [m.id]);
-}
-
-function turnPro(w, m, s) {
-  m.status = 'pro'; m.proSince = s; m.lg = QUAL;
-  const J = w.cur.junior.dorost[m.id];
-  event(m, w, `✍ ${g(m, 'Stal se profesionálem', 'Stala se profesionálkou')} – začíná v kvalifikaci.`);
-  if (m.junior.wins >= 18 || (J && J.w >= 4)) news(w, `✍ Mezi profesionály ${g(m, 'přichází', 'přichází')} talent ${link(m)} (${natName(m.nat)}) – ${m.junior.wins} výher v mládeži.`, 'talent', [m.id]);
-}
-
-function bury(w, m) {
-  delete w.marbles[m.id];
-  const keep = m.titles.length || titleCount(m) >= 3 || m.career.races >= 120 || m.junior.wins >= 30 || (m.bestRank && m.bestRank <= 20);
-  const rec = {
-    id: m.id, sex: m.sex, first: m.first, last: m.last, lastBase: m.lastBase, egg: m.egg, nick: m.nick, nat: m.nat, born: m.born, died: m.died,
-    status: 'dead', look: m.look, phys: m.phys, trait: m.trait, career: m.career, junior: m.junior, titles: m.titles, tw: m.tw, academy: m.academy,
-    bestRank: m.bestRank, no1w: m.no1w, proSince: m.proSince, parents: m.parents, children: m.children, spouse: m.spouse, exes: m.exes, peak: m.peak,
-    retiredAt: m.retiredAt, firstWin: m.firstWin, seasons: m.seasons, genes: { life: m.genes.life, budget: m.genes.budget },
-  };
-  if (keep) { rec.events = m.events; rec.ovrHist = m.ovrHist; rec.pot = m.pot; rec.keep = 1; }
-  w.dead.push(rec);
-}
-
-// ---------------------------------------------------------------- výsledky
-function countRace(w, m, i, pro) {
-  const s = seasonOf(w.day);
-  m.lastRace = w.day;
-  const C = pro ? m.career : m.junior;
-  C.races++; if (i === 0) C.wins++; if (i < 3) C.podiums++;
-  const rec = seasonRec(m, s, { cat: m.status });
-  rec.races++; if (i === 0) rec.w++; if (i < 3) rec.pod++;
-  m.streak = i === 0 ? (m.streak || 0) + 1 : 0;
-  m.peak = Math.max(m.peak || 0, ovr(m, w.day));
-}
-
-function logRace(w, race, order, res, liveRun, extra = {}) {
-  if (race.comp === 'league' && race.lg === QUAL) return;
-  if (race.comp === 'cup' && !race.final && race.round === 0) return;
-  w.races.unshift({
-    id: race.id, d: w.day, comp: race.comp, lg: race.lg, tier: race.tier, sx: race.sx, final: race.final || undefined, title: race.title, venue: race.track.venue,
-    seq: race.track.seq.map(seqKey), res: order, t: res.times?.slice(0, order.length), live: liveRun || undefined, ...extra,
-  });
-  if (w.races.length > 900) w.races.length = 900;
-}
-
-function applyLeague(w, race, res, liveRun) {
-  const s = seasonOf(w.day), k = race.lg;
-  const order = res.order.filter((id) => w.marbles[id]);
-  const T = (w.cur.tab[race.sx][k] ||= {});
-  order.forEach((id, i) => {
-    const m = w.marbles[id];
-    countRace(w, m, i, true);
-    const pts = LG_PTS[i] ?? 0;
-    const row = (T[id] ||= { p: 0, r: 0, w: 0, pod: 0, f: [] });
-    row.p += pts; row.r++; if (i === 0) row.w++; if (i < 3) row.pod++;
-    row.f.push(i + 1); if (row.f.length > 5) row.f.shift();
-    seasonRec(m, s).pts += pts;
-    if (i === 0 && k === 1) {
-      w.nat[m.nat].wins++;
-      if (!m.firstWin) m.firstWin = w.day;
-    }
-  });
-  if (k === 1 && order.length) {
-    const m = w.marbles[order[0]];
-    const first = !m.l1w;
-    m.l1w = (m.l1w || 0) + 1;
-    news(w, `🏁 ${race.title}: ${g(m, 'vyhrál', 'vyhrála')} ${link(m)} (${natName(m.nat)})${res.notes?.[m.id] === 'zázrak' ? ' – zázrak z posledního místa!' : ''}${first ? ' – první výhra v 1. lize!' : ''}${liveRun ? ' (živě)' : ''}.`, '', [m.id]);
-  }
-  logRace(w, race, order, res, liveRun);
-}
-
-function applyCup(w, race, res, liveRun) {
-  const ev = evById(w, race.ev);
-  const order = res.order.filter((id) => w.marbles[id]);
-  if (order.length >= 2) {
-    order.forEach((id, i) => countRace(w, w.marbles[id], i, true));
-    logRace(w, race, order, res, liveRun);
-  }
-  if (!ev) return;
-  if (race.final) {
-    order.forEach((id, i) => { ev.res[id] = i; });
-    if (order.length) finish(w, ev, order, res, liveRun);
-    else ev.done = true;
-    return;
-  }
-  ev.next.push(...order.slice(0, 4));
-  order.slice(4).forEach((id) => { ev.res[id] = 100 - race.round; });
-  if (--ev.pend <= 0) { ev.alive = ev.next; ev.next = []; }
-}
-
-function finish(w, ev, order, res, liveRun) {
-  const s = seasonOf(w.day);
-  ev.done = true;
-  const m = w.marbles[order[0]];
-  ev.win = m.id; ev.ru = order[1] ?? null; ev.third = order[2] ?? null;
-  const T = TIERS[ev.tier];
-  m.tw[ev.tier] = (m.tw[ev.tier] || 0) + 1;
-  seasonRec(m, s).tt++;
-  if (!m.firstWin) m.firstWin = w.day;
-  const where = `${ev.name}${sxs(ev.sx)}`;
-  const flagLive = liveRun ? ' (živě)' : '';
-  if (ev.tier === 'OG') {
-    order.slice(0, 3).forEach((id, i) => {
-      const q = w.marbles[id];
-      if (!q) return;
-      w.nat[q.nat].og[i]++;
-      const medal = ['🥇', '🥈', '🥉'][i];
-      if (i === 0) title(w, q, `🥇 ${g(q, 'Olympijský vítěz', 'Olympijská vítězka')} – ${ev.city} S${s}`);
-      else event(q, w, `${medal} ${i === 1 ? 'Stříbro' : 'Bronz'} na olympiádě – ${ev.city} S${s}`);
-      (q.og ||= [0, 0, 0])[i]++;
-    });
-    news(w, `🏅 Olympijské hry ${ev.city}${sxs(ev.sx)}: 🥇 ${link(m)} (${natName(m.nat)})${ev.ru ? `, 🥈 ${link(w.marbles[ev.ru])}` : ''}${ev.third ? `, 🥉 ${link(w.marbles[ev.third])}` : ''}.${flagLive}`, 'big', order.slice(0, 3));
-  } else {
-    w.nat[m.nat].cups++;
-    title(w, m, `${T.icon} ${g(m, 'Vítěz', 'Vítězka')} Světového poháru${sxs(ev.sx)} – ${ev.city} S${s}`);
-    const n = m.tw.CUP;
-    const shock = m.lg >= 3 ? ` Senzace – ${m.lg === QUAL ? 'z kvalifikace' : `z ${m.lg}. ligy`}!` : '';
-    news(w, `${T.icon} ${link(m)} (${natName(m.nat)}) ${g(m, 'vyhrál', 'vyhrála')} ${where}${n > 1 ? ` – už ${n}. pohár` : ''}${ev.ru ? `. Ve finále ${g(m, 'porazil', 'porazila')} ${link(w.marbles[ev.ru])}` : ''}.${shock}${flagLive}`, 'big', [m.id]);
-    if (res.notes?.[m.id] === 'zázrak') news(w, `🤯 Zázrak ve finále! ${link(m)} ${g(m, 'vyhrál', 'vyhrála')} ${where} z posledního místa.`, 'hot', [m.id]);
-  }
-  w.cur.done.push({ tier: ev.tier, name: ev.name, city: ev.city, nat: ev.nat, sx: ev.sx, win: m.id, ru: ev.ru, third: ev.third, n: ev.field.length });
-}
-
-function applyJunior(w, race, res, liveRun) {
-  const day = w.day;
-  const order = res.order.filter((id) => w.marbles[id]);
-  order.forEach((id, i) => {
-    const m = w.marbles[id];
-    countRace(w, m, i, false);
-    const pts = POINTS[i] || 0;
-    seasonRec(m, seasonOf(day)).pts += pts;
-    const J = (w.cur.junior[race.comp][id] ||= { pts: 0, w: 0, races: 0 });
-    J.pts += pts; J.races++; if (i === 0) J.w++;
-    if (i === 0 && m.streak === 6) {
-      news(w, `🌟 Talent! ${link(m)} (${natName(m.nat)}, ${ageOf(m, day).toFixed(1)} let) ${g(m, 'vyhrál', 'vyhrála')} 6 závodů v řadě v kategorii ${m.status === 'kid' ? 'Žáci' : 'Dorost'}.`, 'talent', [m.id]);
-      event(m, w, `🌟 6 vítězství v řadě – ${g(m, 'mluví se o něm', 'mluví se o ní')} jako o talentu.`);
-    }
-  });
-  logRace(w, race, order, res, liveRun);
-}
-
-// smíšená štafeta: výsledek po národech, medaile pro všechny čtyři úseky
-function applyRelay(w, race, res, liveRun) {
-  const s = seasonOf(w.day);
-  const order = res.order.filter((nat) => race.teams.some((t) => t.nat === nat));
-  order.forEach((nat, i) => {
-    const team = race.teams.find((t) => t.nat === nat);
-    for (const id of team.legs) {
-      const m = w.marbles[id];
-      countRace(w, m, i, true);
-      if (i < 3) event(m, w, `${['🥇', '🥈', '🥉'][i]} Smíšená štafeta MS S${s} (${natName(nat)})${liveRun ? ' – živě' : ''}`);
-      if (i === 0) title(w, m, `🏃 ${g(m, 'Mistr', 'Mistryně')} světa ve smíšené štafetě S${s}`);
-    }
-  });
-  const win = race.teams.find((t) => t.nat === order[0]);
-  w.nat[order[0]].relay++;
-  w.cur.relay = order[0]; w.cur.relayOrder = order;
-  news(w, `🏃 Smíšenou štafetu MS vyhrává ${natName(order[0])}: ${win.legs.map((id) => link(w.marbles[id])).join(' → ')}.`, 'big', win.legs);
-  logRace(w, race, order, res, liveRun, { relay: race.teams.map((t) => ({ nat: t.nat, legs: t.legs })) });
-}
-
-function title(w, m, t) {
-  m.titles.push(t);
-  event(m, w, t);
-}
-
-// ---------------------------------------------------------------- konec sezóny: mistři, postupy a sestupy
-function endSeason(w, rng) {
-  const s = seasonOf(w.day), day = w.day;
-  const C = w.cur;
-  updateRanks(w, false);
-  const hist = { s, lg: {}, big: C.done.slice(), relay: C.relay, awards: {}, deaths: 0 };
-  for (const sx of SEXES) {
-    const S = [];
-    for (let k = 1; k <= QUAL; k++) S[k] = standings(w, sx, k);
-    const T = C.tab[sx];
-    const H = (hist.lg[sx] = { top: S[1].slice(0, 16).map((m) => [m.id, T[1]?.[m.id]?.p || 0, m.nat]), champs: {}, up: {}, down: {} });
-    // mistři lig
-    for (let k = 1; k <= QUAL; k++) {
-      const m = S[k][0];
-      if (!m || !T[k]?.[m.id]) continue;
-      const key = k === QUAL ? 'Q' : 'L' + k;
-      H.champs[k] = m.id;
-      m.tw[key] = (m.tw[key] || 0) + 1;
-      seasonRec(m, s).tt++;
-      if (k === 1) {
-        w.nat[m.nat].champ++;
-        title(w, m, `🏆 ${g(m, 'Mistr', 'Mistryně')} 1. ligy${sxs(sx)} S${s}`);
-        const n = m.tw.L1;
-        news(w, `🏆 ${g(m, 'Mistrem', 'Mistryní')} 1. ligy${sxs(sx)} v sezóně ${s} je ${link(m)} (${natName(m.nat)}) – ${T[1][m.id].p} bodů, ${T[1][m.id].w} výher${n > 1 ? `, už ${n}. titul` : ''}!`, 'big', [m.id]);
-      } else event(m, w, `🥇 ${g(m, 'Vyhrál', 'Vyhrála')} ${lgName(k)}${sxs(sx)} S${s}`);
-    }
-    for (const m of S[1]) w.nat[m.nat].l1++;
-    // postupy a sestupy (3 nahoru, 3 dolů; z kvalifikace postupují 3 do 5. ligy)
-    const next = [];
-    for (let k = 1; k <= LEAGUES; k++) {
-      const cur = S[k];
-      const up = k > 1 && cur.length > MOVE ? cur.slice(0, MOVE) : [];
-      const down = cur.length > MOVE ? cur.slice(-MOVE) : [];
-      const fromAbove = k > 1 ? (S[k - 1].length > MOVE ? S[k - 1].slice(-MOVE) : []) : [];
-      const fromBelow = k < LEAGUES ? (S[k + 1].length > MOVE ? S[k + 1].slice(0, MOVE) : []) : S[QUAL].filter((m) => T[QUAL]?.[m.id]?.r >= 5).slice(0, MOVE);
-      const stay = cur.filter((m) => !up.includes(m) && !down.includes(m));
-      next[k - 1] = stay.concat(fromAbove, fromBelow).map((m) => m.id);
-      H.up[k] = fromBelow.map((m) => m.id);
-      H.down[k] = down.map((m) => m.id);
-      for (const m of fromBelow) event(m, w, `⬆ ${g(m, 'Postoupil', 'Postoupila')} do ${lgName(k)}${k === 1 ? ' – mezi elitu!' : ''}`);
-      for (const m of down) event(m, w, `⬇ ${g(m, 'Sestoupil', 'Sestoupila')} ${k === LEAGUES ? 'do kvalifikace' : `do ${lgName(k + 1)}`}`);
-    }
-    if (H.up[1].length) news(w, `⬆ Do 1. ligy${sxs(sx)} postupují: ${H.up[1].map((id) => link(w.marbles[id])).join(', ')}. ⬇ Sestupují: ${H.down[1].map((id) => link(w.marbles[id])).join(', ')}.`, '', H.up[1].concat(H.down[1]));
-    // sezónní záznam: liga a umístění
-    for (let k = 1; k <= QUAL; k++) S[k].forEach((m, i) => seasonRec(m, s, { cat: 'pro', lg: k, pos: i + 1, rank: m.rank }));
-    w.lg[sx] = next;
-    const rookie = rankOrder(w, sx).find((m) => m.proSince === s);
-    if (rookie) {
-      hist.awards[sx === 'f' ? 'rookieF' : 'rookie'] = rookie.id;
-      title(w, rookie, `⭐ ${g(rookie, 'Nováček', 'Nováčka')} roku${sxs(sx)} S${s}`);
-      news(w, `⭐ ${g(rookie, 'Nováčkem', 'Nováčkou')} roku${sxs(sx)} je ${link(rookie)} (${natName(rookie.nat)}) – ${rookie.lg === QUAL ? 'v kvalifikaci' : lgName(rookie.lg)}, ${rookie.rank}. celkově.`, 'big', [rookie.id]);
-    }
-  }
-  const jr = (cat, sx) => Object.entries(C.junior[cat]).map(([id, J]) => ({ m: w.marbles[id], ...J })).filter((x) => x.m && (!sx || x.m.sex === sx)).sort((a, b) => b.pts - a.pts || b.w - a.w)[0];
-  const award = (key, label, x) => { if (!x) return; hist.awards[key] = x.m.id; title(w, x.m, `${label} S${s}`); news(w, `${label}: ${link(x.m)} (${natName(x.m.nat)})`, 'talent', [x.m.id]); };
-  award('talent', '🌟 Talent roku', jr('kid'));
-  award('dorost', '🎓 Dorostenec roku', jr('dorost', 'm'));
-  award('dorostF', '🎓 Dorostenka roku', jr('dorost', 'f'));
-
-  // sezónní záznamy, konce kariér
-  let quiet = 0;
-  for (const m of alive(w)) {
-    const age = ageOf(m, day);
-    const o = ovr(m, day);
-    m.ovrHist.push([s, o]);
-    if (m.ovrHist.length > 16) m.ovrHist.shift();
-    if (m.status !== 'pro') continue;
-    (m.rankHist ||= []).push([s, m.rank]);
-    if (m.rankHist.length > 16) m.rankHist.shift();
-    const r = m.rank || 9999;
-    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.2 : 0) : 0.06 + (age - 3) * 0.28 + (r > 120 ? 0.18 : 0) - (r <= 16 ? 0.1 : 0);
-    if (age > m.genes.peakEnd + 1.1 || age > 4.7 || rng.chance(clamp(p, 0, 1))) { if (!retire(w, m)) quiet++; }
-  }
-  if (quiet) news(w, `👋 Kariéru ukončilo dalších ${quiet} kuliček.`);
-  hist.deaths = w.dead.filter((q) => seasonOf(q.died) === s).length;
-  w.history.push(hist);
-}
-
-function retire(w, m) {
-  const age = ageOf(m, w.day);
-  m.status = 'retired'; m.retiredAt = w.day; m.rank = null; m.lg = null;
-  event(m, w, `👋 ${g(m, 'Ukončil', 'Ukončila')} kariéru ve věku ${age.toFixed(1)} let.`);
-  if (m.tw.L1 || m.tw.CUP || m.titles.length >= 2 || (m.bestRank && m.bestRank <= 3)) {
-    news(w, `👋 Konec kariéry: ${link(m)} (${natName(m.nat)})${m.tw.L1 ? ` – ${m.tw.L1}× mistr 1. ligy` : ''}${m.tw.CUP ? `, ${m.tw.CUP}× Světový pohár` : ''}, nejlépe ${m.bestRank}. celkově, ${m.career.wins} výher.`, m.titles.length >= 4 ? 'big' : '', [m.id]);
-    return true;
-  }
-  return false;
-}
-
-
-// ---------------------------------------------------------------- uložení (IndexedDB – stovky MB)
-function openDb() {
-  return new Promise((res, rej) => {
-    const rq = indexedDB.open(DB_NAME, 1);
-    rq.onupgradeneeded = () => rq.result.createObjectStore(DB_STORE);
-    rq.onsuccess = () => res(rq.result);
-    rq.onerror = () => rej(rq.error);
-  });
-}
-async function saveWorld(w) {
-  try {
-    const db = await openDb();
-    await new Promise((res, rej) => { const tx = db.transaction(DB_STORE, 'readwrite'); tx.objectStore(DB_STORE).put(w, 'main'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
-    db.close();
-    return true;
-  } catch (e) { console.warn('save failed', e); return false; }
-}
-async function loadWorld() {
-  try { localStorage.removeItem(WORLD_KEY); } catch { /* starý formát pryč */ }
-  try {
-    const db = await openDb();
-    const w = await new Promise((res, rej) => { const rq = db.transaction(DB_STORE).objectStore(DB_STORE).get('main'); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
-    db.close();
-    return w && w.v === WORLD_V ? w : null;
-  } catch (e) { console.warn('load failed', e); return null; }
-}
-async function deleteWorld() {
-  try { const db = await openDb(); await new Promise((res) => { const tx = db.transaction(DB_STORE, 'readwrite'); tx.objectStore(DB_STORE).delete('main'); tx.oncomplete = res; }); db.close(); } catch { /* nic */ }
-}
-
-// štafetový tým → účastník fyzikálního závodu (úseky se střídají ve frontách)
-function toRelayRacer(w, team) {
-  const legs = team.legs.map((id) => toRacer(w, w.marbles[id]));
-  return { id: 'N' + team.nat, wid: team.nat, name: natName(team.nat), short: team.nat, color: legs[0].color, nat: team.nat, legs };
-}
-
-// kulička → účastník fyzikálního závodu
-function toRacer(w, m) {
-  const c = current(m, w.day);
-  return {
-    id: 'M' + m.id, wid: m.id, name: shortName(m), short: tag(m), color: `hsl(${m.look.h},${m.look.s}%,${m.look.l}%)`, look: m.look,
-    radius: c.phys.r, weight: c.phys.w, bounce: c.phys.b,
-    perf: { speed: c.attrs.speed / 100, accel: c.attrs.accel / 100, stamina: c.attrs.stamina / 100 },
-  };
-}
-
-return { WORLD_KEY, LIVE_KEY, LIVE_RESULT_KEY, WORLD_V, POINTS, SEXES, WEEK_DAYS, RELAY_LEGS, RELAY_DAY, RELAY_TEAMS, LEAGUES, LG_SIZE, QUAL, MOVE, LG_PTS, LG, lgName, ROUNDS, isLeagueDay, roundOfDay, CUP_DAY, OLY_DAY, CUP_QUAL, isOlyS, TIERS, alive, seasonOf, dayInSeason, weekOf, getMarble, titleCount, createWorld, tabRow, standings, rankOrder, makeTrack, seqKey, evById, planDay, simulateRace, runDay, saveWorld, loadWorld, deleteWorld, toRelayRacer, toRacer };
-})();
-
-__m['teams'] = (function () {
-const { drawLook } = __m['people'];
-const { NATIONS } = __m['nations'];
-// Týmy – nejlepší hokejové národy. Přidat další tým = přidat řádek + případně vlajku.
-const TEAMS = [
-  { id: 'CAN', name: 'Kanada', color: '#d52b1e' },
-  { id: 'USA', name: 'USA', color: '#3c3b6e' },
-  { id: 'RUS', name: 'Rusko', color: '#0039a6' },
-  { id: 'CZE', name: 'Česko', color: '#d7141a' },
-  { id: 'SWE', name: 'Švédsko', color: '#fecc02' },
-  { id: 'FIN', name: 'Finsko', color: '#1d4fa0' },
-  { id: 'SVK', name: 'Slovensko', color: '#2b5ea8' },
-  { id: 'SUI', name: 'Švýcarsko', color: '#e30613' },
-];
-
-function hStripes(ctx, s, colors) {
-  const h = s / colors.length;
-  colors.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(0, i * h, s, h + 1); });
-}
-
-function nordic(ctx, s, bg, cross, inner) {
-  ctx.fillStyle = bg; ctx.fillRect(0, 0, s, s);
-  const w = s * 0.22, cx = s * 0.4;
-  ctx.fillStyle = cross;
-  ctx.fillRect(cx - w / 2, 0, w, s);
-  ctx.fillRect(0, s / 2 - w / 2, s, w);
-  if (inner) {
-    const w2 = w * 0.5; ctx.fillStyle = inner;
-    ctx.fillRect(cx - w2 / 2, 0, w2, s);
-    ctx.fillRect(0, s / 2 - w2 / 2, s, w2);
-  }
-}
-
-const FLAGS = {
-  CAN(ctx, s) {
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#d52b1e';
-    ctx.fillRect(0, 0, s * 0.25, s); ctx.fillRect(s * 0.75, 0, s * 0.25, s);
-    // zjednodušený javorový list
-    const c = s / 2, r = s * 0.2;
-    ctx.beginPath();
-    for (let i = 0; i < 11; i++) {
-      const a = -Math.PI / 2 + (i / 11) * Math.PI * 2;
-      const rr = i % 2 === 0 ? r : r * 0.5;
-      ctx.lineTo(c + Math.cos(a) * rr, c + Math.sin(a) * rr);
-    }
-    ctx.closePath(); ctx.fill();
-    ctx.fillRect(c - s * 0.02, c, s * 0.04, r * 1.3);
-  },
-  USA(ctx, s) {
-    const n = 13, h = s / n;
-    for (let i = 0; i < n; i++) { ctx.fillStyle = i % 2 ? '#fff' : '#b22234'; ctx.fillRect(0, i * h, s, h + 1); }
-    ctx.fillStyle = '#3c3b6e'; ctx.fillRect(0, 0, s * 0.5, h * 7);
-    ctx.fillStyle = '#fff';
-    for (let y = 0; y < 4; y++) for (let x = 0; x < 5; x++) {
-      ctx.beginPath(); ctx.arc(s * 0.05 + x * s * 0.1, h * 0.9 + y * h * 1.6, s * 0.018, 0, Math.PI * 2); ctx.fill();
-    }
-  },
-  RUS(ctx, s) { hStripes(ctx, s, ['#fff', '#0039a6', '#d52b1e']); },
-  CZE(ctx, s) {
-    hStripes(ctx, s, ['#fff', '#d7141a']);
-    ctx.fillStyle = '#11457e';
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 0.5, s / 2); ctx.lineTo(0, s); ctx.closePath(); ctx.fill();
-  },
-  SWE(ctx, s) { nordic(ctx, s, '#006aa7', '#fecc02'); },
-  FIN(ctx, s) { nordic(ctx, s, '#fff', '#1d4fa0'); },
-  SVK(ctx, s) {
-    hStripes(ctx, s, ['#fff', '#0b4ea2', '#ee1c25']);
-    const x = s * 0.22, y = s * 0.25, w = s * 0.3, h = s * 0.42;
-    ctx.fillStyle = '#fff';
-    ctx.beginPath(); ctx.moveTo(x - 2, y - 2); ctx.lineTo(x + w + 2, y - 2); ctx.lineTo(x + w + 2, y + h * 0.6); ctx.quadraticCurveTo(x + w / 2, y + h + 6, x - 2, y + h * 0.6); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#ee1c25';
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h * 0.6); ctx.quadraticCurveTo(x + w / 2, y + h + 3, x, y + h * 0.6); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(x + w * 0.44, y + h * 0.1, w * 0.12, h * 0.6);
-    ctx.fillRect(x + w * 0.25, y + h * 0.22, w * 0.5, h * 0.08);
-    ctx.fillRect(x + w * 0.18, y + h * 0.38, w * 0.64, h * 0.08);
-    ctx.fillStyle = '#0b4ea2';
-    ctx.beginPath(); ctx.arc(x + w / 2, y + h * 0.82, w * 0.22, Math.PI, 0); ctx.fill();
-  },
-  SUI(ctx, s) {
-    ctx.fillStyle = '#e30613'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#fff';
-    const a = s * 0.18, b = s * 0.6;
-    ctx.fillRect(s / 2 - a / 2, s / 2 - b / 2, a, b);
-    ctx.fillRect(s / 2 - b / 2, s / 2 - a / 2, b, a);
-  },
-};
-
-function vStripes(ctx, s, colors) {
-  const w = s / colors.length;
-  colors.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(i * w, 0, w + 1, s); });
-}
-function star(ctx, x, y, r) {
-  ctx.beginPath();
-  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i / 10) * Math.PI * 2, rr = i % 2 ? r * 0.42 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
-  ctx.closePath(); ctx.fill();
-}
-// zjednodušený Union Jack (Británie, Austrálie, Nový Zéland)
-function union(ctx, s, x0 = 0, y0 = 0, sz = s) {
-  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, sz, sz); ctx.clip();
-  ctx.fillStyle = '#012169'; ctx.fillRect(x0, y0, sz, sz);
-  ctx.lineCap = 'butt';
-  for (const [c, lw] of [['#fff', 0.2], ['#c8102e', 0.08]]) {
-    ctx.strokeStyle = c; ctx.lineWidth = sz * lw;
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + sz, y0 + sz); ctx.moveTo(x0 + sz, y0); ctx.lineTo(x0, y0 + sz); ctx.stroke();
-  }
-  ctx.fillStyle = '#fff'; ctx.fillRect(x0 + sz * 0.38, y0, sz * 0.24, sz); ctx.fillRect(x0, y0 + sz * 0.38, sz, sz * 0.24);
-  ctx.fillStyle = '#c8102e'; ctx.fillRect(x0 + sz * 0.44, y0, sz * 0.12, sz); ctx.fillRect(x0, y0 + sz * 0.44, sz, sz * 0.12);
-  ctx.restore();
-}
-Object.assign(FLAGS, {
-  GBR(ctx, s) { union(ctx, s); },
-  AUS(ctx, s) {
-    ctx.fillStyle = '#012169'; ctx.fillRect(0, 0, s, s); union(ctx, s, 0, 0, s * 0.5);
-    ctx.fillStyle = '#fff'; star(ctx, s * 0.25, s * 0.75, s * 0.1); for (const [x, y] of [[0.75, 0.25], [0.62, 0.48], [0.86, 0.45], [0.75, 0.8]]) star(ctx, s * x, s * y, s * 0.06);
-  },
-  NZL(ctx, s) {
-    ctx.fillStyle = '#012169'; ctx.fillRect(0, 0, s, s); union(ctx, s, 0, 0, s * 0.5);
-    ctx.fillStyle = '#c8102e'; for (const [x, y] of [[0.75, 0.22], [0.62, 0.48], [0.86, 0.44], [0.75, 0.78]]) star(ctx, s * x, s * y, s * 0.065);
-  },
-  KOR(ctx, s) {
-    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#cd2e3a'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.22, Math.PI, 0); ctx.fill();
-    ctx.fillStyle = '#0047a0'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.22, 0, Math.PI); ctx.fill();
-    ctx.fillStyle = '#000'; for (const [x, y] of [[0.15, 0.15], [0.75, 0.15], [0.15, 0.75], [0.75, 0.75]]) ctx.fillRect(s * x, s * y, s * 0.1, s * 0.1);
-  },
-  BRA(ctx, s) {
-    ctx.fillStyle = '#009c3b'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#ffdf00'; ctx.beginPath(); ctx.moveTo(s * 0.5, s * 0.12); ctx.lineTo(s * 0.92, s * 0.5); ctx.lineTo(s * 0.5, s * 0.88); ctx.lineTo(s * 0.08, s * 0.5); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = '#002776'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.2, 0, Math.PI * 2); ctx.fill();
-  },
-  JAM(ctx, s) {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#009b3a';
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, 0); ctx.lineTo(s / 2, s / 2); ctx.closePath(); ctx.fill();
-    ctx.beginPath(); ctx.moveTo(0, s); ctx.lineTo(s, s); ctx.lineTo(s / 2, s / 2); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = '#fed100'; ctx.lineWidth = s * 0.14;
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, s); ctx.moveTo(s, 0); ctx.lineTo(0, s); ctx.stroke();
-  },
-});
-function specFlag(ctx, f, s) {
-  if (f.h) hStripes(ctx, s, f.h);
-  else if (f.v) vStripes(ctx, s, f.v);
-  else if (f.nordic) nordic(ctx, s, ...f.nordic);
-  if (f.tri) { ctx.fillStyle = f.tri[0]; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 0.42, s / 2); ctx.lineTo(0, s); ctx.closePath(); ctx.fill(); }
-  if (f.sq) { ctx.fillStyle = f.sq[0]; ctx.fillRect(s * f.sq[1], s * f.sq[2], s * f.sq[3], s * f.sq[4]); }
-  if (f.disc) { ctx.fillStyle = f.disc[0]; ctx.beginPath(); ctx.arc(s * f.disc[1], s * f.disc[2], s * f.disc[3], 0, Math.PI * 2); ctx.fill(); }
-  if (f.star) { ctx.fillStyle = f.star[0]; star(ctx, s * f.star[1], s * f.star[2], s * f.star[3]); }
-}
-
-function drawFlag(ctx, team, s) {
-  const id = team.nat || team.id;
-  const fn = FLAGS[id];
-  if (fn) fn(ctx, s);
-  else if (NATIONS[id]?.flag) specFlag(ctx, NATIONS[id].flag, s);
-  else { ctx.fillStyle = team.color || '#888'; ctx.fillRect(0, 0, s, s); }
-}
-
-// Kruhová textura kuličky s vlajkou
-function makeMarbleTexture(team, size = 256) {
-  const c = document.createElement('canvas');
-  c.width = c.height = size;
-  const ctx = c.getContext('2d');
-  ctx.save();
-  ctx.beginPath(); ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2); ctx.clip();
-  if (team.look) drawLook(ctx, team.look, size);
-  else drawFlag(ctx, team, size);
-  ctx.restore();
-  return c;
-}
-
-function flagDataUrl(team) {
-  return makeMarbleTexture(team, 44).toDataURL();
-}
-
-return { TEAMS, drawFlag, makeMarbleTexture, flagDataUrl };
-})();
-
 __m['track'] = (function () {
 // Procedurální generátor tratě. Každá překážka je funkce (builder, rng, params) → nové y.
 // Trať vede shora dolů, kuličky padají gravitací. Mezi etapami jsou fronty s hromadným startem.
@@ -1580,6 +470,10 @@ class Builder {
     this.rollers = [];      // poháněné válce
     this.winds = [];        // pásy větru
     this.magnets = [];      // elektromagnety
+    this.tubes = [];        // skleněné trubky (jen vzhled)
+    this.bends = [];        // zatáčky trubek (jen vzhled)
+    this.waters = [];       // vodní nádrže
+    this.narrow = null;     // { x0, x1, y } – úzká sekce (kamera přiblíží)
   }
 
   add(body, kind) {
@@ -2269,6 +1163,96 @@ function magnet(b, rng) {
   return by + 230;
 }
 
+
+// ---------------------------------------------------------------- 22. Serpentina (vláček v trubce)
+// Uzavřená skleněná trubka jen pro jednu kuličku: jede se za sebou jako vláček, předjíždět nejde.
+// Varianta „věž“ je úzká a vysoká – kamera se přiblíží.
+function serpentine(b, rng, p = {}) {
+  const tower = !!p.tower;
+  const w = tower ? rng.range(330, 440) : rng.range(INNER - 140, INNER - 30);
+  const cx = WORLD_W / 2 + (tower ? rng.range(-160, 160) : rng.range(-(INNER - w) / 2, (INNER - w) / 2));
+  const Rc = tower ? 52 : 62, fo = 36, t = 18, h = fo - t / 2;
+  const slope = tower ? rng.range(0.07, 0.09) : rng.range(0.045, 0.06);
+  const legs = tower ? rng.int(6, 8) : rng.int(3, 5);
+  const xl = cx - w / 2 + Rc + fo + 12, xr = cx + w / 2 - Rc - fo - 12;
+  let s = rng.sign();
+  const y0 = b.y + 30;
+  // vstup: zadní uzávěr + otvor ve stropě, trychtýř od obou stěn
+  const xBack = s > 0 ? xl - 40 : xr + 40;
+  let yc = y0 + 300;
+  const open = 100;
+  const capTop = yc - fo - 46;
+  const nearWall = s > 0 ? L : R, farWall = s > 0 ? R : L;
+  if (Math.abs(xBack - nearWall) > 40) b.line(nearWall, y0 + 40, xBack - s * 2, capTop, t, 'ramp');
+  b.line(farWall, y0, xBack + s * open, yc - fo, t, 'ramp');
+  b.line(xBack - s * 9, capTop, xBack - s * 9, yc + fo, t, 'rail');
+  let xs = xBack;
+  let lastEnd = null;
+  for (let k = 0; k < legs; k++) {
+    const xe = s > 0 ? xr : xl;
+    const ye = yc + Math.abs(xe - xs) * slope;
+    const last = k === legs - 1;
+    const xeF = last ? xe + s * 30 : xe;
+    const yeF = yc + Math.abs(xeF - xs) * slope;
+    b.line(xs, yc + fo, xeF, yeF + fo, t, 'rail');
+    const cs = k === 0 ? xs + s * open : xs;
+    const ce = last ? xe - s * 60 : xe;
+    b.line(cs, yc - fo + Math.abs(cs - xs) * slope, ce, yc - fo + Math.abs(ce - xs) * slope, t, 'rail');
+    b.tubes.push({ x1: xs, y1: yc, x2: last ? xeF : xe, y2: last ? yeF : ye, h });
+    if (!last) {
+      // zatáčka: vnější oblouk + vnitřní váleček
+      const ccy = ye + Rc, N = 9, Ro = Rc + fo;
+      let px = xe, py = ye - fo;
+      for (let i = 1; i <= N; i++) {
+        const a = -Math.PI / 2 + (i / N) * Math.PI;
+        const qx = xe + s * Math.cos(a) * Ro, qy = ccy + Math.sin(a) * Ro;
+        b.line(px, py, qx, qy, t, 'rail');
+        px = qx; py = qy;
+      }
+      b.circle(xe, ccy, Rc - h, 'rail', { restitution: 0.2, friction: 0.02 });
+      b.bends.push({ x: xe, y: ccy, r: Rc, s, h });
+      xs = xe; yc = ye + 2 * Rc; s = -s;
+    } else lastEnd = { x: xeF, y: yeF };
+  }
+  b.narrow = { x0: Math.min(xl, xr, xBack) - Rc - fo - 30, x1: Math.max(xl, xr, xBack) + Rc + fo + 30, y: y0 + 200 };
+  return lastEnd.y + fo + 130;
+}
+function tower(b, rng, p = {}) { return serpentine(b, rng, { ...p, tower: true }); }
+
+// ---------------------------------------------------------------- 23. Akvárium (pomalé klesání vodou)
+// Ve vodě kuličky zpomalí a klesají – těžké rychleji, lehké a velké pomaleji. Uvnitř šikmé přepážky.
+function tank(b, rng) {
+  const w = rng.range(440, 600);
+  const cx = WORLD_W / 2 + rng.range(-(INNER - w) / 2 + 60, (INNER - w) / 2 - 60);
+  const x0 = cx - w / 2, x1 = cx + w / 2, t = 18;
+  const y0 = b.y + 40, mouth = y0 + 190;
+  b.line(L, y0, x0 + 2, mouth, t, 'ramp');
+  b.line(R, y0, x1 - 2, mouth, t, 'ramp');
+  const H = rng.range(700, 840);
+  const ws = mouth + 60, yb = mouth + H;
+  b.line(x0, mouth, x0, yb, t, 'glass');
+  b.line(x1, mouth, x1, yb, t, 'glass');
+  const hole = 100;
+  b.line(x0, yb, cx - hole / 2 - t / 2, yb + 120, t, 'glass');
+  b.line(x1, yb, cx + hole / 2 + t / 2, yb + 120, t, 'glass');
+  // šikmé přepážky střídavě od stěn
+  let side = rng.sign();
+  let yy = ws + 80;
+  for (let k = 0; k < 3; k++) {
+    const len = w * rng.range(0.46, 0.54);
+    if (yy + len * 0.5 > yb - 230) break;
+    const xa = side < 0 ? x0 + 9 : x1 - 9, xb = xa - side * len;
+    b.line(xa, yy, xb, yy + len * 0.5, 14, 'glass');
+    yy += len * 0.5 + 95;
+    side = -side;
+  }
+  if (rng.chance(0.5)) addSpinner(b, rng, cx + rng.range(-30, 30), yb - 90, Math.min(78, w * 0.16), true, rng.sign() * rng.range(0.5, 0.8));
+  else for (let k = 0; k < 4; k++) b.circle(x0 + w * (0.2 + 0.2 * k) + rng.range(-12, 12), yb - 90 + rng.range(-20, 20), 9, 'peg');
+  b.waters.push({ x0: x0 + 9, x1: x1 - 9, y0: ws, y1: yb + 120, yb, cx, hole });
+  b.narrow = { x0: x0 - 60, x1: x1 + 60, y: mouth };
+  return yb + 120 + 110;
+}
+
 // ---------------------------------------------------------------- Fronta (čekání + start)
 // Pravidla startu se losují: čeká se pár sekund, na N-tou kuličku, nebo kombinace.
 // Po startu se brána zvedne a kuličky se vykutálí v pořadí – nebo je vystřelí dělo.
@@ -2337,6 +1321,8 @@ function custom(b, rng, p = {}) {
   return y0 + (p.height || 600);
 }
 
+const FLOW = ['serpentine', 'tower', 'tank'];
+
 const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
@@ -2359,6 +1345,9 @@ const SEGMENTS = {
   flippers: { name: 'Plácačky', fn: flippers },
   fans: { name: 'Větrníky', fn: fans },
   magnet: { name: 'Magnet', fn: magnet },
+  serpentine: { name: 'Serpentina', fn: serpentine },
+  tower: { name: 'Spirálová věž', fn: tower },
+  tank: { name: 'Akvárium', fn: tank },
   queue: { name: 'Fronta', fn: queue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
@@ -2411,17 +1400,32 @@ function placeZones(b, rng, finishY, finishTop) {
 function buildTrack(sequence, rng, count = 8) {
   const b = new Builder(rng);
   b.count = count;
-  const top = -300;
+  const top = -640;
 
-  // startovní box
-  const gateY = -70;
-  const gate = Bodies.rectangle(WORLD_W / 2, gateY, INNER, 14, { isStatic: true });
-  gate.kind = 'gate';
+  // startovní rošt: 2–3 šikmé dráhy nad sebou, pole position vpředu dole. Kuličky drží kolíky do zhasnutí světel.
   b.line(L, top, R, top, 30, 'wall'); // strop
-  b.y = gateY + 40;
-  b.line(L, b.y, L + 150, b.y + 70, 16, 'ramp');
-  b.line(R, b.y, R - 150, b.y + 70, 16, 'ramp');
-  b.y += 170;
+  const nLanes = count > 26 ? 3 : 2;
+  const perLane = Math.ceil(Math.max(2, count) / nLanes);
+  const gslope = 0.13, xf = R - 150, yA = -150, laneGap = 130;
+  const X0 = xf - 34;
+  const sp = Math.max(46, Math.min(58, (X0 - L - 50) / (perLane - 0.5)));
+  const lanes = [];
+  for (let li = 0; li < nLanes; li++) {
+    const lf = xf + li * 45, yf = yA - li * laneGap;
+    const ly = (x) => yf - (lf - x) * gslope;
+    b.line(L, ly(L), lf, yf, 18, 'grid');
+    lanes.push({ xf: lf, yf, slope: gslope, y0: ly(L) });
+  }
+  const slots = [];
+  for (let i = 0; i < Math.max(2, count); i++) {
+    const li = i % nLanes, k = Math.floor(i / nLanes);
+    const x = X0 - k * sp - li * (sp / nLanes);
+    slots.push({ x, lane: li, surf: lanes[li].yf - (lanes[li].xf - x) * gslope - 9 });
+  }
+  // svod pod roštem doleva do první sekce
+  b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
+  const gridInfo = { lanes, slots, exitY: yA + 30, lightsY: lanes[nLanes - 1].y0 - 150, cy: (lanes[nLanes - 1].y0 + yA) / 2 };
+  b.y = yA + 260;
 
   let stage = 1;
   sequence.forEach((item, index) => {
@@ -2429,10 +1433,11 @@ function buildTrack(sequence, rng, count = 8) {
     const seg = SEGMENTS[key];
     if (!seg) return;
     const y0 = b.y;
+    b.narrow = null;
     b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
     let name = (typeof item === 'object' && item.name) || seg.name;
     if (key === 'queue') name = `Fronta ${stage++}`;
-    b.sections.push({ index, key, name, y0, y1: b.y });
+    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow });
     b.labels.push({ text: name, y: y0 + 30 });
   });
 
@@ -2458,22 +1463,1154 @@ function buildTrack(sequence, rng, count = 8) {
   // tajné prvky na rampách: tajná chodba (propadne na další frontu), past (zdržení), zrychlovač
   const zones = placeZones(b, rng, finishY, y0);
 
-  // startovní pozice
-  const starts = [];
-  const rows = Math.ceil(Math.max(8, count) / 8);
-  for (let i = 0; i < Math.max(8, count); i++) {
-    const row = Math.floor(i / 8), col = i % 8;
-    if (rows === 1) starts.push({ x: L + 60 + (col * (INNER - 120)) / 7 + rng.range(-10, 10), y: gateY - 50 - rng.range(0, 50) }); // stejné jako dřív (seedy)
-    else starts.push({ x: L + 60 + (col * (INNER - 120)) / 7 + (row % 2 ? 26 : 0) + rng.range(-6, 6), y: gateY - 40 - row * (rows > 2 ? 48 : 70) - rng.range(0, 20) });
-  }
-
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
-    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate, finishY, top, bottom, starts,
+    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
+    grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
   };
 }
 
-return { WORLD_W, WALL, MARBLE_R, ruleText, SEGMENTS, buildTrack };
+return { WORLD_W, WALL, MARBLE_R, ruleText, FLOW, SEGMENTS, buildTrack };
+})();
+
+__m['maps'] = (function () {
+// MAPY – tady si můžeš tvořit vlastní tratě (nebo v editoru map).
+//
+// Mapa je buď pevná sekvence (`sequence`), nebo náhodný výběr z `pool`.
+//   unique: true  – každá překážka nejvýš jednou
+//   stage: 3      – po každých 3 překážkách se vloží Fronta (čekání + hromadný start)
+// Rozměry, úhly, rychlosti a pozice překážek se VŽDY losují podle seedu.
+//
+// Překážky (21 unikátních):
+//   zigzag      – Klikatice: klikaté rampy
+//   pegs        – Plinko: pole kolíků s „jackpot" odrážečem
+//   spinners    – Vrtule: rotující lopatky
+//   funnel      – Trychtýř: úzké hrdlo + rozrážeč
+//   bumpers     – Pinball: odrážeče a praky
+//   pistons     – Písty: posuvné plošiny
+//   paddleWheel – Mlýnek: lopatkové kolo
+//   seesaw      – Houpačky
+//   split       – Rozdvojka: oklika vs. loterie
+//   pendulums   – Kyvadla: kladiva shazují kuličky zpět
+//   drum        – Buben: rotující buben, kdo vleze dovnitř, točí se
+//   shelves     – Děravá patra: díry = zkratky
+//   switcher    – Výhybka: houpačka posílá na krátkou nebo dlouhou cestu
+//   threeWay    – Tři cesty: zkratka / past s padacími dvířky / oklika
+//   gates       – Semafory: dvířka se otevírají v intervalech
+//   sieve       – Síto: malé kuličky propadnou (zkratka), velké jedou oklikou
+//   scale       – Váha: plošina se propadne jen pod těžkou kuličkou
+//   rollers     – Válce: poháněné válce, mezerami propadnou malé kuličky
+//   flippers    – Plácačky: pinballové páky odpalují kuličky zpět
+//   fans        – Větrníky: boční vítr, kapsy u stěn
+//   magnet      – Magnet: elektromagnet v intervalech přitahuje kuličky
+// Na každé trati se navíc náhodně schovají tajné chodby, pasti a zrychlovače.
+// Plynulé úseky (vkládají se mezi překážky, aby závod nebyl jen padání):
+//   serpentine  – Serpentina: skleněná trubka, jede se za sebou jako vláček
+//   tower       – Spirálová věž: úzká vysoká serpentina
+//   tank        – Akvárium: pomalé klesání vodou
+//   flow: false v mapě je vypne
+// Speciální:
+//   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
+//   random      – náhodná překážka
+//   { type: 'custom', height, items: [...] } – ručně nakreslená sekce z editoru
+
+const { FLOW } = __m['track'];
+const ALL = [
+  'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
+  'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates', 'sieve', 'scale',
+  'rollers', 'flippers', 'fans', 'magnet',
+];
+
+const MAPS = [
+  {
+    id: 'cup', name: '🏆 Velká cena', desc: '18 různých překážek v 6 etapách. Mezi etapami fronty s různými pravidly startu.',
+    pool: ALL, length: [18, 18], unique: true, stage: 3,
+  },
+  {
+    id: 'sprint', name: '⚡ Sprint', desc: '6 náhodných překážek, jedna fronta. Rychlý závod.',
+    pool: ALL, length: [6, 6], unique: true, stage: 3,
+  },
+  {
+    id: 'random', name: '🎲 Náhodná trať', desc: 'Náhodné překážky (můžou se opakovat), fronta po každých třech.',
+    pool: ALL, length: [9, 12], stage: 3,
+  },
+  {
+    id: 'zkratky', name: '🔀 Zkratky a pasti', desc: 'Rozdvojky, výhybky, pasti a díry – kdo zvolí lepší cestu?',
+    sequence: ['split', 'shelves', 'threeWay', 'queue', 'switcher', 'drum', 'pendulums', 'queue', 'threeWay', 'gates', 'split'],
+  },
+  {
+    id: 'tovarna', name: '🏭 Továrna', desc: 'Vrtule, písty, mlýnky, kyvadla a houpačky.',
+    sequence: ['spinners', 'pistons', 'rollers', 'queue', 'pendulums', 'flippers', 'drum', 'queue', 'magnet', 'fans', 'paddleWheel'],
+  },
+  {
+    id: 'chaos', name: '🔥 Chaos', desc: 'Extra dlouhá náhodná trať, 6 etap.',
+    pool: ALL, length: [18, 18], stage: 3,
+  },
+];
+
+function resolveSequence(map, rng) {
+  let seq;
+  if (map.sequence) seq = map.sequence.map((it) => (it === 'random' ? rng.pick(ALL) : it));
+  else {
+    const n = rng.int(map.length[0], map.length[1]);
+    seq = [];
+    if (map.unique) {
+      let bag = [];
+      for (let i = 0; i < n; i++) {
+        if (!bag.length) bag = rng.shuffle(map.pool);
+        seq.push(bag.pop());
+      }
+    } else {
+      for (let i = 0; i < n; i++) {
+        let s;
+        do { s = rng.pick(map.pool); } while (seq.length && s === seq[seq.length - 1]);
+        seq.push(s);
+      }
+    }
+  }
+  if (map.stage) {
+    const out = [];
+    seq.forEach((s, i) => {
+      out.push(s);
+      if ((i + 1) % map.stage === 0 && i < seq.length - 1) out.push('queue');
+    });
+    seq = out;
+  }
+  return map.flow === false || map.custom ? seq : addFlow(seq, rng);
+}
+
+// Mezi překážky vloží plynulé úseky (serpentina, věž, akvárium) – kuličky déle v záběru, méně chaosu.
+function addFlow(seq, rng, share = 0.5) {
+  const out = [];
+  let last = null;
+  seq.forEach((s, i) => {
+    out.push(s);
+    const key = typeof s === 'string' ? s : s.type;
+    const next = seq[i + 1];
+    if (key === 'queue' || next === 'queue' || FLOW.includes(key) || !next) return;
+    if (rng.chance(share)) {
+      let f;
+      do { f = rng.pick(FLOW); } while (f === last && FLOW.length > 1);
+      out.push(f); last = f;
+    }
+  });
+  return out;
+}
+
+return { ALL, MAPS, resolveSequence, addFlow };
+})();
+
+__m['world'] = (function () {
+// Svět kuliček – simulace na pozadí: život, vývoj, profesionální ligy jednotlivců (1.–5. liga po 16 kuličkách
+// + otevřená kvalifikace), postupy a sestupy, Světový pohár, olympiáda a reprezentační štafeta.
+// Závody se na pozadí počítají rychlým statistickým modelem (stejné vlastnosti jako ve fyzice).
+// Kterýkoli závod se dá pustit naživo ve fyzice – pak platí jeho skutečný výsledek.
+const { makeRng } = __m['rng'];
+const { SEASON_DAYS, YEAR_DAYS, makeMarble, current, ovr, potOvr, ageOf, gauss, clamp, shortName, tag, g, ATTRS } = __m['people'];
+const { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight } = __m['nations'];
+const { ALL, addFlow } = __m['maps'];
+const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
+const DB_NAME = 'marble-world', DB_STORE = 'world';
+const LIVE_KEY = 'marble-live-race';
+const LIVE_RESULT_KEY = 'marble-live-result';
+const WORLD_V = 5;
+const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
+const SEXES = ['m', 'f'];
+const AGE = { kid: 0.6, dorost: 1.2, pro: 1.7 };
+const TARGET_ALIVE = 1300;
+const WEEK_DAYS = 5;
+const RELAY_LEGS = 4;
+const RELAY_DAY = 100;
+const RELAY_TEAMS = 8;
+
+// ligy: 1.–5. liga po 16 kuličkách, pod nimi otevřená kvalifikace (6) pro všechny ostatní profíky
+const LEAGUES = 5;
+const LG_SIZE = 16;
+const QUAL = 6;
+const MOVE = 3;
+const LG_PTS = [25, 20, 16, 13, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0];
+const LG = {
+  1: { name: '1. liga', imp: 1.5, len: 7 }, 2: { name: '2. liga', imp: 1.3, len: 6 }, 3: { name: '3. liga', imp: 1.15, len: 6 },
+  4: { name: '4. liga', imp: 1.0, len: 5 }, 5: { name: '5. liga', imp: 0.95, len: 5 }, 6: { name: 'Kvalifikace', imp: 0.8, len: 4 },
+};
+const lgName = (k) => LG[k]?.name || 'Kvalifikace';
+// kolo ligy každý 3. den pětidenního týdne → 20 kol za sezónu
+const ROUNDS = 20;
+const isLeagueDay = (d) => d >= 3 && (d - 3) % WEEK_DAYS === 0;
+const roundOfDay = (d) => (d - 3) / WEEK_DAYS;
+// poháry
+const CUP_DAY = 41;
+const OLY_DAY = 66;
+const CUP_QUAL = 16;
+const isOlyS = (s) => s % 3 === 2; // olympiáda jednou za rok kuliček
+const TIERS = {
+  CUP: { name: 'Světový pohár', icon: '🏆', imp: 1.6, len: 6, fin: 8 },
+  OG: { name: 'Olympijské hry', icon: '🏅', imp: 1.9, len: 6, fin: 9 },
+};
+
+// váhy vlastností podle překážek (statistický model)
+const OBST_W = {
+  zigzag: { speed: 1, technique: 0.5 }, pegs: { technique: 0.4, luck: 1 }, spinners: { racecraft: 0.6, accel: 0.5 },
+  funnel: { racecraft: 1 }, bumpers: { technique: 0.8, luck: 0.4 }, pistons: { accel: 0.8 }, paddleWheel: { accel: 0.6, technique: 0.4 },
+  seesaw: { technique: 0.6, luck: 0.4 }, split: { speed: 0.5, luck: 0.8 }, pendulums: { accel: 0.7, technique: 0.5 },
+  drum: { stamina: 0.6, luck: 0.6 }, shelves: { technique: 0.5, speed: 0.4, luck: 0.3 }, switcher: { speed: 0.4, luck: 0.8 },
+  threeWay: { racecraft: 0.3, luck: 1 }, gates: { accel: 1 }, sieve: { speed: 0.3 }, scale: { speed: 0.3 }, queue: { accel: 0.8 },
+  relay: { stamina: 0.4, accel: 0.4 },
+  serpentine: { speed: 0.6, stamina: 0.3 }, tower: { speed: 0.4, technique: 0.3 }, tank: { stamina: 0.3 },
+  rollers: { speed: 0.6, technique: 0.4 }, flippers: { luck: 1, racecraft: 0.3 }, fans: { technique: 0.5, luck: 0.5 }, magnet: { accel: 0.6, luck: 0.5 },
+};
+
+// ---------------------------------------------------------------- pomocníci
+const alive = (w) => Object.values(w.marbles).filter((m) => m.died === null);
+const seasonOf = (day) => Math.floor(day / SEASON_DAYS) + 1;
+const dayInSeason = (day) => (day % SEASON_DAYS) + 1;
+const weekOf = (day) => Math.floor((dayInSeason(day) - 1) / WEEK_DAYS);
+let deadIdx = null, deadIdxLen = -1, deadIdxW = null;
+function getMarble(w, id) {
+  if (w.marbles[id]) return w.marbles[id];
+  if (deadIdxW !== w || deadIdxLen !== w.dead.length) { deadIdx = new Map(w.dead.map((m) => [m.id, m])); deadIdxLen = w.dead.length; deadIdxW = w; }
+  return deadIdx.get(id) || null;
+}
+const titleCount = (m) => Object.values(m.tw || {}).reduce((a, b) => a + b, 0);
+const sxs = (sx) => (sx === 'f' ? ' žen' : '');
+
+function news(w, text, kind = '', ids = []) {
+  w.news.unshift({ d: w.day, t: text, k: kind, ids });
+  if (w.news.length > 800) w.news.length = 800;
+}
+function event(m, w, text) {
+  m.events.push([w.day, text]);
+  if (m.events.length > 34) m.events.splice(3, 1); // první události (narození…) zůstávají
+}
+const link = (m) => `[[${m.id}|${shortName(m)}]]`;
+const natName = (n) => NATIONS[n]?.name || n;
+
+function pickWeighted(rng, ids, weight) {
+  const ws = ids.map(weight), tot = ws.reduce((a, b) => a + b, 0);
+  let r = rng.next() * tot;
+  for (let i = 0; i < ids.length; i++) { r -= ws[i]; if (r <= 0) return ids[i]; }
+  return ids[ids.length - 1];
+}
+const pickNat = (rng) => pickWeighted(rng, NATION_IDS, (n) => NAT_SHARE[n]);
+function pickCity(rng, weight, avoid = new Set()) {
+  const nat = pickWeighted(rng, NATION_IDS.filter((n) => !avoid.has(n)), weight);
+  return { nat, city: rng.pick(NATIONS[nat].cities) };
+}
+const sig3 = (rng) => rng.shuffle(ALL.filter((k) => k !== 'sieve' && k !== 'scale')).slice(0, 3);
+
+function seasonRec(m, s, extra = {}) {
+  let r = m.seasons.find((q) => q.s === s);
+  if (!r) { r = { s, cat: m.status, races: 0, w: 0, pod: 0, pts: 0, tt: 0 }; m.seasons.push(r); }
+  Object.assign(r, extra);
+  return r;
+}
+
+// ---------------------------------------------------------------- založení světa
+function createWorld(seed = 'svet-' + Math.floor(Math.random() * 1e6)) {
+  const rng = makeRng(seed + ':genesis');
+  const w = {
+    v: WORLD_V, seed, day: 0, nextId: 1, nextEvId: 1, marbles: {}, dead: [], news: [], history: [], races: [], nextRaceId: 1, today: null, cur: null, used: {},
+    lg: { m: [[], [], [], [], []], f: [[], [], [], [], []] }, rank: { m: [], f: [] },
+    nat: Object.fromEntries(NATION_IDS.map((n) => [n, { champ: 0, cups: 0, wins: 0, og: [0, 0, 0], relay: 0, l1: 0 }])),
+  };
+  // počáteční populace všech věků; počet kuliček v zemi podle obyvatel a sportovní kultury
+  let guard = 0;
+  while (Object.keys(w.marbles).length < TARGET_ALIVE && guard++ < 6000) {
+    const age = rng.range(0, 9);
+    const m = makeMarble(rng, { id: w.nextId++, born: -Math.round(age * YEAR_DAYS), nat: pickNat(rng), used: w.used });
+    if (age >= m.genes.life) continue;
+    w.marbles[m.id] = m;
+  }
+  for (const m of alive(w)) {
+    const a = ageOf(m, 0);
+    m.status = a < AGE.kid ? 'baby' : a < AGE.dorost ? 'kid' : a < AGE.pro ? 'dorost' : a < Math.min(4.4, m.genes.peakEnd + 0.9) ? 'pro' : 'retired';
+    if (m.status === 'pro') { m.proSince = 0; m.lg = QUAL; }
+    m.ovrHist.push([0, ovr(m, 0)]);
+  }
+  // počáteční ligy podle výkonnosti
+  for (const sx of SEXES) {
+    const pros = alive(w).filter((m) => m.status === 'pro' && m.sex === sx).sort((a, b) => ovr(b, 0) - ovr(a, 0));
+    for (let k = 0; k < LEAGUES; k++) {
+      w.lg[sx][k] = pros.slice(k * LG_SIZE, (k + 1) * LG_SIZE).map((m) => m.id);
+      for (const id of w.lg[sx][k]) w.marbles[id].lg = k + 1;
+    }
+    pros.forEach((m, i) => { m.rank = i + 1; });
+  }
+  // počáteční manželství dospělých
+  const singles = rng.shuffle(alive(w).filter((m) => ageOf(m, 0) >= 2.2));
+  for (const a of singles) {
+    if (a.spouse || !rng.chance(0.65)) continue;
+    const b = singles.find((q) => !q.spouse && q !== a && q.sex !== a.sex && q.nat === a.nat && Math.abs(ageOf(q, 0) - ageOf(a, 0)) < 0.8);
+    if (b) { a.spouse = b.id; b.spouse = a.id; a.marriedAt = b.marriedAt = 0; }
+  }
+  newSeasonState(w);
+  const nn = new Set(alive(w).map((m) => m.nat)).size;
+  news(w, `🌍 Vznikl nový svět kuliček: ${Object.keys(w.marbles).length} kuliček z ${nn} zemí. Profesionálové jezdí ligy – 1. až 5. liga po 16 kuličkách a pod nimi otevřená kvalifikace. Každou sezónu tři nejlepší postupují a tři nejhorší sestupují. Ženy mají vlastní ligy.`, 'big');
+  return w;
+}
+
+function newSeasonState(w) {
+  w.cur = { s: seasonOf(w.day), junior: { kid: {}, dorost: {} }, done: [], events: [], relay: null, relayOrder: null, tab: { m: {}, f: {} }, venues: {} };
+  for (const sx of SEXES) fillLeagues(w, sx);
+  updateRanks(w, false);
+}
+
+// ---------------------------------------------------------------- ligy
+const isPro = (w, id, sx) => { const m = w.marbles[id]; return m && m.died === null && m.status === 'pro' && m.sex === sx; };
+const prevKey = (m, day) => [m.rank || 9999, -ovr(m, day)];
+const byPrev = (day) => (a, b) => { const A = prevKey(a, day), B = prevKey(b, day); return A[0] - B[0] || A[1] - B[1]; };
+
+// doplnění lig na 16: uvolněná místa (konec kariéry, úmrtí) dostanou nejlepší z lig pod nimi.
+// Všechny ligy se seřadí za sebe (uvnitř ligy podle loňského pořadí), pod ně kvalifikace, a rozdělí se po 16.
+function fillLeagues(w, sx) {
+  const day = w.day;
+  const L = w.lg[sx].map((l) => l.filter((id) => isPro(w, id, sx)).map((id) => w.marbles[id]));
+  const inL = new Set(L.flat().map((m) => m.id));
+  const qual = alive(w).filter((m) => m.status === 'pro' && m.sex === sx && !inL.has(m.id));
+  const chain = L.flatMap((l) => l.slice().sort(byPrev(day))).concat(qual.sort(byPrev(day)));
+  const next = [];
+  for (let k = 0; k < LEAGUES; k++) next.push(chain.slice(k * LG_SIZE, (k + 1) * LG_SIZE).map((m) => m.id));
+  w.lg[sx] = next;
+  for (const m of alive(w)) if (m.status === 'pro' && m.sex === sx) m.lg = QUAL;
+  next.forEach((l, k) => l.forEach((id) => { w.marbles[id].lg = k + 1; }));
+}
+
+const tabRow = (w, sx, k, id) => w.cur.tab[sx][k]?.[id];
+// členové ligy k (1–5) nebo kvalifikace (6) seřazení podle tabulky
+function standings(w, sx, k) {
+  const day = w.day;
+  const ids = k <= LEAGUES ? w.lg[sx][k - 1].filter((id) => isPro(w, id, sx)) : alive(w).filter((m) => m.status === 'pro' && m.sex === sx && m.lg === QUAL).map((m) => m.id);
+  const T = w.cur.tab[sx][k] || {};
+  const z = { p: 0, r: 0, w: 0, pod: 0 };
+  return ids.map((id) => w.marbles[id]).sort((a, b) => {
+    const A = T[a.id] || z, B = T[b.id] || z;
+    if (k === QUAL) { const av = (x) => (x.r ? x.p / x.r : -1); return av(B) - av(A) || B.w - A.w || byPrev(day)(a, b); } // kvalifikace: průměr bodů na závod
+    return B.p - A.p || B.w - A.w || B.pod - A.pod || byPrev(day)(a, b);
+  });
+}
+function rankOrder(w, sx) {
+  const out = [];
+  for (let k = 1; k <= QUAL; k++) out.push(...standings(w, sx, k));
+  return out;
+}
+// celkové pořadí: 1.–16. = 1. liga, 17.–32. = 2. liga … pak kvalifikace
+function updateRanks(w, afterRound) {
+  for (const sx of SEXES) {
+    const order = rankOrder(w, sx);
+    order.forEach((m, i) => {
+      m.prevRank = m.rank; m.rank = i + 1;
+      if (!m.bestRank || m.rank < m.bestRank) m.bestRank = m.rank;
+    });
+    w.rank[sx] = order.map((m) => m.id);
+    if (afterRound && order[0] && order[0].lg === 1) order[0].no1w = (order[0].no1w || 0) + 1; // kola v čele 1. ligy
+  }
+}
+
+// ---------------------------------------------------------------- trať pro závod
+function makeTrack(rng, n = 6, venue = '', legs = 0, sig = null) {
+  const rest = rng.shuffle(ALL.filter((k) => !sig || !sig.includes(k)));
+  const pool = rng.shuffle((sig || []).slice(0, Math.min(sig ? sig.length : 0, n - 1)).concat(rest)).slice(0, n);
+  const seq = [];
+  const per = legs ? Math.ceil(n / legs) : 0;
+  let queues = 0;
+  pool.forEach((key, i) => {
+    if (key === 'sieve') seq.push({ type: 'sieve', thr: +rng.range(18.5, 21.5).toFixed(1) });
+    else if (key === 'scale') seq.push({ type: 'scale', thr: +rng.range(0.92, 1.1).toFixed(2), trap: rng.chance(0.4) });
+    else seq.push(key);
+    // štafeta: fronta = předávka; jinak jedna fronta uprostřed
+    if (legs ? (i + 1) % per === 0 && queues < legs - 1 && i < n - 1 : i === 2 && n > 4) { seq.push('queue'); queues++; }
+  });
+  return { venue, seq: addFlow(seq, rng, 0.45), seed: 'w' + rng.int(1, 1e9) };
+}
+const seqKey = (it) => (typeof it === 'string' ? it : it.type);
+
+// ---------------------------------------------------------------- poháry (vyřazovací systém, z rozjížďky postupují 4)
+function makeEvent(w, tier, sx, base, field, start) {
+  const n = field.length;
+  if (n < 4) return;
+  const rounds = n <= 8 ? 1 : Math.ceil(Math.log2(n / 8)) + 1;
+  w.cur.events.push({
+    id: w.nextEvId++, tier, sx, name: base.name, city: base.city, nat: base.nat, sig: base.sig, s: w.cur.s,
+    field: field.map((m) => m.id), alive: field.map((m) => m.id), next: [], pend: 0, rounds, start, res: {}, done: false,
+  });
+}
+function createCup(w, rng, s) {
+  const p = pickCity(rng, hostWeight);
+  const base = { name: `Světový pohár ${p.city}`, city: p.city, nat: p.nat, sig: sig3(rng) };
+  for (const sx of SEXES) {
+    // všechny ligy + nejlepší z kvalifikace – šance na senzace „Davida proti Goliášovi"
+    const order = rankOrder(w, sx);
+    const field = order.filter((m) => m.lg <= LEAGUES).concat(order.filter((m) => m.lg === QUAL).slice(0, CUP_QUAL));
+    makeEvent(w, 'CUP', sx, base, field, dayInSeason(w.day));
+  }
+}
+function createOly(w, rng) {
+  const p = pickCity(rng, hostWeight);
+  const base = { name: `Olympijské hry ${p.city}`, city: p.city, nat: p.nat, sig: sig3(rng) };
+  for (const sx of SEXES) {
+    // nejvýš 2 kuličky za zemi
+    const per = {}, field = [];
+    for (const m of rankOrder(w, sx)) { if (field.length >= 32) break; if ((per[m.nat] || 0) >= 2) continue; per[m.nat] = (per[m.nat] || 0) + 1; field.push(m); }
+    makeEvent(w, 'OG', sx, base, field, dayInSeason(w.day));
+  }
+}
+const roundLabel = (nh, r) => (nh <= 1 ? 'Finále' : nh === 2 ? 'Semifinále' : nh <= 4 ? 'Čtvrtfinále' : `${r + 1}. kolo`);
+const evById = (w, id) => w.cur?.events.find((e) => e.id === id) || null;
+
+// ---------------------------------------------------------------- plán dne
+function planDay(w) {
+  if (w.today && w.today.day === w.day) return w.today;
+  const d = dayInSeason(w.day), s = seasonOf(w.day);
+  const rng = makeRng(`${w.seed}:plan:${w.day}`);
+  if (d === CUP_DAY && !w.cur.events.some((e) => e.tier === 'CUP')) createCup(w, rng, s);
+  if (d === OLY_DAY && isOlyS(s) && !w.cur.events.some((e) => e.tier === 'OG')) createOly(w, rng);
+  const races = [];
+  const add = (r) => { r.id = w.nextRaceId++; races.push(r); };
+  const day = w.day;
+  const living = alive(w);
+
+  // ligové kolo
+  if (isLeagueDay(d)) {
+    const rnd = roundOfDay(d);
+    for (const sx of SEXES) {
+      for (let k = 1; k <= LEAGUES; k++) {
+        const ents = standings(w, sx, k).map((m) => m.id);
+        if (ents.length < 2) continue;
+        const vk = `${rnd}:${k}`;
+        const v = (w.cur.venues[vk] ||= pickCity(rng, (n) => hostWeight(n) ** (k === 1 ? 1 : 0.5)));
+        add({ comp: 'league', lg: k, sx, rnd, home: v.nat, title: `${lgName(k)}${sxs(sx)} · ${rnd + 1}. kolo`, entrants: ents, importance: LG[k].imp, track: makeTrack(rng, LG[k].len, v.city) });
+      }
+      // kvalifikace: rozjížďky po 16
+      const q = rng.shuffle(standings(w, sx, QUAL).map((m) => m.id));
+      const nh = Math.ceil(q.length / LG_SIZE);
+      const heats = Array.from({ length: nh }, () => []);
+      q.forEach((id, i) => heats[i % nh].push(id));
+      heats.forEach((h, i) => { if (h.length >= 2) add({ comp: 'league', lg: QUAL, sx, rnd, title: `Kvalifikace${sxs(sx)} · ${rnd + 1}. kolo · rozjížďka ${i + 1}`, entrants: h, importance: LG[QUAL].imp, track: makeTrack(rng, LG[QUAL].len, 'Kvalifikační okruh') }); });
+    }
+  }
+
+  // poháry
+  for (const ev of w.cur.events) {
+    const r = d - ev.start;
+    if (ev.done || r < 0 || r >= ev.rounds) continue;
+    const T = TIERS[ev.tier];
+    const lbl = `${ev.name}${sxs(ev.sx)}`;
+    const seedIdx = new Map(ev.field.map((id, i) => [id, i]));
+    const ents = ev.alive.filter((id) => w.marbles[id] && w.marbles[id].died === null).sort((a, b) => seedIdx.get(a) - seedIdx.get(b));
+    const final = r === ev.rounds - 1 || ents.length <= 8;
+    const nh = final ? 1 : Math.max(1, Math.ceil(ents.length / 8));
+    const heats = Array.from({ length: nh }, () => []);
+    ents.forEach((id, i) => { const row = Math.floor(i / nh); heats[row % 2 ? nh - 1 - (i % nh) : i % nh].push(id); });
+    ev.pend = nh; ev.next = [];
+    heats.forEach((h, i) => add({
+      comp: 'cup', ev: ev.id, tier: ev.tier, sx: ev.sx, round: r, home: ev.nat, final,
+      title: `${lbl} · ${roundLabel(nh, r)}${nh > 1 ? ` · rozjížďka ${i + 1}` : ''}`, entrants: h,
+      importance: final ? T.imp : T.imp * 0.85, track: makeTrack(rng, final ? T.fin : T.len, ev.city, 0, ev.sig),
+    }));
+  }
+
+  if (d % WEEK_DAYS === 0) {
+    // mládež: žáci společně, dorost zvlášť chlapci a dívky
+    const cats = [['kid', null, 'Žáci'], ['dorost', 'm', 'Dorostenci'], ['dorost', 'f', 'Dorostenky']];
+    for (const [cat, sx, label] of cats) {
+      const list = rng.shuffle(living.filter((m) => m.status === cat && (!sx || m.sex === sx)).map((m) => m.id));
+      const nh = Math.ceil(list.length / 8);
+      const heats = Array.from({ length: nh }, () => []);
+      list.forEach((id, i) => heats[i % nh].push(id));
+      heats.forEach((h, i) => { if (h.length >= 3) add({ comp: cat, sx, title: `${label} · rozjížďka ${i + 1}`, entrants: h, importance: 0.6, track: makeTrack(rng, 4, cat === 'kid' ? 'Dětské hřiště' : 'Akademie') }); });
+    }
+  }
+  if (d === RELAY_DAY) {
+    // smíšená štafeta národů: 2 muži + 2 ženy z nejlepších zemí podle lig
+    const teams = [];
+    for (const nat of NATION_IDS) {
+      const best = (sx) => living.filter((m) => m.status === 'pro' && m.nat === nat && m.sex === sx).sort((a, b) => (a.rank || 9999) - (b.rank || 9999) || ovr(b, day) - ovr(a, day)).slice(0, 2);
+      const M = best('m'), F = best('f');
+      if (M.length < 2 || F.length < 2) continue;
+      const pattern = rng.pick(['mfmf', 'fmfm', 'mffm', 'fmmf']);
+      const pools = { m: M.slice(), f: F.slice() };
+      const str = M.concat(F).reduce((a, m) => a + 1000 / (m.rank || 999), 0);
+      teams.push({ nat, str, legs: [...pattern].map((sx) => pools[sx].shift().id) });
+    }
+    teams.sort((a, b) => b.str - a.str);
+    const field = teams.slice(0, RELAY_TEAMS).map(({ nat, legs }) => ({ nat, legs }));
+    if (field.length >= 2) add({ comp: 'relay', title: 'MS národů · Smíšená štafeta', teams: field, entrants: field.flatMap((t) => t.legs), importance: 1.6, track: makeTrack(rng, 8, 'MS národů', RELAY_LEGS) });
+  }
+  w.today = { day: w.day, races };
+  return w.today;
+}
+
+
+// ---------------------------------------------------------------- statistický model závodu
+function simulateRace(w, race, rng) {
+  const day = w.day;
+  const seq = race.track.seq;
+  const keys = seq.map(seqKey);
+  const wsum = { speed: 0.5, accel: 0.3, stamina: 0.35 + 0.05 * keys.length, technique: 0.3, racecraft: 0.3, luck: 0 };
+  for (const k of keys) for (const [a, v] of Object.entries(OBST_W[k] || {})) wsum[a] += v;
+  const tot = wsum.speed + wsum.accel + wsum.stamina + wsum.technique + wsum.racecraft;
+  const scoreOf = (id) => {
+    const m = w.marbles[id];
+    const c = current(m, day), A = c.attrs, P = c.phys;
+    let sc = (wsum.speed * A.speed + wsum.accel * A.accel + wsum.stamina * A.stamina + wsum.technique * A.technique + wsum.racecraft * A.racecraft) / tot;
+    const imp = race.importance;
+    let nerve = (A.nerves - 50) * 0.12 * imp;
+    if (m.trait === 'calm') nerve = Math.max(nerve, 0.5);
+    if (m.trait === 'nervous' && imp > 1) nerve -= 3;
+    if (m.trait === 'showman' && imp > 1.3) nerve += 2.5;
+    if (m.trait === 'fighter') sc += 1;
+    if (m.trait === 'rocket' && keys.includes('queue')) sc += 1.5;
+    sc += nerve + m.form;
+    if (keys.includes(m.fav)) sc += 2.5;
+    if (race.home && m.nat === race.home) sc += 1.2; // domácí publikum
+    for (const it of seq) {
+      if (typeof it !== 'object') continue;
+      if (it.type === 'sieve') sc += P.r * 2 < it.thr * 2 ? 5 : -2;
+      if (it.type === 'scale') { const heavy = P.w >= it.thr; sc += it.trap ? (heavy ? -6 : 3) : (heavy ? 5 : -1); }
+    }
+    // akvárium: hustá (těžká a malá) kulička klesá vodou rychleji
+    const tanks = keys.filter((k) => k === 'tank').length;
+    if (tanks) sc += tanks * Math.max(-4, Math.min(4, (P.w / (P.r / 20) ** 3 - 1) * 8));
+    const sd = 7 * (1.25 - m.genes.consistency / 200) * (1 + 0.06 * wsum.luck);
+    sc += gauss(rng) * sd;
+    let inc = 0.06; if (m.trait === 'lucky') inc /= 2; if (m.trait === 'unlucky') inc *= 2;
+    let note = null;
+    if (rng.chance(inc)) { sc -= rng.range(8, 20); note = 'past'; } else if (rng.chance(0.03)) { sc += rng.range(8, 15); note = 'zázrak'; }
+    return { id, sc, note };
+  };
+  if (race.comp === 'relay') {
+    // štafeta: součet úseků (každý úsek je kratší → menší rozptyl)
+    const teams = race.teams.map((t) => {
+      const legs = t.legs.map(scoreOf);
+      return { id: t.nat, sc: legs.reduce((a, l) => a + l.sc, 0) / legs.length + gauss(rng) * 2, legs };
+    }).sort((a, b) => b.sc - a.sc);
+    const base = 30 + keys.length * 8 + rng.range(-3, 3);
+    return { order: teams.map((t) => t.id), times: teams.map((t) => +(base + (teams[0].sc - t.sc) * 0.32).toFixed(2)) };
+  }
+  const scored = race.entrants.map(scoreOf);
+  scored.sort((a, b) => b.sc - a.sc);
+  const base = 30 + keys.length * 8 + rng.range(-3, 3);
+  return { order: scored.map((s) => s.id), times: scored.map((s) => +(base + (scored[0].sc - s.sc) * 0.32).toFixed(2)), notes: Object.fromEntries(scored.filter((s) => s.note).map((s) => [s.id, s.note])) };
+}
+
+// ---------------------------------------------------------------- odsimulování dne
+function runDay(w, live = {}) {
+  const today = planDay(w);
+  const d = dayInSeason(w.day);
+  const rng = makeRng(`${w.seed}:day:${w.day}`);
+
+  life(w, rng);
+
+  let lgRound = false;
+  for (const race of today.races) {
+    const ok = (id) => w.marbles[id] && w.marbles[id].died === null;
+    if (race.comp === 'relay') {
+      race.teams = race.teams.filter((t) => t.legs.every(ok));
+      if (race.teams.length < 2) continue;
+      applyRelay(w, race, live[race.id] || simulateRace(w, race, rng), !!live[race.id]);
+      continue;
+    }
+    race.entrants = race.entrants.filter(ok);
+    if (race.comp === 'cup') {
+      const res = race.entrants.length >= 2 ? live[race.id] || simulateRace(w, race, rng) : { order: race.entrants.slice() };
+      applyCup(w, race, res, !!live[race.id]);
+      continue;
+    }
+    if (race.entrants.length < 2) continue;
+    const res = live[race.id] || simulateRace(w, race, rng);
+    if (race.comp === 'league') { applyLeague(w, race, res, !!live[race.id]); lgRound = true; continue; }
+    applyJunior(w, race, res, !!live[race.id]);
+  }
+  if (lgRound) updateRanks(w, true);
+  if (d === SEASON_DAYS) endSeason(w, rng);
+
+  w.day++;
+  w.today = null;
+  if (dayInSeason(w.day) === 1) newSeasonState(w);
+}
+
+const fame = (m) => Math.log1p(titleCount(m) * 0.5 + 6 * m.titles.length + 0.1 * m.junior.wins);
+
+function life(w, rng) {
+  const day = w.day, s = seasonOf(day);
+  // úmrtí
+  for (const m of alive(w)) {
+    const age = ageOf(m, day);
+    if (age >= m.genes.life || rng.chance(0.000012)) {
+      m.died = day;
+      const notable = m.titles.length || titleCount(m) >= 5;
+      event(m, w, `✝ ${g(m, 'Zemřel', 'Zemřela')} ve věku ${age.toFixed(1)} let.`);
+      if (notable) news(w, `✝ ${g(m, 'Zemřel', 'Zemřela')} ${m.titles.length >= 3 ? 'legenda ' : ''}${link(m)} (${natName(m.nat)}, ${age.toFixed(1)} let)${m.tw?.L1 ? ` – ${m.tw.L1}× mistr 1. ligy` : ''}${m.tw?.CUP ? `, ${m.tw.CUP}× Světový pohár` : ''}.`, m.titles.length >= 3 ? 'dead big' : 'dead', [m.id]);
+      const sp = m.spouse && w.marbles[m.spouse];
+      if (sp) { sp.spouse = null; sp.exes = (sp.exes || []).concat(m.id); event(sp, w, `🖤 ${g(sp, 'Ovdověl', 'Ovdověla')} – ${g(m, 'zemřel manžel', 'zemřela manželka')} ${link(m)}.`); }
+      bury(w, m);
+    }
+  }
+  const all = alive(w);
+  // svatby – úspěšní se častěji berou s úspěšnými
+  const singles = all.filter((m) => !m.spouse && (() => { const a = ageOf(m, day); return a >= 1.9 && a <= 4.6; })());
+  const men = singles.filter((m) => m.sex === 'm'), women = singles.filter((m) => m.sex === 'f');
+  for (const a of men) {
+    if (!rng.chance(1 / 140) || !women.length) continue;
+    let best = null, bs = -1e9;
+    for (let k = 0; k < 10; k++) {
+      const b = rng.pick(women);
+      if (b.spouse || (a.parents && b.parents && a.parents[0] === b.parents[0])) continue;
+      const dAge = Math.abs(ageOf(a, day) - ageOf(b, day));
+      if (dAge > 1) continue;
+      const sc = -Math.abs(fame(a) - fame(b)) * 1.2 + (a.nat === b.nat ? 1.5 : 0) - dAge + gauss(rng) * 0.5;
+      if (sc > bs) { bs = sc; best = b; }
+    }
+    if (!best || (a.nat !== best.nat && !rng.chance(0.3))) continue;
+    a.spouse = best.id; best.spouse = a.id; a.marriedAt = best.marriedAt = day;
+    event(a, w, `💍 Oženil se s ${link(best)}.`);
+    event(best, w, `💍 Vdala se za ${link(a)}.`);
+    const stars = [a, best].filter((m) => m.titles.length);
+    if (stars.length === 2) news(w, `💍 Svatba roku! ${link(a)} a ${link(best)} – dohromady ${a.titles.length + best.titles.length} velkých titulů.`, 'big', [a.id, best.id]);
+    else if (stars.length) news(w, `💍 ${link(stars[0])} ${g(stars[0], 'se oženil', 'se vdala')} – ${g(stars[0], 'nevěstou je', 'ženichem je')} ${link(stars[0] === a ? best : a)}.`, 'birth', [a.id, best.id]);
+  }
+  // obyvatelstvo zemí: porodnost tlačí každou zemi k jejímu podílu (obyvatelé × sportovní kultura)
+  const cnt = {};
+  for (const m of all) cnt[m.nat] = (cnt[m.nat] || 0) + 1;
+  const target = (n) => TARGET_ALIVE * NAT_SHARE[n];
+  const glob = clamp((TARGET_ALIVE / Math.max(1, all.length)) ** 1.6, 0.25, 3);
+  for (const mother of all) {
+    if (mother.sex !== 'f' || !mother.spouse) continue;
+    const age = ageOf(mother, day);
+    if (age < 2 || age > 4.4) continue;
+    const father = w.marbles[mother.spouse];
+    if (!father) continue;
+    const loc = clamp((target(mother.nat) / Math.max(1, cnt[mother.nat] || 0)) ** 1.2, 0.3, 3);
+    if (!rng.chance(0.0042 * glob * loc)) continue;
+    const twins = rng.chance(0.03) ? 2 : 1;
+    for (let t = 0; t < twins; t++) {
+      const nat = father.nat === mother.nat ? father.nat : rng.pick([father.nat, mother.nat]);
+      const kid = makeMarble(rng, { id: w.nextId++, born: day, nat, father, mother, used: w.used });
+      w.marbles[kid.id] = kid;
+      father.children.push(kid.id); mother.children.push(kid.id);
+      event(kid, w, `👶 ${g(kid, 'Narodil se', 'Narodila se')} – rodiče ${link(father)} a ${link(mother)}${twins > 1 ? ' (dvojče)' : ''}.`);
+      event(mother, w, `👶 ${g(kid, 'Narodil se syn', 'Narodila se dcera')} ${link(kid)}.`);
+      event(father, w, `👶 ${g(kid, 'Narodil se syn', 'Narodila se dcera')} ${link(kid)}.`);
+      const leg = [father, mother].filter((p) => p.titles.length);
+      if (leg.length) news(w, `👶 ${leg.length > 1 ? 'Legendám' : 'Legendě'} ${leg.map(link).join(' a ')} ${g(kid, 'se narodil syn', 'se narodila dcera')} ${link(kid)}${twins > 1 ? ' (dvojčata!)' : ''}.`, 'birth', [kid.id]);
+    }
+  }
+  // noví sportovci bez sportovních rodičů (hlavně země, kde jich je málo) – občas i exotické země
+  for (const n of NATION_IDS) {
+    const T = target(n), c = cnt[n] || 0;
+    const p = c < T * 0.6 ? 0.004 * (T * 0.6 - c) : T < 3 ? 0.0006 : 0;
+    if (p && rng.chance(Math.min(0.5, p))) {
+      const kid = makeMarble(rng, { id: w.nextId++, born: day, nat: n, used: w.used });
+      w.marbles[kid.id] = kid;
+      event(kid, w, `👶 ${g(kid, 'Narodil se', 'Narodila se')} v zemi ${natName(n)}.`);
+    }
+  }
+  // stárnutí, kategorie, forma
+  for (const m of alive(w)) {
+    const age = ageOf(m, day);
+    if (m.status === 'baby' && age >= AGE.kid) { m.status = 'kid'; event(m, w, `🏁 ${g(m, 'Začal', 'Začala')} závodit v kategorii Žáci.`); }
+    else if (m.status === 'kid' && age >= AGE.dorost) {
+      m.status = 'dorost';
+      event(m, w, `⬆ ${g(m, 'Postoupil', 'Postoupila')} do dorostu.`);
+      academy(w, m, rng);
+    } else if (m.status === 'dorost' && age >= AGE.pro) turnPro(w, m, s);
+    m.form = clamp(m.form * 0.9 + gauss(rng) * 1.1, -6, 6);
+  }
+}
+
+// velký talent ze sportovně slabé země může odejít do zahraniční akademie
+function academy(w, m, rng) {
+  const home = NATIONS[m.nat];
+  if (!home || home.sport >= 0.6 || potOvr(m) < 68 || !rng.chance(0.4)) return;
+  const host = pickWeighted(rng, NATION_IDS.filter((n) => NATIONS[n].sport >= 0.8), hostWeight);
+  const f = natDev(host) / natDev(m.nat);
+  for (const a of ATTRS) m.pot[a.id] = clamp(Math.round(m.pot[a.id] * f), 18, 99);
+  m.academy = host;
+  event(m, w, `✈ ${g(m, 'Odešel', 'Odešla')} trénovat do akademie v zemi ${natName(host)}.`);
+  if (potOvr(m) >= 74) news(w, `✈ Velký talent z exotické země: ${link(m)} (${natName(m.nat)}) ${g(m, 'odešel', 'odešla')} do akademie v zemi ${natName(host)}.`, 'talent', [m.id]);
+}
+
+function turnPro(w, m, s) {
+  m.status = 'pro'; m.proSince = s; m.lg = QUAL;
+  const J = w.cur.junior.dorost[m.id];
+  event(m, w, `✍ ${g(m, 'Stal se profesionálem', 'Stala se profesionálkou')} – začíná v kvalifikaci.`);
+  if (m.junior.wins >= 18 || (J && J.w >= 4)) news(w, `✍ Mezi profesionály ${g(m, 'přichází', 'přichází')} talent ${link(m)} (${natName(m.nat)}) – ${m.junior.wins} výher v mládeži.`, 'talent', [m.id]);
+}
+
+function bury(w, m) {
+  delete w.marbles[m.id];
+  const keep = m.titles.length || titleCount(m) >= 3 || m.career.races >= 120 || m.junior.wins >= 30 || (m.bestRank && m.bestRank <= 20);
+  const rec = {
+    id: m.id, sex: m.sex, first: m.first, last: m.last, lastBase: m.lastBase, egg: m.egg, nick: m.nick, nat: m.nat, born: m.born, died: m.died,
+    status: 'dead', look: m.look, phys: m.phys, trait: m.trait, career: m.career, junior: m.junior, titles: m.titles, tw: m.tw, academy: m.academy,
+    bestRank: m.bestRank, no1w: m.no1w, proSince: m.proSince, parents: m.parents, children: m.children, spouse: m.spouse, exes: m.exes, peak: m.peak,
+    retiredAt: m.retiredAt, firstWin: m.firstWin, seasons: m.seasons, genes: { life: m.genes.life, budget: m.genes.budget },
+  };
+  if (keep) { rec.events = m.events; rec.ovrHist = m.ovrHist; rec.pot = m.pot; rec.keep = 1; }
+  w.dead.push(rec);
+}
+
+// ---------------------------------------------------------------- výsledky
+function countRace(w, m, i, pro) {
+  const s = seasonOf(w.day);
+  m.lastRace = w.day;
+  const C = pro ? m.career : m.junior;
+  C.races++; if (i === 0) C.wins++; if (i < 3) C.podiums++;
+  const rec = seasonRec(m, s, { cat: m.status });
+  rec.races++; if (i === 0) rec.w++; if (i < 3) rec.pod++;
+  m.streak = i === 0 ? (m.streak || 0) + 1 : 0;
+  m.peak = Math.max(m.peak || 0, ovr(m, w.day));
+}
+
+function logRace(w, race, order, res, liveRun, extra = {}) {
+  if (race.comp === 'league' && race.lg === QUAL) return;
+  if (race.comp === 'cup' && !race.final && race.round === 0) return;
+  w.races.unshift({
+    id: race.id, d: w.day, comp: race.comp, lg: race.lg, tier: race.tier, sx: race.sx, final: race.final || undefined, title: race.title, venue: race.track.venue,
+    seq: race.track.seq.map(seqKey), res: order, t: res.times?.slice(0, order.length), live: liveRun || undefined, ...extra,
+  });
+  if (w.races.length > 900) w.races.length = 900;
+}
+
+function applyLeague(w, race, res, liveRun) {
+  const s = seasonOf(w.day), k = race.lg;
+  const order = res.order.filter((id) => w.marbles[id]);
+  const T = (w.cur.tab[race.sx][k] ||= {});
+  order.forEach((id, i) => {
+    const m = w.marbles[id];
+    countRace(w, m, i, true);
+    const pts = LG_PTS[i] ?? 0;
+    const row = (T[id] ||= { p: 0, r: 0, w: 0, pod: 0, f: [] });
+    row.p += pts; row.r++; if (i === 0) row.w++; if (i < 3) row.pod++;
+    row.f.push(i + 1); if (row.f.length > 5) row.f.shift();
+    seasonRec(m, s).pts += pts;
+    if (i === 0 && k === 1) {
+      w.nat[m.nat].wins++;
+      if (!m.firstWin) m.firstWin = w.day;
+    }
+  });
+  if (k === 1 && order.length) {
+    const m = w.marbles[order[0]];
+    const first = !m.l1w;
+    m.l1w = (m.l1w || 0) + 1;
+    news(w, `🏁 ${race.title}: ${g(m, 'vyhrál', 'vyhrála')} ${link(m)} (${natName(m.nat)})${res.notes?.[m.id] === 'zázrak' ? ' – zázrak z posledního místa!' : ''}${first ? ' – první výhra v 1. lize!' : ''}${liveRun ? ' (živě)' : ''}.`, '', [m.id]);
+  }
+  logRace(w, race, order, res, liveRun);
+}
+
+function applyCup(w, race, res, liveRun) {
+  const ev = evById(w, race.ev);
+  const order = res.order.filter((id) => w.marbles[id]);
+  if (order.length >= 2) {
+    order.forEach((id, i) => countRace(w, w.marbles[id], i, true));
+    logRace(w, race, order, res, liveRun);
+  }
+  if (!ev) return;
+  if (race.final) {
+    order.forEach((id, i) => { ev.res[id] = i; });
+    if (order.length) finish(w, ev, order, res, liveRun);
+    else ev.done = true;
+    return;
+  }
+  ev.next.push(...order.slice(0, 4));
+  order.slice(4).forEach((id) => { ev.res[id] = 100 - race.round; });
+  if (--ev.pend <= 0) { ev.alive = ev.next; ev.next = []; }
+}
+
+function finish(w, ev, order, res, liveRun) {
+  const s = seasonOf(w.day);
+  ev.done = true;
+  const m = w.marbles[order[0]];
+  ev.win = m.id; ev.ru = order[1] ?? null; ev.third = order[2] ?? null;
+  const T = TIERS[ev.tier];
+  m.tw[ev.tier] = (m.tw[ev.tier] || 0) + 1;
+  seasonRec(m, s).tt++;
+  if (!m.firstWin) m.firstWin = w.day;
+  const where = `${ev.name}${sxs(ev.sx)}`;
+  const flagLive = liveRun ? ' (živě)' : '';
+  if (ev.tier === 'OG') {
+    order.slice(0, 3).forEach((id, i) => {
+      const q = w.marbles[id];
+      if (!q) return;
+      w.nat[q.nat].og[i]++;
+      const medal = ['🥇', '🥈', '🥉'][i];
+      if (i === 0) title(w, q, `🥇 ${g(q, 'Olympijský vítěz', 'Olympijská vítězka')} – ${ev.city} S${s}`);
+      else event(q, w, `${medal} ${i === 1 ? 'Stříbro' : 'Bronz'} na olympiádě – ${ev.city} S${s}`);
+      (q.og ||= [0, 0, 0])[i]++;
+    });
+    news(w, `🏅 Olympijské hry ${ev.city}${sxs(ev.sx)}: 🥇 ${link(m)} (${natName(m.nat)})${ev.ru ? `, 🥈 ${link(w.marbles[ev.ru])}` : ''}${ev.third ? `, 🥉 ${link(w.marbles[ev.third])}` : ''}.${flagLive}`, 'big', order.slice(0, 3));
+  } else {
+    w.nat[m.nat].cups++;
+    title(w, m, `${T.icon} ${g(m, 'Vítěz', 'Vítězka')} Světového poháru${sxs(ev.sx)} – ${ev.city} S${s}`);
+    const n = m.tw.CUP;
+    const shock = m.lg >= 3 ? ` Senzace – ${m.lg === QUAL ? 'z kvalifikace' : `z ${m.lg}. ligy`}!` : '';
+    news(w, `${T.icon} ${link(m)} (${natName(m.nat)}) ${g(m, 'vyhrál', 'vyhrála')} ${where}${n > 1 ? ` – už ${n}. pohár` : ''}${ev.ru ? `. Ve finále ${g(m, 'porazil', 'porazila')} ${link(w.marbles[ev.ru])}` : ''}.${shock}${flagLive}`, 'big', [m.id]);
+    if (res.notes?.[m.id] === 'zázrak') news(w, `🤯 Zázrak ve finále! ${link(m)} ${g(m, 'vyhrál', 'vyhrála')} ${where} z posledního místa.`, 'hot', [m.id]);
+  }
+  w.cur.done.push({ tier: ev.tier, name: ev.name, city: ev.city, nat: ev.nat, sx: ev.sx, win: m.id, ru: ev.ru, third: ev.third, n: ev.field.length });
+}
+
+function applyJunior(w, race, res, liveRun) {
+  const day = w.day;
+  const order = res.order.filter((id) => w.marbles[id]);
+  order.forEach((id, i) => {
+    const m = w.marbles[id];
+    countRace(w, m, i, false);
+    const pts = POINTS[i] || 0;
+    seasonRec(m, seasonOf(day)).pts += pts;
+    const J = (w.cur.junior[race.comp][id] ||= { pts: 0, w: 0, races: 0 });
+    J.pts += pts; J.races++; if (i === 0) J.w++;
+    if (i === 0 && m.streak === 6) {
+      news(w, `🌟 Talent! ${link(m)} (${natName(m.nat)}, ${ageOf(m, day).toFixed(1)} let) ${g(m, 'vyhrál', 'vyhrála')} 6 závodů v řadě v kategorii ${m.status === 'kid' ? 'Žáci' : 'Dorost'}.`, 'talent', [m.id]);
+      event(m, w, `🌟 6 vítězství v řadě – ${g(m, 'mluví se o něm', 'mluví se o ní')} jako o talentu.`);
+    }
+  });
+  logRace(w, race, order, res, liveRun);
+}
+
+// smíšená štafeta: výsledek po národech, medaile pro všechny čtyři úseky
+function applyRelay(w, race, res, liveRun) {
+  const s = seasonOf(w.day);
+  const order = res.order.filter((nat) => race.teams.some((t) => t.nat === nat));
+  order.forEach((nat, i) => {
+    const team = race.teams.find((t) => t.nat === nat);
+    for (const id of team.legs) {
+      const m = w.marbles[id];
+      countRace(w, m, i, true);
+      if (i < 3) event(m, w, `${['🥇', '🥈', '🥉'][i]} Smíšená štafeta MS S${s} (${natName(nat)})${liveRun ? ' – živě' : ''}`);
+      if (i === 0) title(w, m, `🏃 ${g(m, 'Mistr', 'Mistryně')} světa ve smíšené štafetě S${s}`);
+    }
+  });
+  const win = race.teams.find((t) => t.nat === order[0]);
+  w.nat[order[0]].relay++;
+  w.cur.relay = order[0]; w.cur.relayOrder = order;
+  news(w, `🏃 Smíšenou štafetu MS vyhrává ${natName(order[0])}: ${win.legs.map((id) => link(w.marbles[id])).join(' → ')}.`, 'big', win.legs);
+  logRace(w, race, order, res, liveRun, { relay: race.teams.map((t) => ({ nat: t.nat, legs: t.legs })) });
+}
+
+function title(w, m, t) {
+  m.titles.push(t);
+  event(m, w, t);
+}
+
+// ---------------------------------------------------------------- konec sezóny: mistři, postupy a sestupy
+function endSeason(w, rng) {
+  const s = seasonOf(w.day), day = w.day;
+  const C = w.cur;
+  updateRanks(w, false);
+  const hist = { s, lg: {}, big: C.done.slice(), relay: C.relay, awards: {}, deaths: 0 };
+  for (const sx of SEXES) {
+    const S = [];
+    for (let k = 1; k <= QUAL; k++) S[k] = standings(w, sx, k);
+    const T = C.tab[sx];
+    const H = (hist.lg[sx] = { top: S[1].slice(0, 16).map((m) => [m.id, T[1]?.[m.id]?.p || 0, m.nat]), champs: {}, up: {}, down: {} });
+    // mistři lig
+    for (let k = 1; k <= QUAL; k++) {
+      const m = S[k][0];
+      if (!m || !T[k]?.[m.id]) continue;
+      const key = k === QUAL ? 'Q' : 'L' + k;
+      H.champs[k] = m.id;
+      m.tw[key] = (m.tw[key] || 0) + 1;
+      seasonRec(m, s).tt++;
+      if (k === 1) {
+        w.nat[m.nat].champ++;
+        title(w, m, `🏆 ${g(m, 'Mistr', 'Mistryně')} 1. ligy${sxs(sx)} S${s}`);
+        const n = m.tw.L1;
+        news(w, `🏆 ${g(m, 'Mistrem', 'Mistryní')} 1. ligy${sxs(sx)} v sezóně ${s} je ${link(m)} (${natName(m.nat)}) – ${T[1][m.id].p} bodů, ${T[1][m.id].w} výher${n > 1 ? `, už ${n}. titul` : ''}!`, 'big', [m.id]);
+      } else event(m, w, `🥇 ${g(m, 'Vyhrál', 'Vyhrála')} ${lgName(k)}${sxs(sx)} S${s}`);
+    }
+    for (const m of S[1]) w.nat[m.nat].l1++;
+    // postupy a sestupy (3 nahoru, 3 dolů; z kvalifikace postupují 3 do 5. ligy)
+    const next = [];
+    for (let k = 1; k <= LEAGUES; k++) {
+      const cur = S[k];
+      const up = k > 1 && cur.length > MOVE ? cur.slice(0, MOVE) : [];
+      const down = cur.length > MOVE ? cur.slice(-MOVE) : [];
+      const fromAbove = k > 1 ? (S[k - 1].length > MOVE ? S[k - 1].slice(-MOVE) : []) : [];
+      const fromBelow = k < LEAGUES ? (S[k + 1].length > MOVE ? S[k + 1].slice(0, MOVE) : []) : S[QUAL].filter((m) => T[QUAL]?.[m.id]?.r >= 5).slice(0, MOVE);
+      const stay = cur.filter((m) => !up.includes(m) && !down.includes(m));
+      next[k - 1] = stay.concat(fromAbove, fromBelow).map((m) => m.id);
+      H.up[k] = fromBelow.map((m) => m.id);
+      H.down[k] = down.map((m) => m.id);
+      for (const m of fromBelow) event(m, w, `⬆ ${g(m, 'Postoupil', 'Postoupila')} do ${lgName(k)}${k === 1 ? ' – mezi elitu!' : ''}`);
+      for (const m of down) event(m, w, `⬇ ${g(m, 'Sestoupil', 'Sestoupila')} ${k === LEAGUES ? 'do kvalifikace' : `do ${lgName(k + 1)}`}`);
+    }
+    if (H.up[1].length) news(w, `⬆ Do 1. ligy${sxs(sx)} postupují: ${H.up[1].map((id) => link(w.marbles[id])).join(', ')}. ⬇ Sestupují: ${H.down[1].map((id) => link(w.marbles[id])).join(', ')}.`, '', H.up[1].concat(H.down[1]));
+    // sezónní záznam: liga a umístění
+    for (let k = 1; k <= QUAL; k++) S[k].forEach((m, i) => seasonRec(m, s, { cat: 'pro', lg: k, pos: i + 1, rank: m.rank }));
+    w.lg[sx] = next;
+    const rookie = rankOrder(w, sx).find((m) => m.proSince === s);
+    if (rookie) {
+      hist.awards[sx === 'f' ? 'rookieF' : 'rookie'] = rookie.id;
+      title(w, rookie, `⭐ ${g(rookie, 'Nováček', 'Nováčka')} roku${sxs(sx)} S${s}`);
+      news(w, `⭐ ${g(rookie, 'Nováčkem', 'Nováčkou')} roku${sxs(sx)} je ${link(rookie)} (${natName(rookie.nat)}) – ${rookie.lg === QUAL ? 'v kvalifikaci' : lgName(rookie.lg)}, ${rookie.rank}. celkově.`, 'big', [rookie.id]);
+    }
+  }
+  const jr = (cat, sx) => Object.entries(C.junior[cat]).map(([id, J]) => ({ m: w.marbles[id], ...J })).filter((x) => x.m && (!sx || x.m.sex === sx)).sort((a, b) => b.pts - a.pts || b.w - a.w)[0];
+  const award = (key, label, x) => { if (!x) return; hist.awards[key] = x.m.id; title(w, x.m, `${label} S${s}`); news(w, `${label}: ${link(x.m)} (${natName(x.m.nat)})`, 'talent', [x.m.id]); };
+  award('talent', '🌟 Talent roku', jr('kid'));
+  award('dorost', '🎓 Dorostenec roku', jr('dorost', 'm'));
+  award('dorostF', '🎓 Dorostenka roku', jr('dorost', 'f'));
+
+  // sezónní záznamy, konce kariér
+  let quiet = 0;
+  for (const m of alive(w)) {
+    const age = ageOf(m, day);
+    const o = ovr(m, day);
+    m.ovrHist.push([s, o]);
+    if (m.ovrHist.length > 16) m.ovrHist.shift();
+    if (m.status !== 'pro') continue;
+    (m.rankHist ||= []).push([s, m.rank]);
+    if (m.rankHist.length > 16) m.rankHist.shift();
+    const r = m.rank || 9999;
+    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.2 : 0) : 0.06 + (age - 3) * 0.28 + (r > 120 ? 0.18 : 0) - (r <= 16 ? 0.1 : 0);
+    if (age > m.genes.peakEnd + 1.1 || age > 4.7 || rng.chance(clamp(p, 0, 1))) { if (!retire(w, m)) quiet++; }
+  }
+  if (quiet) news(w, `👋 Kariéru ukončilo dalších ${quiet} kuliček.`);
+  hist.deaths = w.dead.filter((q) => seasonOf(q.died) === s).length;
+  w.history.push(hist);
+}
+
+function retire(w, m) {
+  const age = ageOf(m, w.day);
+  m.status = 'retired'; m.retiredAt = w.day; m.rank = null; m.lg = null;
+  event(m, w, `👋 ${g(m, 'Ukončil', 'Ukončila')} kariéru ve věku ${age.toFixed(1)} let.`);
+  if (m.tw.L1 || m.tw.CUP || m.titles.length >= 2 || (m.bestRank && m.bestRank <= 3)) {
+    news(w, `👋 Konec kariéry: ${link(m)} (${natName(m.nat)})${m.tw.L1 ? ` – ${m.tw.L1}× mistr 1. ligy` : ''}${m.tw.CUP ? `, ${m.tw.CUP}× Světový pohár` : ''}, nejlépe ${m.bestRank}. celkově, ${m.career.wins} výher.`, m.titles.length >= 4 ? 'big' : '', [m.id]);
+    return true;
+  }
+  return false;
+}
+
+
+// ---------------------------------------------------------------- uložení (IndexedDB – stovky MB)
+function openDb() {
+  return new Promise((res, rej) => {
+    const rq = indexedDB.open(DB_NAME, 1);
+    rq.onupgradeneeded = () => rq.result.createObjectStore(DB_STORE);
+    rq.onsuccess = () => res(rq.result);
+    rq.onerror = () => rej(rq.error);
+  });
+}
+async function saveWorld(w) {
+  try {
+    const db = await openDb();
+    await new Promise((res, rej) => { const tx = db.transaction(DB_STORE, 'readwrite'); tx.objectStore(DB_STORE).put(w, 'main'); tx.oncomplete = res; tx.onerror = () => rej(tx.error); });
+    db.close();
+    return true;
+  } catch (e) { console.warn('save failed', e); return false; }
+}
+async function loadWorld() {
+  try { localStorage.removeItem(WORLD_KEY); } catch { /* starý formát pryč */ }
+  try {
+    const db = await openDb();
+    const w = await new Promise((res, rej) => { const rq = db.transaction(DB_STORE).objectStore(DB_STORE).get('main'); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
+    db.close();
+    return w && w.v === WORLD_V ? w : null;
+  } catch (e) { console.warn('load failed', e); return null; }
+}
+async function deleteWorld() {
+  try { const db = await openDb(); await new Promise((res) => { const tx = db.transaction(DB_STORE, 'readwrite'); tx.objectStore(DB_STORE).delete('main'); tx.oncomplete = res; }); db.close(); } catch { /* nic */ }
+}
+
+// štafetový tým → účastník fyzikálního závodu (úseky se střídají ve frontách)
+function toRelayRacer(w, team) {
+  const legs = team.legs.map((id) => toRacer(w, w.marbles[id]));
+  return { id: 'N' + team.nat, wid: team.nat, name: natName(team.nat), short: team.nat, color: legs[0].color, nat: team.nat, legs };
+}
+
+// kulička → účastník fyzikálního závodu
+function toRacer(w, m) {
+  const c = current(m, w.day);
+  return {
+    id: 'M' + m.id, wid: m.id, name: shortName(m), short: tag(m), color: `hsl(${m.look.h},${m.look.s}%,${m.look.l}%)`, look: m.look,
+    radius: c.phys.r, weight: c.phys.w, bounce: c.phys.b,
+    perf: { speed: c.attrs.speed / 100, accel: c.attrs.accel / 100, stamina: c.attrs.stamina / 100 },
+    // ochota riskovat start: raketa a showman víc, klidná méně
+    risk: m.trait === 'rocket' || m.trait === 'showman' ? 0.45 : m.trait === 'calm' ? 0.05 : m.trait === 'nervous' ? 0.3 : 0.15,
+  };
+}
+
+return { WORLD_KEY, LIVE_KEY, LIVE_RESULT_KEY, WORLD_V, POINTS, SEXES, WEEK_DAYS, RELAY_LEGS, RELAY_DAY, RELAY_TEAMS, LEAGUES, LG_SIZE, QUAL, MOVE, LG_PTS, LG, lgName, ROUNDS, isLeagueDay, roundOfDay, CUP_DAY, OLY_DAY, CUP_QUAL, isOlyS, TIERS, alive, seasonOf, dayInSeason, weekOf, getMarble, titleCount, createWorld, tabRow, standings, rankOrder, makeTrack, seqKey, evById, planDay, simulateRace, runDay, saveWorld, loadWorld, deleteWorld, toRelayRacer, toRacer };
+})();
+
+__m['teams'] = (function () {
+const { drawLook } = __m['people'];
+const { NATIONS } = __m['nations'];
+// Týmy – nejlepší hokejové národy. Přidat další tým = přidat řádek + případně vlajku.
+const TEAMS = [
+  { id: 'CAN', name: 'Kanada', color: '#d52b1e' },
+  { id: 'USA', name: 'USA', color: '#3c3b6e' },
+  { id: 'RUS', name: 'Rusko', color: '#0039a6' },
+  { id: 'CZE', name: 'Česko', color: '#d7141a' },
+  { id: 'SWE', name: 'Švédsko', color: '#fecc02' },
+  { id: 'FIN', name: 'Finsko', color: '#1d4fa0' },
+  { id: 'SVK', name: 'Slovensko', color: '#2b5ea8' },
+  { id: 'SUI', name: 'Švýcarsko', color: '#e30613' },
+];
+
+function hStripes(ctx, s, colors) {
+  const h = s / colors.length;
+  colors.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(0, i * h, s, h + 1); });
+}
+
+function nordic(ctx, s, bg, cross, inner) {
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, s, s);
+  const w = s * 0.22, cx = s * 0.4;
+  ctx.fillStyle = cross;
+  ctx.fillRect(cx - w / 2, 0, w, s);
+  ctx.fillRect(0, s / 2 - w / 2, s, w);
+  if (inner) {
+    const w2 = w * 0.5; ctx.fillStyle = inner;
+    ctx.fillRect(cx - w2 / 2, 0, w2, s);
+    ctx.fillRect(0, s / 2 - w2 / 2, s, w2);
+  }
+}
+
+const FLAGS = {
+  CAN(ctx, s) {
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#d52b1e';
+    ctx.fillRect(0, 0, s * 0.25, s); ctx.fillRect(s * 0.75, 0, s * 0.25, s);
+    // zjednodušený javorový list
+    const c = s / 2, r = s * 0.2;
+    ctx.beginPath();
+    for (let i = 0; i < 11; i++) {
+      const a = -Math.PI / 2 + (i / 11) * Math.PI * 2;
+      const rr = i % 2 === 0 ? r : r * 0.5;
+      ctx.lineTo(c + Math.cos(a) * rr, c + Math.sin(a) * rr);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.fillRect(c - s * 0.02, c, s * 0.04, r * 1.3);
+  },
+  USA(ctx, s) {
+    const n = 13, h = s / n;
+    for (let i = 0; i < n; i++) { ctx.fillStyle = i % 2 ? '#fff' : '#b22234'; ctx.fillRect(0, i * h, s, h + 1); }
+    ctx.fillStyle = '#3c3b6e'; ctx.fillRect(0, 0, s * 0.5, h * 7);
+    ctx.fillStyle = '#fff';
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 5; x++) {
+      ctx.beginPath(); ctx.arc(s * 0.05 + x * s * 0.1, h * 0.9 + y * h * 1.6, s * 0.018, 0, Math.PI * 2); ctx.fill();
+    }
+  },
+  RUS(ctx, s) { hStripes(ctx, s, ['#fff', '#0039a6', '#d52b1e']); },
+  CZE(ctx, s) {
+    hStripes(ctx, s, ['#fff', '#d7141a']);
+    ctx.fillStyle = '#11457e';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 0.5, s / 2); ctx.lineTo(0, s); ctx.closePath(); ctx.fill();
+  },
+  SWE(ctx, s) { nordic(ctx, s, '#006aa7', '#fecc02'); },
+  FIN(ctx, s) { nordic(ctx, s, '#fff', '#1d4fa0'); },
+  SVK(ctx, s) {
+    hStripes(ctx, s, ['#fff', '#0b4ea2', '#ee1c25']);
+    const x = s * 0.22, y = s * 0.25, w = s * 0.3, h = s * 0.42;
+    ctx.fillStyle = '#fff';
+    ctx.beginPath(); ctx.moveTo(x - 2, y - 2); ctx.lineTo(x + w + 2, y - 2); ctx.lineTo(x + w + 2, y + h * 0.6); ctx.quadraticCurveTo(x + w / 2, y + h + 6, x - 2, y + h * 0.6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ee1c25';
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + h * 0.6); ctx.quadraticCurveTo(x + w / 2, y + h + 3, x, y + h * 0.6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x + w * 0.44, y + h * 0.1, w * 0.12, h * 0.6);
+    ctx.fillRect(x + w * 0.25, y + h * 0.22, w * 0.5, h * 0.08);
+    ctx.fillRect(x + w * 0.18, y + h * 0.38, w * 0.64, h * 0.08);
+    ctx.fillStyle = '#0b4ea2';
+    ctx.beginPath(); ctx.arc(x + w / 2, y + h * 0.82, w * 0.22, Math.PI, 0); ctx.fill();
+  },
+  SUI(ctx, s) {
+    ctx.fillStyle = '#e30613'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#fff';
+    const a = s * 0.18, b = s * 0.6;
+    ctx.fillRect(s / 2 - a / 2, s / 2 - b / 2, a, b);
+    ctx.fillRect(s / 2 - b / 2, s / 2 - a / 2, b, a);
+  },
+};
+
+function vStripes(ctx, s, colors) {
+  const w = s / colors.length;
+  colors.forEach((c, i) => { ctx.fillStyle = c; ctx.fillRect(i * w, 0, w + 1, s); });
+}
+function star(ctx, x, y, r) {
+  ctx.beginPath();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i / 10) * Math.PI * 2, rr = i % 2 ? r * 0.42 : r; ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr); }
+  ctx.closePath(); ctx.fill();
+}
+// zjednodušený Union Jack (Británie, Austrálie, Nový Zéland)
+function union(ctx, s, x0 = 0, y0 = 0, sz = s) {
+  ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, sz, sz); ctx.clip();
+  ctx.fillStyle = '#012169'; ctx.fillRect(x0, y0, sz, sz);
+  ctx.lineCap = 'butt';
+  for (const [c, lw] of [['#fff', 0.2], ['#c8102e', 0.08]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = sz * lw;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + sz, y0 + sz); ctx.moveTo(x0 + sz, y0); ctx.lineTo(x0, y0 + sz); ctx.stroke();
+  }
+  ctx.fillStyle = '#fff'; ctx.fillRect(x0 + sz * 0.38, y0, sz * 0.24, sz); ctx.fillRect(x0, y0 + sz * 0.38, sz, sz * 0.24);
+  ctx.fillStyle = '#c8102e'; ctx.fillRect(x0 + sz * 0.44, y0, sz * 0.12, sz); ctx.fillRect(x0, y0 + sz * 0.44, sz, sz * 0.12);
+  ctx.restore();
+}
+Object.assign(FLAGS, {
+  GBR(ctx, s) { union(ctx, s); },
+  AUS(ctx, s) {
+    ctx.fillStyle = '#012169'; ctx.fillRect(0, 0, s, s); union(ctx, s, 0, 0, s * 0.5);
+    ctx.fillStyle = '#fff'; star(ctx, s * 0.25, s * 0.75, s * 0.1); for (const [x, y] of [[0.75, 0.25], [0.62, 0.48], [0.86, 0.45], [0.75, 0.8]]) star(ctx, s * x, s * y, s * 0.06);
+  },
+  NZL(ctx, s) {
+    ctx.fillStyle = '#012169'; ctx.fillRect(0, 0, s, s); union(ctx, s, 0, 0, s * 0.5);
+    ctx.fillStyle = '#c8102e'; for (const [x, y] of [[0.75, 0.22], [0.62, 0.48], [0.86, 0.44], [0.75, 0.78]]) star(ctx, s * x, s * y, s * 0.065);
+  },
+  KOR(ctx, s) {
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#cd2e3a'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.22, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#0047a0'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.22, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = '#000'; for (const [x, y] of [[0.15, 0.15], [0.75, 0.15], [0.15, 0.75], [0.75, 0.75]]) ctx.fillRect(s * x, s * y, s * 0.1, s * 0.1);
+  },
+  BRA(ctx, s) {
+    ctx.fillStyle = '#009c3b'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#ffdf00'; ctx.beginPath(); ctx.moveTo(s * 0.5, s * 0.12); ctx.lineTo(s * 0.92, s * 0.5); ctx.lineTo(s * 0.5, s * 0.88); ctx.lineTo(s * 0.08, s * 0.5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#002776'; ctx.beginPath(); ctx.arc(s / 2, s / 2, s * 0.2, 0, Math.PI * 2); ctx.fill();
+  },
+  JAM(ctx, s) {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#009b3a';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, 0); ctx.lineTo(s / 2, s / 2); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(0, s); ctx.lineTo(s, s); ctx.lineTo(s / 2, s / 2); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#fed100'; ctx.lineWidth = s * 0.14;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s, s); ctx.moveTo(s, 0); ctx.lineTo(0, s); ctx.stroke();
+  },
+});
+function specFlag(ctx, f, s) {
+  if (f.h) hStripes(ctx, s, f.h);
+  else if (f.v) vStripes(ctx, s, f.v);
+  else if (f.nordic) nordic(ctx, s, ...f.nordic);
+  if (f.tri) { ctx.fillStyle = f.tri[0]; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(s * 0.42, s / 2); ctx.lineTo(0, s); ctx.closePath(); ctx.fill(); }
+  if (f.sq) { ctx.fillStyle = f.sq[0]; ctx.fillRect(s * f.sq[1], s * f.sq[2], s * f.sq[3], s * f.sq[4]); }
+  if (f.disc) { ctx.fillStyle = f.disc[0]; ctx.beginPath(); ctx.arc(s * f.disc[1], s * f.disc[2], s * f.disc[3], 0, Math.PI * 2); ctx.fill(); }
+  if (f.star) { ctx.fillStyle = f.star[0]; star(ctx, s * f.star[1], s * f.star[2], s * f.star[3]); }
+}
+
+function drawFlag(ctx, team, s) {
+  const id = team.nat || team.id;
+  const fn = FLAGS[id];
+  if (fn) fn(ctx, s);
+  else if (NATIONS[id]?.flag) specFlag(ctx, NATIONS[id].flag, s);
+  else { ctx.fillStyle = team.color || '#888'; ctx.fillRect(0, 0, s, s); }
+}
+
+// Kruhová textura kuličky s vlajkou
+function makeMarbleTexture(team, size = 256) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d');
+  ctx.save();
+  ctx.beginPath(); ctx.arc(size / 2, size / 2, size / 2, 0, Math.PI * 2); ctx.clip();
+  if (team.look) drawLook(ctx, team.look, size);
+  else drawFlag(ctx, team, size);
+  ctx.restore();
+  return c;
+}
+
+function flagDataUrl(team) {
+  return makeMarbleTexture(team, 44).toDataURL();
+}
+
+return { TEAMS, drawFlag, makeMarbleTexture, flagDataUrl };
 })();
 
 __m['world-ui'] = (function () {

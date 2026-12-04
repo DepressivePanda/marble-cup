@@ -17,12 +17,23 @@ Funguje to bez instalace a bez internetu.
   a **Váha** (plošina se propadne jen pod těžkou kuličkou – do zkratky, nebo do pasti), **Válce** (poháněné válce,
   mezerami propadnou malé kuličky), **Plácačky** (pinballové páky odpalují kuličky zpět), **Větrníky** (boční vítr,
   lehké a velké kuličky odfoukne do kapsy) a **Magnet** (elektromagnet v intervalech přitahuje a drží kuličky)
+- **Kvalifikace a startovní rošt**: před každým závodem jede každá kulička sama krátký okruh (první etapu).
+  Na jízdy se dá dívat, nebo je tlačítkem ⏩ Přeskočit dojet hned. Podle časů se kuličky seřadí na startovní rošt
+  (2 šikmé dráhy, pole position vpředu dole)
+- **Startovní světla** jako ve F1: 5 červených se rozsvítí a po náhodné pauze zhasnou. Kuličky na roštu nervózně
+  poskakují; odvážné riskují a vyrazí naslepo – trefí se a mají bleskový start, nebo vyrazí dřív a dostanou **trest 3 s**
+- **Plynulé úseky** mezi překážkami, aby kuličky déle zůstaly v záběru: **Serpentina** (skleněná trubka jen pro jednu
+  kuličku – jede se za sebou jako vláček), **Spirálová věž** (úzká vysoká serpentina, kamera se přiblíží) a
+  **Akvárium** (kuličky pomalu klesají vodou s bublinkami, těžké a malé rychleji). Trať je tak různě široká
+- Pády mají strop rychlosti (kuličky nepadají střemhlav) a pořadí se počítá z vyhlazené pozice, takže se nemění
+  zběsile každou vteřinu
 - **Etapy s frontami**: každá fronta má jiné pravidlo startu – čeká se 3–8 s, na N-tou kuličku, „2. kulička → 3 s“,
   nebo „min. 4 s a 3 kuličky“. Na všechny se nečeká. Pak se brána zvedne a kuličky se vykutálí v pořadí,
   nebo je **dělo** vystřelí jednu po druhé
 - **Tajné prvky** (vzácné, ale v každém závodě možné): poklopy s otazníkem na rampách – **tajná chodba**
   (kulička propadne až do další fronty), nebo **past** (kulička stojí v kleci 8–12 s). Plus zrychlovače.
-- Grafika: předkreslená trať se stíny a lesky, neonové odrážeče, výstražné pruhy, skleněné kuličky se září,
+- Grafika: pozadí plynule mění barvu podle úseku, polární záře, chromové trubky, voda s vlnkami a bublinami,
+  barevná záře pod kuličkami, předkreslená trať se stíny a lesky, neonové odrážeče, výstražné pruhy, skleněné kuličky se září,
   jiskry při nárazech, kouř z děla, konfety v cíli
 - Zkratky, slepé cesty a pasti – předjíždění a zázraky z posledního místa až do cíle
 - Mapy: 🏆 Velká cena (18 překážek, každá jednou), ⚡ Sprint, 🎲 Náhodná, 🔀 Zkratky a pasti, 🏭 Továrna, 🔥 Chaos

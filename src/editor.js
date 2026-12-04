@@ -1,5 +1,5 @@
 // Editor map – skládání tratě ze sekcí a ruční kreslení vlastních sekcí.
-import { buildTrack, SEGMENTS, WORLD_W, WALL, MARBLE_R } from './track.js';
+import { buildTrack, SEGMENTS, FLOW, WORLD_W, WALL, MARBLE_R } from './track.js';
 import { MAPS, ALL, resolveSequence } from './maps.js';
 import { makeRng, randomSeed } from './rng.js';
 import { drawBody } from './render.js';
@@ -19,6 +19,7 @@ const SIZES = {
 const sizes = { peg: 8, bumper: 26, spinner: 120, cross: 120, seesaw: 300 };
 const ICONS = {
   zigzag: '〰', pegs: '⁘', spinners: '✢', funnel: '⏷', bumpers: '⬤', pistons: '⇆', paddleWheel: '✺', seesaw: '⚖', split: '⑂',
+  serpentine: '🚂', tower: '🌀', tank: '🐟', rollers: '⦿', flippers: '🏓', fans: '🌬', magnet: '🧲',
   pendulums: '🔨', drum: '◎', shelves: '☰', switcher: '⤨', threeWay: '⫚', gates: '🚦', sieve: '▦', scale: '⚖️', queue: '⏸', random: '🎲', custom: '✏️',
 };
 const DESCS = {
@@ -30,6 +31,11 @@ const DESCS = {
   threeWay: 'Tři cesty – zkratka, past s padacími dvířky, oklika.', gates: 'Semafory – dvířka se otevírají v intervalech.', sieve: 'Síto – malé kuličky propadnou zkratkou, velké jedou oklikou.', scale: 'Váha – plošina se propadne jen pod těžkou kuličkou.',
   queue: 'Fronta – kuličky se seřadí v pořadí příjezdu a pak vyrazí hromadně.',
   random: 'Při každém závodě jiný náhodný segment.',
+  serpentine: 'Serpentina – skleněná trubka pro jednu kuličku, jede se za sebou jako vláček.',
+  tower: 'Spirálová věž – úzká vysoká serpentina, kamera se přiblíží.',
+  tank: 'Akvárium – kuličky pomalu klesají vodou, těžké rychleji.',
+  rollers: 'Válce – poháněné válce, mezerami propadnou malé kuličky.', flippers: 'Plácačky – pinballové páky odpalují kuličky zpět.',
+  fans: 'Větrníky – boční vítr, kapsy u stěn.', magnet: 'Magnet – elektromagnet v intervalech přitahuje kuličky.',
 };
 
 let map = null;
@@ -149,7 +155,7 @@ function renderLists() {
     };
     $('secHeight').onchange = () => { drag = null; changed(); };
   } else {
-    const opts = ['queue', 'random', ...ALL].map((k) => `<option value="${k}" ${k === it ? 'selected' : ''}>${ICONS[k]} ${k === 'random' ? 'Náhodná' : SEGMENTS[k].name}</option>`).join('');
+    const opts = ['queue', 'random', ...FLOW, ...ALL].map((k) => `<option value="${k}" ${k === it ? 'selected' : ''}>${ICONS[k]} ${k === 'random' ? 'Náhodná' : SEGMENTS[k].name}</option>`).join('');
     props.innerHTML = `<b>${ICONS[it] || ''} ${segName(it)}</b><p class="muted" style="text-align:left">${DESCS[it] || ''}<br>Tvar se při každém závodě vylosuje znovu. Tlačítkem 🎲 náhled uvidíš jinou podobu.</p>
       <label>Změnit typ <select id="secType">${opts}</select></label>`;
     $('secType').onchange = (e) => { pushUndo(); map.sequence[sel] = e.target.value; changed(); };
@@ -180,7 +186,7 @@ function addSection(entry) {
 
 // palette
 $('palette').innerHTML =
-  ['queue', 'random', ...ALL].map((k) => `<button data-seg="${k}" title="${DESCS[k]}">${ICONS[k]} ${k === 'random' ? 'Náhodná' : SEGMENTS[k].name}</button>`).join('') +
+  ['queue', 'random', ...FLOW, ...ALL].map((k) => `<button data-seg="${k}" title="${DESCS[k]}">${ICONS[k]} ${k === 'random' ? 'Náhodná' : SEGMENTS[k].name}</button>`).join('') +
   `<button data-seg="custom" class="wide">✏️ Vlastní sekce (kreslení)</button>`;
 $('palette').onclick = (e) => {
   const k = e.target.closest('button')?.dataset.seg;
@@ -490,12 +496,12 @@ function draw() {
   ctx.fillStyle = '#ffb627'; ctx.fillText('CÍL', WORLD_W / 2, fy - 34);
 
   // tělesa
-  const bodies = track.bodies.concat(track.dynamic, [track.gate]);
+  const bodies = track.bodies.concat(track.dynamic);
   for (const b of bodies) if (b.bounds.max.y >= top && b.bounds.min.y <= bot) drawBody(ctx, b);
 
   // ukázkové kuličky na startu
-  for (const st of track.starts) {
-    ctx.beginPath(); ctx.arc(st.x, st.y, MARBLE_R, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
+  for (const st of track.grid.slots) {
+    ctx.beginPath(); ctx.arc(st.x, st.surf - MARBLE_R, MARBLE_R, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fill();
   }
 
   // úchyty ve vybrané vlastní sekci

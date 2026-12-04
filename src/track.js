@@ -24,6 +24,10 @@ class Builder {
     this.rollers = [];      // poháněné válce
     this.winds = [];        // pásy větru
     this.magnets = [];      // elektromagnety
+    this.tubes = [];        // skleněné trubky (jen vzhled)
+    this.bends = [];        // zatáčky trubek (jen vzhled)
+    this.waters = [];       // vodní nádrže
+    this.narrow = null;     // { x0, x1, y } – úzká sekce (kamera přiblíží)
   }
 
   add(body, kind) {
@@ -713,6 +717,96 @@ function magnet(b, rng) {
   return by + 230;
 }
 
+
+// ---------------------------------------------------------------- 22. Serpentina (vláček v trubce)
+// Uzavřená skleněná trubka jen pro jednu kuličku: jede se za sebou jako vláček, předjíždět nejde.
+// Varianta „věž“ je úzká a vysoká – kamera se přiblíží.
+function serpentine(b, rng, p = {}) {
+  const tower = !!p.tower;
+  const w = tower ? rng.range(330, 440) : rng.range(INNER - 140, INNER - 30);
+  const cx = WORLD_W / 2 + (tower ? rng.range(-160, 160) : rng.range(-(INNER - w) / 2, (INNER - w) / 2));
+  const Rc = tower ? 52 : 62, fo = 36, t = 18, h = fo - t / 2;
+  const slope = tower ? rng.range(0.07, 0.09) : rng.range(0.045, 0.06);
+  const legs = tower ? rng.int(6, 8) : rng.int(3, 5);
+  const xl = cx - w / 2 + Rc + fo + 12, xr = cx + w / 2 - Rc - fo - 12;
+  let s = rng.sign();
+  const y0 = b.y + 30;
+  // vstup: zadní uzávěr + otvor ve stropě, trychtýř od obou stěn
+  const xBack = s > 0 ? xl - 40 : xr + 40;
+  let yc = y0 + 300;
+  const open = 100;
+  const capTop = yc - fo - 46;
+  const nearWall = s > 0 ? L : R, farWall = s > 0 ? R : L;
+  if (Math.abs(xBack - nearWall) > 40) b.line(nearWall, y0 + 40, xBack - s * 2, capTop, t, 'ramp');
+  b.line(farWall, y0, xBack + s * open, yc - fo, t, 'ramp');
+  b.line(xBack - s * 9, capTop, xBack - s * 9, yc + fo, t, 'rail');
+  let xs = xBack;
+  let lastEnd = null;
+  for (let k = 0; k < legs; k++) {
+    const xe = s > 0 ? xr : xl;
+    const ye = yc + Math.abs(xe - xs) * slope;
+    const last = k === legs - 1;
+    const xeF = last ? xe + s * 30 : xe;
+    const yeF = yc + Math.abs(xeF - xs) * slope;
+    b.line(xs, yc + fo, xeF, yeF + fo, t, 'rail');
+    const cs = k === 0 ? xs + s * open : xs;
+    const ce = last ? xe - s * 60 : xe;
+    b.line(cs, yc - fo + Math.abs(cs - xs) * slope, ce, yc - fo + Math.abs(ce - xs) * slope, t, 'rail');
+    b.tubes.push({ x1: xs, y1: yc, x2: last ? xeF : xe, y2: last ? yeF : ye, h });
+    if (!last) {
+      // zatáčka: vnější oblouk + vnitřní váleček
+      const ccy = ye + Rc, N = 9, Ro = Rc + fo;
+      let px = xe, py = ye - fo;
+      for (let i = 1; i <= N; i++) {
+        const a = -Math.PI / 2 + (i / N) * Math.PI;
+        const qx = xe + s * Math.cos(a) * Ro, qy = ccy + Math.sin(a) * Ro;
+        b.line(px, py, qx, qy, t, 'rail');
+        px = qx; py = qy;
+      }
+      b.circle(xe, ccy, Rc - h, 'rail', { restitution: 0.2, friction: 0.02 });
+      b.bends.push({ x: xe, y: ccy, r: Rc, s, h });
+      xs = xe; yc = ye + 2 * Rc; s = -s;
+    } else lastEnd = { x: xeF, y: yeF };
+  }
+  b.narrow = { x0: Math.min(xl, xr, xBack) - Rc - fo - 30, x1: Math.max(xl, xr, xBack) + Rc + fo + 30, y: y0 + 200 };
+  return lastEnd.y + fo + 130;
+}
+function tower(b, rng, p = {}) { return serpentine(b, rng, { ...p, tower: true }); }
+
+// ---------------------------------------------------------------- 23. Akvárium (pomalé klesání vodou)
+// Ve vodě kuličky zpomalí a klesají – těžké rychleji, lehké a velké pomaleji. Uvnitř šikmé přepážky.
+function tank(b, rng) {
+  const w = rng.range(440, 600);
+  const cx = WORLD_W / 2 + rng.range(-(INNER - w) / 2 + 60, (INNER - w) / 2 - 60);
+  const x0 = cx - w / 2, x1 = cx + w / 2, t = 18;
+  const y0 = b.y + 40, mouth = y0 + 190;
+  b.line(L, y0, x0 + 2, mouth, t, 'ramp');
+  b.line(R, y0, x1 - 2, mouth, t, 'ramp');
+  const H = rng.range(700, 840);
+  const ws = mouth + 60, yb = mouth + H;
+  b.line(x0, mouth, x0, yb, t, 'glass');
+  b.line(x1, mouth, x1, yb, t, 'glass');
+  const hole = 100;
+  b.line(x0, yb, cx - hole / 2 - t / 2, yb + 120, t, 'glass');
+  b.line(x1, yb, cx + hole / 2 + t / 2, yb + 120, t, 'glass');
+  // šikmé přepážky střídavě od stěn
+  let side = rng.sign();
+  let yy = ws + 80;
+  for (let k = 0; k < 3; k++) {
+    const len = w * rng.range(0.46, 0.54);
+    if (yy + len * 0.5 > yb - 230) break;
+    const xa = side < 0 ? x0 + 9 : x1 - 9, xb = xa - side * len;
+    b.line(xa, yy, xb, yy + len * 0.5, 14, 'glass');
+    yy += len * 0.5 + 95;
+    side = -side;
+  }
+  if (rng.chance(0.5)) addSpinner(b, rng, cx + rng.range(-30, 30), yb - 90, Math.min(78, w * 0.16), true, rng.sign() * rng.range(0.5, 0.8));
+  else for (let k = 0; k < 4; k++) b.circle(x0 + w * (0.2 + 0.2 * k) + rng.range(-12, 12), yb - 90 + rng.range(-20, 20), 9, 'peg');
+  b.waters.push({ x0: x0 + 9, x1: x1 - 9, y0: ws, y1: yb + 120, yb, cx, hole });
+  b.narrow = { x0: x0 - 60, x1: x1 + 60, y: mouth };
+  return yb + 120 + 110;
+}
+
 // ---------------------------------------------------------------- Fronta (čekání + start)
 // Pravidla startu se losují: čeká se pár sekund, na N-tou kuličku, nebo kombinace.
 // Po startu se brána zvedne a kuličky se vykutálí v pořadí – nebo je vystřelí dělo.
@@ -781,6 +875,8 @@ function custom(b, rng, p = {}) {
   return y0 + (p.height || 600);
 }
 
+export const FLOW = ['serpentine', 'tower', 'tank'];
+
 export const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
@@ -803,6 +899,9 @@ export const SEGMENTS = {
   flippers: { name: 'Plácačky', fn: flippers },
   fans: { name: 'Větrníky', fn: fans },
   magnet: { name: 'Magnet', fn: magnet },
+  serpentine: { name: 'Serpentina', fn: serpentine },
+  tower: { name: 'Spirálová věž', fn: tower },
+  tank: { name: 'Akvárium', fn: tank },
   queue: { name: 'Fronta', fn: queue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
@@ -855,17 +954,32 @@ function placeZones(b, rng, finishY, finishTop) {
 export function buildTrack(sequence, rng, count = 8) {
   const b = new Builder(rng);
   b.count = count;
-  const top = -300;
+  const top = -640;
 
-  // startovní box
-  const gateY = -70;
-  const gate = Bodies.rectangle(WORLD_W / 2, gateY, INNER, 14, { isStatic: true });
-  gate.kind = 'gate';
+  // startovní rošt: 2–3 šikmé dráhy nad sebou, pole position vpředu dole. Kuličky drží kolíky do zhasnutí světel.
   b.line(L, top, R, top, 30, 'wall'); // strop
-  b.y = gateY + 40;
-  b.line(L, b.y, L + 150, b.y + 70, 16, 'ramp');
-  b.line(R, b.y, R - 150, b.y + 70, 16, 'ramp');
-  b.y += 170;
+  const nLanes = count > 26 ? 3 : 2;
+  const perLane = Math.ceil(Math.max(2, count) / nLanes);
+  const gslope = 0.13, xf = R - 150, yA = -150, laneGap = 130;
+  const X0 = xf - 34;
+  const sp = Math.max(46, Math.min(58, (X0 - L - 50) / (perLane - 0.5)));
+  const lanes = [];
+  for (let li = 0; li < nLanes; li++) {
+    const lf = xf + li * 45, yf = yA - li * laneGap;
+    const ly = (x) => yf - (lf - x) * gslope;
+    b.line(L, ly(L), lf, yf, 18, 'grid');
+    lanes.push({ xf: lf, yf, slope: gslope, y0: ly(L) });
+  }
+  const slots = [];
+  for (let i = 0; i < Math.max(2, count); i++) {
+    const li = i % nLanes, k = Math.floor(i / nLanes);
+    const x = X0 - k * sp - li * (sp / nLanes);
+    slots.push({ x, lane: li, surf: lanes[li].yf - (lanes[li].xf - x) * gslope - 9 });
+  }
+  // svod pod roštem doleva do první sekce
+  b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
+  const gridInfo = { lanes, slots, exitY: yA + 30, lightsY: lanes[nLanes - 1].y0 - 150, cy: (lanes[nLanes - 1].y0 + yA) / 2 };
+  b.y = yA + 260;
 
   let stage = 1;
   sequence.forEach((item, index) => {
@@ -873,10 +987,11 @@ export function buildTrack(sequence, rng, count = 8) {
     const seg = SEGMENTS[key];
     if (!seg) return;
     const y0 = b.y;
+    b.narrow = null;
     b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
     let name = (typeof item === 'object' && item.name) || seg.name;
     if (key === 'queue') name = `Fronta ${stage++}`;
-    b.sections.push({ index, key, name, y0, y1: b.y });
+    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow });
     b.labels.push({ text: name, y: y0 + 30 });
   });
 
@@ -902,17 +1017,9 @@ export function buildTrack(sequence, rng, count = 8) {
   // tajné prvky na rampách: tajná chodba (propadne na další frontu), past (zdržení), zrychlovač
   const zones = placeZones(b, rng, finishY, y0);
 
-  // startovní pozice
-  const starts = [];
-  const rows = Math.ceil(Math.max(8, count) / 8);
-  for (let i = 0; i < Math.max(8, count); i++) {
-    const row = Math.floor(i / 8), col = i % 8;
-    if (rows === 1) starts.push({ x: L + 60 + (col * (INNER - 120)) / 7 + rng.range(-10, 10), y: gateY - 50 - rng.range(0, 50) }); // stejné jako dřív (seedy)
-    else starts.push({ x: L + 60 + (col * (INNER - 120)) / 7 + (row % 2 ? 26 : 0) + rng.range(-6, 6), y: gateY - 40 - row * (rows > 2 ? 48 : 70) - rng.range(0, 20) });
-  }
-
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
-    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate, finishY, top, bottom, starts,
+    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
+    grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
   };
 }
