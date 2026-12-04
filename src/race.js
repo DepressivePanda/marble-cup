@@ -30,7 +30,7 @@ export class Race {
   build() {
     const rng = this.rng;
     this.sequence = resolveSequence(this.map, rng);
-    this.track = buildTrack(this.sequence, rng);
+    this.track = buildTrack(this.sequence, rng, this.teams.length);
     const engine = (this.engine = Engine.create({ gravity: { x: 0, y: 1, scale: 0.001 } }));
     engine.positionIterations = 10;
     engine.velocityIterations = 8;

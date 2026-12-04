@@ -44,17 +44,21 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
   zlepšuje trénink – velké sportovní země (USA, Německo, Itálie, Británie…) vychovávají nejvíc hvězd, malé sportovní
   země (Česko, Švýcarsko, Island…) překvapují; občas vyroste šampion i v exotické zemi a největší talenty ze slabých
   zemí odcházejí do zahraničních akademií,
-- **Žáci → Dorost → profesionální okruh jednotlivců** (jako tenis, žádné týmy): **světový žebříček** (body za poslední
-  sezónu, týdenní aktualizace), každý týden **Grand Slam / Masters / Série 500 a 250** + Challengery a Futures pro
-  níže postavené, na konci sezóny **Turnaj mistrů** 8 nejlepších; každý velký turnaj má své typické překážky
-  a domácí kuličky mají podporu publika,
-- **ženy mají vlastní okruh** a vlastní žebříček; jako u lidí jsou v průměru menší, lehčí a ve fyzických vlastnostech
+- **Žáci → Dorost → profesionální ligy jednotlivců** (žádné týmy): **1. až 5. liga po 16 kuličkách** a pod nimi
+  otevřená **kvalifikace** pro všechny ostatní profíky (rozjížďky po 16, počítá se průměr bodů). Sezóna má 20 kol
+  (každý 5. den), body 25-20-16-13-11-10-…-1-0; vítěz 1. ligy je **mistr**. Na konci sezóny **3 nejlepší postupují
+  a 3 nejhorší sestupují**, místa po kuličkách, které skončily kariéru, dostanou nejlepší z nižší ligy,
+- uprostřed sezóny **Světový pohár** – vyřazovací rozjížďky pro všechny ligy + 16 nejlepších z kvalifikace
+  (senzace z nižších lig jsou možné),
+- **ženy mají vlastní ligy**; jako u lidí jsou v průměru menší, lehčí a ve fyzických vlastnostech
   pomalejší; žáci jezdí společně, od dorostu zvlášť,
 - za zemi se jezdí jen **olympiáda** (jednou za rok kuliček, max. 2 za zemi) a **smíšená štafeta národů**
   (2 muži + 2 ženy, předávka ve frontách – i naživo ve fyzice),
-- záložka **Země**: obyvatelé, sportovní kultura, profíci, top 100, grandslamy, olympijské medaile, týdny jedničkou,
+- **sledovat můžeš jen to, co tě zajímá**: záložka Dnešní závody má výběr 1. liga / 2. liga / … / Poháry / Mládež
+  a muži / ženy; tlačítko **⏩ Další kolo** přeskočí rovnou na další ligové kolo,
+- záložka **Země**: obyvatelé, sportovní kultura, kuličky v 1. lize, mistři 1. ligy, výhry, poháry, olympijské medaile,
 - zprávy, životní příběh každé kuličky, statistiky po sezónách, historie, rekordy, rodokmen,
-- závody se počítají na pozadí; **kterýkoli dnešní závod si pustíš naživo ve fyzice** (s velikostí, váhou a výkonem kuliček)
+- závody se počítají na pozadí; **kterýkoli dnešní závod si pustíš naživo ve fyzice** (i celé ligové kolo s 16 kuličkami; s velikostí, váhou a výkonem kuliček)
   a jeho skutečný výsledek se zapíše do světa.
 
 - **Rodiny a genetika:** muži i ženy, svatby (úspěšní si berou úspěšné), děti jen v párech. Dítě dědí od rodičů
@@ -64,7 +68,7 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
   pojmenují po legendě (LeBron, Serena…). Čím větší potenciál, tím větší šance.
 - Při založení se nasimuluje **historie 0–100 let** (výchozí 30 let ≈ 90 sezón, ~5 000 kuliček, desítky tisíc závodů).
 
-Svět se ukládá v prohlížeči (IndexedDB). Svět ze starší verze (s ligami a stájemi) se nenačte – stačí založit nový.
+Svět se ukládá v prohlížeči (IndexedDB). Svět ze starší verze (tenisový okruh) se nenačte – stačí založit nový.
 
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):

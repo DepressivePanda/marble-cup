@@ -14,6 +14,7 @@ DIST = ROOT / "dist"
 ENTRIES = {"game.js": "main.js", "editor.js": "editor.js", "world.js": "world-ui.js"}
 
 IMPORT_RE = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*['\"]\./([\w\-]+)\.js['\"];?\s*$", re.M)
+MULTI_RE = re.compile(r"^export\s+(const|let)\s+[A-Za-z_$][\w$]*\s*=[^;\n]*,\s*[A-Za-z_$][\w$]*\s*=", re.M)
 EXPORT_DECL_RE = re.compile(r"^export\s+(const|let|function|class|async function)\s+([A-Za-z_$][\w$]*)", re.M)
 
 
@@ -40,6 +41,8 @@ def transform(name):
                 names.append(part)
         return f"const {{ {', '.join(names)} }} = __m['{dep}'];"
 
+    if MULTI_RE.search(code):
+        raise SystemExit(f"{name}.js: export s více deklaracemi na jednom řádku – rozepiš je (exportuje se jen první název)")
     code = IMPORT_RE.sub(repl_import, code)
     exports = [m.group(2) for m in EXPORT_DECL_RE.finditer(code)]
     code = EXPORT_DECL_RE.sub(lambda m: f"{m.group(1)} {m.group(2)}", code)

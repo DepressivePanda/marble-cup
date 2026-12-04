@@ -121,3 +121,21 @@ table.cal .tw { padding-left: 18px; font-size: 12px; display: flex; gap: 16px; }
 .small { font-size: 11px; }
 .rk { font-size: 14px; }
 .twrow { font-size: 13px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+
+/* ligy */
+.lgt { display: inline-block; font-size: 11px; border-radius: 8px; padding: 0 6px; background: #232c40; color: #b9c3d8; white-space: nowrap; }
+.lgt.l1 { background: #5a4310; color: #ffe08a; } .lgt.l2 { background: #173c66; color: #a9d2ff; } .lgt.l3 { background: #134a3a; color: #a8f5d6; }
+.lgt.l4 { background: #3d2a5c; color: #e3c9ff; } .lgt.l5 { background: #4a3214; color: #ffc98a; }
+.tier.CUP, .tier.L1 { background: #5a4310; color: #ffe08a; }
+.race.l1 { border-color: #d8a92a; } .race.CUP { border-color: #d8a92a; } .race.l2 { border-color: #3a7fd8; }
+table.lgtab tr.up td:first-child { box-shadow: inset 3px 0 #3fa244; }
+table.lgtab tr.dn td:first-child { box-shadow: inset 3px 0 #d84a4a; }
+table.lgtab tr.ch td { background: rgba(255,182,39,0.08); }
+table.lgtab tr.dn td { background: rgba(216,74,74,0.05); }
+.frm { white-space: nowrap; }
+.fm { display: inline-block; min-width: 16px; font-style: normal; font-size: 10px; text-align: center; border-radius: 3px; margin-right: 2px; padding: 0 2px; background: #2a3247; color: #8d97ad; }
+.fm.w { background: #d8a92a; color: #1a1205; } .fm.p { background: #3fa244; color: #071a0a; } .fm.m { background: #2f4f7a; color: #cfe3ff; }
+.subtabs .cnt { font-size: 10px; opacity: 0.7; }
+.hotline { background: rgba(255,182,39,0.08); border-left: 3px solid #ffb627; padding: 6px 10px; }
+.hotline a { color: #ffb627; cursor: pointer; }
+b.hot { color: #ffb627; }

@@ -741,7 +741,7 @@ function ruleText(rule) {
 function queue(b, rng) {
   const s = rng.sign();                 // +1 = fronta vede doprava
   const y0 = b.y + 30;
-  const laneLen = 560, slope = 0.09, t = 18;
+  const laneLen = (b.count || 8) > 8 ? 800 : 560, slope = 0.09, t = 18; // víc kuliček → delší fronta
   const xa = s > 0 ? L : R;             // vysoký konec (vstup) u stěny
   const xb = xa + s * laneLen;          // nízký konec u brány
   const ya = y0 + 320, yb = ya + laneLen * slope;
@@ -857,8 +857,9 @@ function placeZones(b, rng, finishY, finishTop) {
 
 // ---------------------------------------------------------------- celá trať
 
-function buildTrack(sequence, rng) {
+function buildTrack(sequence, rng, count = 8) {
   const b = new Builder(rng);
+  b.count = count;
   const top = -300;
 
   // startovní box
@@ -908,8 +909,11 @@ function buildTrack(sequence, rng) {
 
   // startovní pozice
   const starts = [];
-  for (let i = 0; i < 8; i++) {
-    starts.push({ x: L + 60 + (i * (INNER - 120)) / 7 + rng.range(-10, 10), y: gateY - 50 - rng.range(0, 50) });
+  const rows = Math.ceil(Math.max(8, count) / 8);
+  for (let i = 0; i < Math.max(8, count); i++) {
+    const row = Math.floor(i / 8), col = i % 8;
+    if (rows === 1) starts.push({ x: L + 60 + (col * (INNER - 120)) / 7 + rng.range(-10, 10), y: gateY - 50 - rng.range(0, 50) }); // stejné jako dřív (seedy)
+    else starts.push({ x: L + 60 + (col * (INNER - 120)) / 7 + (row % 2 ? 26 : 0) + rng.range(-6, 6), y: gateY - 40 - row * (rows > 2 ? 48 : 70) - rng.range(0, 20) });
   }
 
   return {
