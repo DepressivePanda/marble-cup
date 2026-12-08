@@ -8,6 +8,7 @@ import { ATTRS, TRAITS, current, ovr, potOvr, ageOf, fullName, shortName, humanA
 import { NATIONS, NATION_IDS, NAT_SHARE } from './nations.js';
 import { makeMarbleTexture, flagDataUrl } from './teams.js';
 import { SEGMENTS } from './track.js';
+import { THEMES } from './themes.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -198,7 +199,7 @@ function today() {
     const k = r.lg;
     const head = r.comp === 'league' ? lgTag(k) + ' ' : r.tier ? tierTag(r.tier) + ' ' : '';
     return `<div class="race ${r.comp} ${r.tier || ''} ${k ? 'l' + k : ''}${r.final ? ' final' : ''}"><div class="rh"><b>${head}${esc(r.title)}</b><span class="muted">📍 ${esc(r.track.venue)}${r.home ? ' ' + flag(r.home) : ''}</span></div>
-      <div class="obs">${r.track.seq.map((it) => { const k2 = typeof it === 'string' ? it : it.type; const extra = k2 === 'sieve' ? ` ⌀<${(it.thr * 2).toFixed(0)}` : k2 === 'scale' ? ` ≥${Math.round(it.thr * 20)} g${it.trap ? ' past' : ''}` : ''; return `<span class="ob ${k2}">${SEGMENTS[k2]?.name || k2}${extra}</span>`; }).join('')}</div>
+      <div class="obs">${THEMES[r.track.theme] ? `<span class="ob">${THEMES[r.track.theme].icon} ${THEMES[r.track.theme].name}</span>` : ''}${r.track.seq.map((it) => { const k2 = typeof it === 'string' ? it : it.type; const extra = k2 === 'sieve' ? ` ⌀<${(it.thr * 2).toFixed(0)}` : k2 === 'scale' ? ` ≥${Math.round(it.thr * 20)} g${it.trap ? ' past' : ''}` : ''; return `<span class="ob ${k2}">${SEGMENTS[k2]?.name || k2}${extra}</span>`; }).join('')}</div>
       ${done ? `<div class="done">✅ Odjeto naživo – vítěz: ${r.comp === 'relay' ? flag(done.order[0]) + ' ' + NATIONS[done.order[0]].name : mlink(w.marbles[done.order[0]] || ents[0])}</div>` : ''}
       ${r.comp === 'relay' ? `<table class="t small">${r.teams.map((t) => `<tr><td>${flag(t.nat)} <b>${t.nat}</b></td><td>${t.legs.map((id) => w.marbles[id]).filter(Boolean).map((m) => `${sexIcon(m)} ${mlink(m)}`).join(' → ')}</td></tr>`).join('')}</table>`
         : `<table class="t small">${ents.map((m) => {
@@ -236,7 +237,7 @@ async function goLive(raceId) {
   if (!r) return;
   await saveWorld(w);
   localStorage.setItem(LIVE_KEY, JSON.stringify({
-    raceId: r.id, day: w.day, title: r.title, venue: r.track.venue, seq: r.track.seq, seed: r.track.seed,
+    raceId: r.id, day: w.day, title: r.title, venue: r.track.venue, seq: r.track.seq, seed: r.track.seed, theme: r.track.theme,
     racers: r.comp === 'relay' ? r.teams.map((t) => toRelayRacer(w, t)) : r.entrants.map((id) => toRacer(w, w.marbles[id])),
   }));
   location.href = 'index.html?live=1';

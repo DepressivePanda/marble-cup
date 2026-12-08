@@ -18,7 +18,8 @@ const gauss = (rng) => { let u = 0; for (let i = 0; i < 6; i++) u += rng.next();
 export class Race {
   // grid: pořadí id na startovním roštu (z kvalifikace); qual: sólo jízda kvalifikace;
   // sequence + trackSeed: pevná trať nezávislá na seedu jízdy (kvalifikace = stejná trať pro všechny)
-  constructor({ map, seed, teams, grid = null, qual = false, sequence = null, trackSeed = null }) {
+  constructor({ map, seed, teams, grid = null, qual = false, sequence = null, trackSeed = null, theme = null }) {
+    this.theme = theme;
     this.map = map;
     this.seed = seed;
     this.teams = teams;
@@ -40,7 +41,7 @@ export class Race {
     const rng = this.rng;
     const trng = this.trackSeed ? makeRng(this.trackSeed) : rng;
     this.sequence = this.seqOverride || resolveSequence(this.map, trng);
-    this.track = buildTrack(this.sequence, trng, this.teams.length);
+    this.track = buildTrack(this.sequence, trng, this.teams.length, this.theme);
     // kvalifikace má být férová: bez tajných chodeb a pastí (zrychlovače zůstávají)
     if (this.qual) this.track.zones = this.track.zones.filter((z) => z.kind === 'boost');
     const engine = (this.engine = Engine.create({ gravity: { x: 0, y: 1, scale: 0.001 } }));
@@ -78,7 +79,7 @@ export class Race {
         team, body, r, weight, perf, roll: rng.range(0, Math.PI * 2), best: s.y, lastProgress: 0,
         finished: false, finishTime: null, rank: null, trail: [], nudges: 0, pens: new Set(), waiting: false,
         leg, legIdx: 0, slot: i, lane: slot.lane, holdPos: { x: s.x, y: s.y }, held: true, onGrid: true, pv: s.y,
-        hopPh: rng.range(0, 6.28),
+        hopPh: rng.range(0, 6.28), score: 0,
       };
       // reakce na zhasnutí světel; odvážné kuličky riskují – kdo vyrazí před zhasnutím, dostane trest
       const risk = team.risk ?? src.risk ?? 0.2;
@@ -93,6 +94,13 @@ export class Race {
     this.stageStartRank = new Map(this.order.map((m, i) => [m, i]));
 
     Events.on(engine, 'collisionStart', (ev) => this.onCollision(ev));
+    Events.on(engine, 'collisionActive', (ev) => {
+      for (const pair of ev.pairs) {
+        const a = pair.bodyA.parent, c = pair.bodyB.parent;
+        const cr = a.kind === 'crystal' ? a : c.kind === 'crystal' ? c : null;
+        if (cr && (a.kind === 'marble' || c.kind === 'marble')) cr.touchT = this.time;
+      }
+    });
   }
 
   onCollision(ev) {
@@ -115,7 +123,7 @@ export class Race {
         marble.positionPrev.x = marble.position.x - (dx / d) * kick;
         marble.positionPrev.y = marble.position.y - (dy / d) * kick;
         other.flash = 1;
-        if (marble.marble) marble.marble.kickUntil = this.time + 0.3;
+        if (marble.marble) { marble.marble.kickUntil = this.time + 0.3; this.addScore(marble.marble, other.sun ? 250 : 100, other.position.x, other.position.y - (other.circleRadius || 20) - 10); }
       } else if (other.kind === 'kicker') {
         let { x, y } = pair.collision.normal;
         if (x * (marble.position.x - other.position.x) + y * (marble.position.y - other.position.y) < 0) { x = -x; y = -y; }
@@ -123,7 +131,122 @@ export class Race {
         marble.positionPrev.x = marble.position.x - x * kick;
         marble.positionPrev.y = marble.position.y - y * kick;
         other.flash = 1;
-        if (marble.marble) marble.marble.kickUntil = this.time + 0.3;
+        if (marble.marble) { marble.marble.kickUntil = this.time + 0.3; this.addScore(marble.marble, 50, marble.position.x, marble.position.y - 30); }
+      } else if (other.kind === 'planet') {
+        other.flash = 1;
+        if (marble.marble && sp > 1) this.addScore(marble.marble, 150, other.position.x, other.position.y - 30);
+      } else if (other.kind === 'crystal' && !other.broken) {
+        if (sp > 0.7) { other.hp--; other.flash = 1; this.events.push({ type: 'crack', x: other.position.x, y: other.position.y }); }
+        if (other.hp <= 0 && marble.marble) this.breakCrystal(other, marble.marble);
+      }
+    }
+  }
+
+  // pinballové body za zásahy (jen pro radost a „cenu za styl“)
+  addScore(m, pts, x, y) {
+    if (this.qual || m.finished) return;
+    m.score += pts;
+    this.events.push({ type: 'score', pts, x, y, color: m.team.color });
+  }
+
+  breakCrystal(cr, m) {
+    if (cr.broken) return;
+    cr.broken = true; cr.respawnAt = this.time + 7;
+    Composite.remove(this.engine.world, cr);
+    this.events.push({ type: 'shatter', x: cr.position.x, y: cr.position.y });
+    if (m) this.addScore(m, 500, cr.position.x, cr.position.y - 30);
+  }
+
+  // kouzelné prvky: krystaly, gejzíry, portály, černé díry
+  updateMagic(dt) {
+    const t = this.time, tr = this.track;
+    for (const cr of tr.crystals) {
+      if (cr.broken) {
+        if (t >= cr.respawnAt && !this.marbles.some((m) => Math.hypot(m.body.position.x - cr.position.x, m.body.position.y - cr.position.y) < m.r + 36)) {
+          cr.broken = false; cr.hp = cr.hpMax; cr.press = 0;
+          Composite.add(this.engine.world, cr);
+          this.events.push({ type: 'grow', x: cr.position.x, y: cr.position.y });
+        }
+        continue;
+      }
+      // tlak ležících kuliček krystal postupně rozdrtí
+      if (t - (cr.touchT ?? -9) < 0.05) { cr.press += dt; if (cr.press > 1.6) this.breakCrystal(cr, null); }
+      else cr.press = Math.max(0, cr.press - dt * 0.5);
+    }
+    for (const g of tr.geysers) {
+      const ph = (((t + g.off) % g.P) + g.P) % g.P;
+      g.warn = ph > g.P - g.on - 0.7 && ph <= g.P - g.on;
+      g.active = ph > g.P - g.on;
+      if (!g.active) continue;
+      for (const m of this.marbles) {
+        if (m.finished || m.trapped || m.captured) continue;
+        const p = m.body.position;
+        if (Math.abs(p.x - g.x) > g.w / 2 || p.y > g.y + 6 || p.y < g.y - g.h) continue;
+        const f = m.body.mass * 0.001 * g.str * (1 - (g.y - p.y) / g.h);
+        Body.applyForce(m.body, p, { x: (g.x - p.x) * 0.00002 * m.body.mass, y: -f });
+        m.kickUntil = t + 0.4;
+        if (!m.geyserT || t - m.geyserT > 1.5) { m.geyserT = t; this.addScore(m, 200, g.x, g.y - 40); }
+      }
+    }
+    for (const po of tr.portals) {
+      po.open = ((((t + po.off) % po.P) + po.P) % po.P) < po.on;
+      if (!po.open) continue;
+      for (const m of this.marbles) {
+        if (m.finished || m.trapped || m.captured || m.held) continue;
+        const p = m.body.position;
+        if ((p.x - po.ax) ** 2 + (p.y - po.ay) ** 2 > (po.r) ** 2) continue;
+        if (m.portalT && t - m.portalT < 0.6) continue;
+        m.portalT = t;
+        const v = Math.min(2.2, Math.hypot(p.x - m.body.positionPrev.x, p.y - m.body.positionPrev.y));
+        this.events.push({ type: 'portal', x: po.ax, y: po.ay, x2: po.bx, y2: po.by, hue: po.hue, marble: m });
+        Body.setPosition(m.body, { x: po.bx, y: po.by });
+        Body.setVelocity(m.body, { x: po.odx * v, y: po.ody * v + 0.3 });
+        m.trail = []; m.lastProgress = t; m.best = Math.max(m.best, po.by);
+        po.flash = 1;
+        this.addScore(m, 300, po.bx, po.by - 40);
+        this.feed.push({ type: 'portal', marble: m });
+      }
+    }
+    for (const wl of tr.wells) {
+      for (const m of this.marbles) {
+        if (m.finished || m.trapped || m.held) continue;
+        const b = m.body, p = b.position;
+        if (m.captured) {
+          if (m.captured.well !== wl) continue;
+          const c = m.captured;
+          c.a += dt * 7 * wl.dir;
+          const rr = Math.max(0, 14 * (1 - (t - c.t0) / 0.5));
+          Body.setPosition(b, { x: wl.x + Math.cos(c.a) * rr, y: wl.y + Math.sin(c.a) * rr });
+          Body.setVelocity(b, { x: 0, y: 0 });
+          m.lastProgress = t;
+          if (t >= c.until && !this.marbles.some((o) => o !== m && !o.captured && Math.hypot(o.body.position.x - wl.exit.x, o.body.position.y - wl.exit.y) < o.r + m.r + 6)) {
+            m.captured = null;
+            b.collisionFilter.mask = 0xFFFFFFFF;
+            Body.setPosition(b, { x: wl.exit.x + this.rng.range(-20, 20), y: wl.exit.y });
+            Body.setVelocity(b, { x: this.rng.range(-1.6, 1.6), y: 1.6 });
+            m.kickUntil = t + 0.4; m.trail = [];
+            this.events.push({ type: 'eject', x: wl.exit.x, y: wl.exit.y, marble: m });
+            this.addScore(m, 1000, wl.exit.x, wl.exit.y - 40);
+          }
+          continue;
+        }
+        const dx = wl.x - p.x, dy = wl.y - p.y, d = Math.hypot(dx, dy);
+        if (d > wl.R) continue;
+        if (d < wl.core + m.r * 0.4) {
+          m.captured = { well: wl, until: t + this.rng.range(wl.hold[0], wl.hold[1]), a: Math.atan2(-dy, -dx), t0: t };
+          b.collisionFilter.mask = 0;
+          wl.flash = 1;
+          this.events.push({ type: 'swallow', x: wl.x, y: wl.y, marble: m });
+          this.feed.push({ type: 'swallow', marble: m });
+          continue;
+        }
+        const k = 2.3 * Math.pow(1 - d / wl.R, 1.1);
+        const f = b.mass * 0.001 * k;
+        const nx = dx / d, ny = dy / d;
+        Body.applyForce(b, p, { x: (nx - ny * 0.55 * wl.dir) * f, y: (ny + nx * 0.55 * wl.dir) * f });
+        b.positionPrev.x = p.x - (p.x - b.positionPrev.x) * 0.996;
+        b.positionPrev.y = p.y - (p.y - b.positionPrev.y) * 0.996;
+        m.kickUntil = t + 0.1;
       }
     }
   }
@@ -176,6 +299,7 @@ export class Race {
     for (const k of this.track.kinematic) k.update(this.time);
     this.updateRollers();
     this.updateFields();
+    this.updateMagic(dt);
     Engine.update(this.engine, STEP_MS);
     this.time += dt;
     this.steps++;
@@ -195,7 +319,7 @@ export class Race {
       const vx = b.position.x - b.positionPrev.x, vy = b.position.y - b.positionPrev.y;
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
-      if (m.perf && !m.finished && !m.waiting && !m.trapped && !m.held) this.propel(m, vx, vy, v);
+      if (m.perf && !m.finished && !m.waiting && !m.trapped && !m.held && !m.captured) this.propel(m, vx, vy, v);
       if (m.onGrid && b.position.y > this.track.grid.exitY) m.onGrid = false;
       if (v > V_SOFT && !(m.kickUntil > this.time)) {
         // měkký strop rychlosti: kuličky nepadají střemhlav, déle zůstanou v záběru
@@ -306,7 +430,7 @@ export class Race {
   // v pořadí, v jakém stojí – nebo je dělo vystřelí jednu po druhé. Opozdilci projedou otevřenou branou.
   updatePens() {
     for (const m of this.marbles) m.waiting = false;
-    const racing = this.racing().filter((m) => !m.trapped);
+    const racing = this.racing().filter((m) => !m.trapped && !m.captured);
     const dt = STEP_MS / 1000;
     this.track.pens.forEach((pen, i) => {
       if (pen.released) {

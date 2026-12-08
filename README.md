@@ -11,7 +11,18 @@ Spustíš závod – a od té chvíle rozhoduje jen náhoda a fyzika.
 Funguje to bez instalace a bez internetu.
 
 ## Funkce
-- **21 různých překážek**: Klikatice, Plinko, Vrtule, Trychtýř, Pinball, Písty, Mlýnek, Houpačky,
+- **5 kouzelných světů** ve stylu pinballových automatů z herny: 🌌 **Vesmír**, 🍄 **Kouzelný les**, 🐚 **Podmořská říše**,
+  🌋 **Dračí sopka** a ❄ **Ledové království**. Každý svět má vlastní pozadí (mlhoviny a padající hvězdy, světlušky a
+  paprsky světla, ryby a chaluhy, žhavé uhlíky, polární záře a sníh), neonové hrany drah, běžící světla, ozdobné
+  odrážeče (planety, muchomůrky, sasanky, dračí vejce, sněhové koule), vlastní výběr překážek i názvy úseků.
+  Svět se vybírá mapou nebo volbou **Prostředí** (jinak náhodně podle seedu); i v lize má každá trať svůj svět.
+- **Kouzelné prvky**: **Černá díra / vír** (vtáhne kuličku, nechá ji kroužit a vyplivne o kus níž), **Portály**
+  (brány na rampách se v intervalech otevírají a přenesou kuličku o dvě patra níž), **Oběžnice** (planety kroužící
+  kolem slunce odpalují kuličky), **Krystalové terče** (rozbitné terče v mezeře podlahy – po pár zásazích se rozbijí,
+  pak dorostou) a **Gejzíry** (průduchy vystřelí kuličky vzhůru)
+- **Pinballové body**: za odrážeče, planety, portály, gejzíry, rozbité krystaly a černé díry. Na konci **🎯 Cena za styl**
+  pro kuličku s nejvíc body (na pořadí závodu nemají vliv)
+- **21 klasických překážek**: Klikatice, Plinko, Vrtule, Trychtýř, Pinball, Písty, Mlýnek, Houpačky,
   Rozdvojka (oklika × loterie), Kyvadla, Buben, Děravá patra, Výhybka (dlouhá × krátká), Tři cesty
   (zkratka × past × oklika), Semafory, **Síto** (malé kuličky projedou nízkým tunelem, velké jedou oklikou)
   a **Váha** (plošina se propadne jen pod těžkou kuličkou – do zkratky, nebo do pasti), **Válce** (poháněné válce,

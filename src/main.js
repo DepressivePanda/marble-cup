@@ -5,6 +5,7 @@ import { Race, STEP_MS } from './race.js';
 import { ruleText } from './track.js';
 import { Renderer } from './render.js';
 import { randomSeed, makeRng } from './rng.js';
+import { pickTheme } from './themes.js';
 import { loadCustomMaps, importFromHash } from './custom-maps.js';
 
 const $ = (id) => document.getElementById(id);
@@ -99,10 +100,11 @@ function startRace(opts = {}) {
   let seed = live ? live.seed : opts.seed ?? $('seedInput').value.trim();
   if (!seed) seed = randomSeed();
   const seq = resolveSequence(map, makeRng(seed));
+  const theme = pickTheme(live ? live.theme : $('themeSelect').value || map.theme, seed);
   const qi = seq.indexOf('queue');
   const qseq = (qi > 0 ? seq.slice(0, qi) : seq).slice(0, 4);
-  Q = { map, seed, seq: qseq, trackSeed: seed + ':kval', order: makeRng(seed + ':poradi').shuffle(RACERS), idx: 0, times: new Map(), next: null, skipping: false };
-  $('seedLabel').textContent = `${map.name} · seed: ${seed}`;
+  Q = { map, seed, seq: qseq, trackSeed: seed + ':kval', order: makeRng(seed + ':poradi').shuffle(RACERS), idx: 0, times: new Map(), next: null, skipping: false, theme };
+  $('seedLabel').textContent = `${theme.icon} ${map.name} · seed: ${seed}`;
   $('intro').classList.add('hidden');
   $('results').classList.add('hidden');
   $('banner').classList.add('hidden');
@@ -121,7 +123,7 @@ function startRace(opts = {}) {
 
 function startQualRun() {
   const team = Q.order[Q.idx];
-  race = new Race({ map: Q.map, seed: `${Q.seed}:q:${team.id}`, teams: [team], qual: true, sequence: Q.seq, trackSeed: Q.trackSeed });
+  race = new Race({ map: Q.map, seed: `${Q.seed}:q:${team.id}`, teams: [team], qual: true, sequence: Q.seq, trackSeed: Q.trackSeed, theme: Q.theme });
   race.start();
   resultsShown = false; acc = 0;
   if (!Q.skipping) {
@@ -188,12 +190,12 @@ function finishQual() {
 function startMain() {
   $('results').classList.add('hidden');
   const grid = gridOrder().map((t) => t.id);
-  race = new Race({ map: Q.map, seed: Q.seed, teams: RACERS, grid });
+  race = new Race({ map: Q.map, seed: Q.seed, teams: RACERS, grid, theme: Q.theme });
   renderer.setRace(race);
   if (renderer.mode === 'free') setCamera('auto');
   race.start();
   phase = 'race';
-  $('mapInfo').innerHTML = `<b>${esc(Q.map.name)}</b><br>${esc(Q.map.desc || '')}<br><br>Úseků: ${race.sequence.filter((s) => s !== 'queue').length}<br>Etap: ${race.track.pens.length + 1}`;
+  $('mapInfo').innerHTML = `<b>${esc(Q.map.name)}</b><br>${Q.theme.icon} ${esc(Q.theme.name)}<br>${esc(Q.map.desc || '')}<br><br>Úseků: ${race.sequence.filter((s) => s !== 'queue').length}<br>Etap: ${race.track.pens.length + 1}`;
   buildStandings(race.marbles.map((m) => m.team));
   resultsShown = false;
   acc = 0;
@@ -362,6 +364,13 @@ function processFeed() {
       case 'bestStart':
         say(`⚡ Bleskový start: ${nm(e.marble)} – reakce ${Math.round(e.react * 1000)} ms.`);
         break;
+      case 'portal':
+        say(`🌀 ${nm(e.marble)} proletěla portálem o dvě patra níž!`);
+        break;
+      case 'swallow':
+        say(`🕳 ${nm(e.marble)} spadla do víru – ${esc(race.theme?.names?.blackhole || 'černá díra')} ji chvíli nepustí!`, 'hot');
+        if (race.time - lastBanner > 4) banner(`🕳 ${esc((race.theme?.names?.blackhole || 'Černá díra').toUpperCase())}!<small>${esc(e.marble.team.name)}</small>`, 'hot', 1800);
+        break;
       case 'penaltyOut':
         say(`🔓 ${nm(e.marble)} si odpykala trest a jede dál.`);
         break;
@@ -460,11 +469,12 @@ function showResults() {
   const winnerT = race.finishOrder[0]?.finishTime;
   const medals = ['🥇', '🥈', '🥉'];
   const rows = list.map((m, i) => `<tr><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" style="vertical-align:middle" src="${flags[m.team.id]}"> ${m.team.name}</td>
-    <td class="muted">z ${m.slot + 1}.${m.jumped ? ' 🚨' : ''}</td>
+    <td class="muted">z ${m.slot + 1}.${m.jumped ? ' 🚨' : ''}</td><td class="muted">🎯 ${m.score.toLocaleString('cs')}</td>
     <td>${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td>
     <td>${m.finished ? '+' + (POINTS[i] || 0) : '0'} b.</td></tr>`).join('');
+  const star = list.slice().sort((a, b) => b.score - a.score)[0];
   $('results').innerHTML = `<div class="box"><h2>🏁 Vítěz: ${list[0].team.name}</h2>
-    <div class="podium">${esc(race.map.name)} · seed ${esc(race.seed)}</div>
+    <div class="podium">${esc(race.map.name)} · seed ${esc(race.seed)}${star && star.score ? `<br>🎯 Cena za styl (nejvíc pinballových bodů): <b>${esc(star.team.name)}</b> – ${star.score.toLocaleString('cs')} b.` : ''}</div>
     <table>${rows}</table>
     <div class="buttons"><button class="primary" id="nextRace">▶ Další závod</button><button id="replayRace">↻ Stejný seed znovu</button><button id="closeResults">Zavřít</button></div></div>`;
   $('results').classList.remove('hidden');
@@ -498,7 +508,7 @@ slowTag.id = 'slowmoTag'; slowTag.className = 'hidden'; slowTag.textContent = '�
 $('stage').appendChild(slowTag);
 let last = performance.now();
 function frame(now) {
-  const realDt = Math.min((now - last) / 1000, 0.1);
+  const realDt = Math.max(0, Math.min((now - last) / 1000, 0.1));
   last = now;
 
   if (race && phase === 'qual' && Q.skipping) {

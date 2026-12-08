@@ -33,20 +33,36 @@
 //   tower       – Spirálová věž: úzká vysoká serpentina
 //   tank        – Akvárium: pomalé klesání vodou
 //   flow: false v mapě je vypne
+// Kouzelné prvky:
+//   blackhole   – Černá díra: vtáhne kuličku, nechá ji kroužit a vyplivne ji níž
+//   portals     – Portály: brány na rampách se v intervalech otevírají, přenesou o dvě patra níž
+//   orbit       – Oběžnice: planety kroužící kolem slunce odpalují kuličky
+//   crystals    – Krystalové terče: rozbitné terče v mezeře podlahy, po chvíli dorostou
+//   gejzíry     – geysers: průduchy na rampách vystřelí kuličky vzhůru
+// Prostředí (theme): space, forest, ocean, volcano, ice – viz src/themes.js
 // Speciální:
 //   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
 //   random      – náhodná překážka
 //   { type: 'custom', height, items: [...] } – ručně nakreslená sekce z editoru
 
-import { FLOW } from './track.js';
+import { FLOW, MAGIC } from './track.js';
+import { THEMES } from './themes.js';
 
 export const ALL = [
   'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
   'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates', 'sieve', 'scale',
   'rollers', 'flippers', 'fans', 'magnet',
+  ...MAGIC,
 ];
 
+// Mapy prostředí: každý svět má vlastní výběr překážek, vzhled, pozadí i názvy úseků.
+const themed = Object.values(THEMES).map((t) => ({
+  id: 'svet-' + t.id, name: `${t.icon} ${t.name}`, desc: t.desc, theme: t.id,
+  pool: t.pool, length: [12, 12], unique: true, stage: 3,
+}));
+
 export const MAPS = [
+  ...themed,
   {
     id: 'cup', name: '🏆 Velká cena', desc: '18 různých překážek v 6 etapách. Mezi etapami fronty s různými pravidly startu.',
     pool: ALL, length: [18, 18], unique: true, stage: 3,

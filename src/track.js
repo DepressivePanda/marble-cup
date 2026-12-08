@@ -28,6 +28,11 @@ class Builder {
     this.bends = [];        // zatáčky trubek (jen vzhled)
     this.waters = [];       // vodní nádrže
     this.narrow = null;     // { x0, x1, y } – úzká sekce (kamera přiblíží)
+    this.wells = [];        // černé díry / víry
+    this.portals = [];      // dvojice portálů
+    this.orbits = [];       // dráhy oběžnic (jen vzhled)
+    this.crystals = [];     // rozbitné terče
+    this.geysers = [];      // gejzíry
   }
 
   add(body, kind) {
@@ -807,6 +812,138 @@ function tank(b, rng) {
   return yb + 120 + 110;
 }
 
+// ---------------------------------------------------------------- 24. Černá díra (vír)
+// Gravitační studna přitahuje a roztáčí kuličky. Kdo spadne do jádra, chvíli krouží a pak ho díra vyplivne dolů.
+function blackhole(b, rng) {
+  const y0 = b.y + 40;
+  const cx = WORLD_W / 2 + rng.range(-110, 110);
+  const cy = y0 + 360;
+  b.line(L, y0, cx - 190, y0 + 150, 18, 'ramp');
+  b.line(R, y0 + rng.range(-25, 25), cx + 190, y0 + 150, 18, 'ramp');
+  const R0 = rng.range(210, 250);
+  // pár „měsíčků“ kolem díry
+  for (let k = 0; k < 5; k++) {
+    const a = Math.PI * (0.15 + 0.7 * (k / 4)) + rng.range(-0.1, 0.1);
+    b.circle(cx + Math.cos(a) * R0 * 0.95, cy + Math.sin(a) * R0 * 0.75, 9, 'peg', { restitution: 0.6 });
+  }
+  const dir = rng.sign();
+  b.wells.push({ x: cx, y: cy, R: R0, core: 26, dir, hold: [0.8, 1.7], exit: { x: cx + rng.range(-70, 70), y: cy + 175 } });
+  const fy = cy + 250;
+  funnelTo(b, fy, cx + rng.range(-90, 90), fy + 170, 140);
+  return fy + 230;
+}
+
+// ---------------------------------------------------------------- 25. Portály (červí díry)
+// Na rampách jsou brány, které se v intervalech otevírají. Kdo projede otevřenou, objeví se o dvě patra níž.
+function portals(b, rng) {
+  const i0 = b.bodies.length;
+  const n = rng.int(5, 6);
+  const end = zigzag(b, rng, { count: n });
+  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp');
+  const surf = (body, f, lift) => {
+    const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
+    let nx = -sa, ny = ca; if (ny > 0) { nx = -nx; ny = -ny; }
+    const d = f * body.len;
+    const down = sa >= 0 ? 1 : -1;
+    return { x: body.position.x + ca * d + nx * (body.th + lift), y: body.position.y + sa * d + ny * (body.th + lift), dx: ca * down, dy: sa * down };
+  };
+  const hues = rng.shuffle([190, 30, 300, 120]);
+  const used = new Set();
+  const pairs = rng.int(2, 3);
+  for (let p = 0; p < pairs; p++) {
+    const i = rng.int(0, Math.max(0, ramps.length - 3));
+    if (used.has(i)) continue;
+    used.add(i);
+    const ra = ramps[i], rb = ramps[Math.min(ramps.length - 1, i + 2)];
+    if (ra === rb) continue;
+    const da = ra.angle, down = Math.sin(da) >= 0 ? 1 : -1;
+    const A = surf(ra, rng.range(0.05, 0.3) * down, 22);
+    const B = surf(rb, -0.25 * (Math.sin(rb.angle) >= 0 ? 1 : -1), 60);
+    const P = rng.range(2.6, 3.8);
+    b.portals.push({ ax: A.x, ay: A.y, bx: B.x, by: B.y, odx: B.dx, ody: B.dy, P, on: P * rng.range(0.38, 0.5), off: rng.range(0, P), hue: hues[p % hues.length], r: 28 });
+  }
+  return end;
+}
+
+// ---------------------------------------------------------------- 26. Oběžnice
+// Kolem slunce (odrážeče) krouží planety po kruhových drahách a odpalují kuličky.
+function orbit(b, rng) {
+  const y0 = b.y + 40;
+  b.line(L, y0, L + 160, y0 + 90, 16, 'ramp');
+  b.line(R, y0, R - 160, y0 + 90, 16, 'ramp');
+  const two = rng.chance(0.5);
+  const centers = two
+    ? [{ x: L + INNER * 0.33 + rng.range(-20, 20), y: y0 + 330, rings: 2 }, { x: R - INNER * 0.33 + rng.range(-20, 20), y: y0 + 700, rings: 2 }]
+    : [{ x: WORLD_W / 2 + rng.range(-50, 50), y: y0 + 400, rings: 3 }];
+  if (two && rng.chance(0.5)) { const t = centers[0].x; centers[0].x = centers[1].x; centers[1].x = t; }
+  let bottom = 0;
+  for (const c of centers) {
+    const sun = b.circle(c.x, c.y, rng.range(34, 42), 'bumper', { restitution: 0.9 });
+    sun.sun = true;
+    for (let k = 0; k < c.rings; k++) {
+      const r = 105 + k * 72;
+      const count = k === 2 ? 3 : 2;
+      const w = rng.sign() * rng.range(0.45, 0.9) / Math.sqrt(k + 1);
+      const ph0 = rng.range(0, Math.PI * 2);
+      b.orbits.push({ x: c.x, y: c.y, r });
+      for (let q = 0; q < count; q++) {
+        const ph = ph0 + (q / count) * Math.PI * 2;
+        const pr = rng.range(15, 23);
+        const body = Bodies.circle(c.x + r * Math.cos(ph), c.y + r * Math.sin(ph), pr, { isStatic: true, restitution: 0.8, friction: 0.02 });
+        b.add(body, 'planet');
+        body.planetSeed = rng.int(0, 1e6);
+        b.slide(body, (t) => ({ x: r * Math.cos(w * t + ph) - r * Math.cos(ph), y: r * Math.sin(w * t + ph) - r * Math.sin(ph) }));
+      }
+    }
+    bottom = Math.max(bottom, c.y + 105 + (c.rings - 1) * 72 + 60);
+  }
+  funnelTo(b, bottom, WORLD_W / 2 + rng.range(-80, 80), bottom + 160, 140);
+  return bottom + 220;
+}
+
+// ---------------------------------------------------------------- 27. Krystalové terče (pinballové padací terče)
+// Mezeru v podlaze ucpávají krystaly. Nárazy a tlak kuliček je rozbijí, po chvíli zase dorostou.
+function crystals(b, rng) {
+  const tiers = rng.int(2, 3);
+  let y = b.y + 60;
+  let side = rng.sign();
+  for (let i = 0; i < tiers; i++) {
+    const count = rng.int(3, 4), sp = 58, gw = count * sp;
+    const gx = WORLD_W / 2 + side * rng.range(60, 200);
+    const depth = rng.range(150, 200);
+    const yd = y + depth;
+    b.line(L, y, gx - gw / 2 - 6, yd, 18, 'ramp');
+    b.line(R, y + rng.range(-20, 20), gx + gw / 2 + 6, yd, 18, 'ramp');
+    for (let k = 0; k < count; k++) {
+      const body = Bodies.polygon(gx - gw / 2 + sp / 2 + k * sp, yd + 4, 6, 31, { isStatic: true, angle: Math.PI / 6, restitution: 0.25, friction: 0.05 });
+      b.add(body, 'crystal');
+      body.hpMax = rng.int(2, 3); body.hp = body.hpMax; body.press = 0;
+      b.crystals.push(body);
+    }
+    y = yd + 150;
+    side = -side;
+  }
+  return y + 40;
+}
+
+// ---------------------------------------------------------------- 28. Gejzíry
+// Na schodech z ramp jsou průduchy. Před výbuchem zaduní, pak vystřelí kuličky vysoko do vzduchu.
+function geysers(b, rng) {
+  const i0 = b.bodies.length;
+  const end = zigzag(b, rng, { count: rng.int(4, 5) });
+  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp');
+  ramps.forEach((body, i) => {
+    if (i === ramps.length - 1 && rng.chance(0.5)) return;
+    const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
+    let nx = -sa, ny = ca; if (ny > 0) { nx = -nx; ny = -ny; }
+    const f = rng.range(-0.15, 0.2) * body.len;
+    const x = body.position.x + ca * f + nx * body.th, yy = body.position.y + sa * f + ny * body.th;
+    const P = rng.range(2.6, 4);
+    b.geysers.push({ x, y: yy, w: 74, h: rng.range(230, 300), P, on: 0.7, off: rng.range(0, P), a, str: rng.range(3.0, 3.8) });
+  });
+  return end;
+}
+
 // ---------------------------------------------------------------- Fronta (čekání + start)
 // Pravidla startu se losují: čeká se pár sekund, na N-tou kuličku, nebo kombinace.
 // Po startu se brána zvedne a kuličky se vykutálí v pořadí – nebo je vystřelí dělo.
@@ -876,6 +1013,7 @@ function custom(b, rng, p = {}) {
 }
 
 export const FLOW = ['serpentine', 'tower', 'tank'];
+export const MAGIC = ['blackhole', 'portals', 'orbit', 'crystals', 'geysers'];
 
 export const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
@@ -902,6 +1040,11 @@ export const SEGMENTS = {
   serpentine: { name: 'Serpentina', fn: serpentine },
   tower: { name: 'Spirálová věž', fn: tower },
   tank: { name: 'Akvárium', fn: tank },
+  blackhole: { name: 'Černá díra', fn: blackhole },
+  portals: { name: 'Portály', fn: portals },
+  orbit: { name: 'Oběžnice', fn: orbit },
+  crystals: { name: 'Krystalové terče', fn: crystals },
+  geysers: { name: 'Gejzíry', fn: geysers },
   queue: { name: 'Fronta', fn: queue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
@@ -951,7 +1094,7 @@ function placeZones(b, rng, finishY, finishTop) {
 
 // ---------------------------------------------------------------- celá trať
 
-export function buildTrack(sequence, rng, count = 8) {
+export function buildTrack(sequence, rng, count = 8, theme = null) {
   const b = new Builder(rng);
   b.count = count;
   const top = -640;
@@ -989,7 +1132,7 @@ export function buildTrack(sequence, rng, count = 8) {
     const y0 = b.y;
     b.narrow = null;
     b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
-    let name = (typeof item === 'object' && item.name) || seg.name;
+    let name = (typeof item === 'object' && item.name) || theme?.names?.[key] || seg.name;
     if (key === 'queue') name = `Fronta ${stage++}`;
     b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow });
     b.labels.push({ text: name, y: y0 + 30 });
@@ -1021,5 +1164,6 @@ export function buildTrack(sequence, rng, count = 8) {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
     sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
+    wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
   };
 }

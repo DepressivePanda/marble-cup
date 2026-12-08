@@ -6,6 +6,7 @@ import { makeRng } from './rng.js';
 import { SEASON_DAYS, YEAR_DAYS, makeMarble, current, ovr, potOvr, ageOf, gauss, clamp, shortName, tag, g, ATTRS } from './people.js';
 import { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight } from './nations.js';
 import { ALL, addFlow } from './maps.js';
+import { THEMES, THEME_IDS } from './themes.js';
 
 export const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
 const DB_NAME = 'marble-world', DB_STORE = 'world';
@@ -54,6 +55,7 @@ const OBST_W = {
   drum: { stamina: 0.6, luck: 0.6 }, shelves: { technique: 0.5, speed: 0.4, luck: 0.3 }, switcher: { speed: 0.4, luck: 0.8 },
   threeWay: { racecraft: 0.3, luck: 1 }, gates: { accel: 1 }, sieve: { speed: 0.3 }, scale: { speed: 0.3 }, queue: { accel: 0.8 },
   relay: { stamina: 0.4, accel: 0.4 },
+  blackhole: { luck: 1, stamina: 0.2 }, portals: { luck: 1, speed: 0.3 }, orbit: { technique: 0.5, luck: 0.6 }, crystals: { racecraft: 0.6, accel: 0.4 }, geysers: { technique: 0.4, luck: 0.7 },
   serpentine: { speed: 0.6, stamina: 0.3 }, tower: { speed: 0.4, technique: 0.3 }, tank: { stamina: 0.3 },
   rollers: { speed: 0.6, technique: 0.4 }, flippers: { luck: 1, racecraft: 0.3 }, fans: { technique: 0.5, luck: 0.5 }, magnet: { accel: 0.6, luck: 0.5 },
 };
@@ -206,8 +208,11 @@ function updateRanks(w, afterRound) {
 
 // ---------------------------------------------------------------- trať pro závod
 export function makeTrack(rng, n = 6, venue = '', legs = 0, sig = null) {
-  const rest = rng.shuffle(ALL.filter((k) => !sig || !sig.includes(k)));
-  const pool = rng.shuffle((sig || []).slice(0, Math.min(sig ? sig.length : 0, n - 1)).concat(rest)).slice(0, n);
+  // prostředí: každá trať je v jednom ze světů a bere hlavně jeho překážky
+  const theme = rng.pick(THEME_IDS);
+  const tpool = THEMES[theme].pool.filter((k) => ALL.includes(k));
+  const rest = rng.shuffle(tpool.filter((k) => !sig || !sig.includes(k))).concat(rng.shuffle(ALL.filter((k) => !tpool.includes(k) && (!sig || !sig.includes(k)))));
+  const pool = rng.shuffle((sig || []).slice(0, Math.min(sig ? sig.length : 0, n - 1)).concat(rest.slice(0, Math.max(n, 6)))).slice(0, n);
   const seq = [];
   const per = legs ? Math.ceil(n / legs) : 0;
   let queues = 0;
@@ -218,7 +223,7 @@ export function makeTrack(rng, n = 6, venue = '', legs = 0, sig = null) {
     // štafeta: fronta = předávka; jinak jedna fronta uprostřed
     if (legs ? (i + 1) % per === 0 && queues < legs - 1 && i < n - 1 : i === 2 && n > 4) { seq.push('queue'); queues++; }
   });
-  return { venue, seq: addFlow(seq, rng, 0.45), seed: 'w' + rng.int(1, 1e9) };
+  return { venue, theme, seq: addFlow(seq, rng, 0.45), seed: 'w' + rng.int(1, 1e9) };
 }
 export const seqKey = (it) => (typeof it === 'string' ? it : it.type);
 

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Marble Cup – závody kuliček</title>
-  <link rel="stylesheet" href="style.css?v=11" />
+  <link rel="stylesheet" href="style.css?v=12" />
   <script src="vendor/matter.min.js"></script>
 </head>
 <body>
@@ -12,6 +12,16 @@
     <div class="logo">🏆 MARBLE <span>CUP</span></div>
     <label>Mapa
       <select id="mapSelect"></select>
+    </label>
+    <label>Prostředí
+      <select id="themeSelect">
+        <option value="">podle mapy</option>
+        <option value="space">🌌 Vesmír</option>
+        <option value="forest">🍄 Kouzelný les</option>
+        <option value="ocean">🐚 Podmořská říše</option>
+        <option value="volcano">🌋 Dračí sopka</option>
+        <option value="ice">❄ Ledové království</option>
+      </select>
     </label>
     <label>Seed
       <input id="seedInput" placeholder="náhodný" size="10" />
@@ -74,6 +84,6 @@
     </aside>
   </main>
 
-  <script src="dist/game.js?v=11"></script>
+  <script src="dist/game.js?v=12"></script>
 </body>
 </html>
