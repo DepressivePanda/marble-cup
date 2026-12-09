@@ -39,12 +39,14 @@ Funguje to bez instalace a bez internetu.
   **Akvárium** (kuličky pomalu klesají vodou s bublinkami, těžké a malé rychleji). Trať je tak různě široká
 - Pády mají strop rychlosti (kuličky nepadají střemhlav) a pořadí se počítá z vyhlazené pozice, takže se nemění
   zběsile každou vteřinu
-- **Etapy s frontami**: každá fronta má jiné pravidlo startu – čeká se 3–8 s, na N-tou kuličku, „2. kulička → 3 s“,
-  nebo „min. 4 s a 3 kuličky“. Na všechny se nečeká. Pak se brána zvedne a kuličky se vykutálí v pořadí,
-  nebo je **dělo** vystřelí jednu po druhé
+- **Etapy s frontami**: fronty čekají na čím dál méně kuliček – při 16 kuličkách a 3 frontách na 12, pak na 8, pak na 4
+  (při 8 kuličkách 6 → 4 → 2), potom ještě 2–4 s odpočet. Fronta je skleněný žlab s běžícími světly, semaforem na bráně
+  a cedulí jako ze zadního skla pinballu (žárovky po obvodu, svítící počet kuliček). Kuličky pak pouští **brána**
+  (vykutálí se všechny), **po jedné** (brána je pouští jednu po druhé) nebo je **dělo** vystřelí jednu po druhé
 - **Tajné prvky** (vzácné, ale v každém závodě možné): poklopy s otazníkem na rampách – **tajná chodba**
   (poklop se otevře, kulička propadne do skrytého bočního tunelu a vypadne o kus níž – nikdy přes frontu ani do cíle),
-  nebo **past** (kulička stojí v kleci 8–12 s). Plus zrychlovače.
+  **pinballová past** (pružina kuličku natáhne a vystřelí skleněnou trubkou zpátky nahoru o pár pater – nikdy před
+  předchozí frontu), nebo **past** (kulička stojí v 3D kleci s blikajícím světlem 8–12 s). Plus svítící šipky zrychlovačů.
 - **3D vzhled**: všechny rampy, stěny i překážky mají plastický bok, zkosené lesklé hrany a stín na podkladu dráhy.
   Tunely jsou skleněné trubky s kovovými kroužky a proudícími světélky; chrliče, ze kterých kuličky vypadávají,
   se liší podle světa (vesmírný prstenec, dřevěný kmen s houbou, lastura, dračí rohy, rampouchy)

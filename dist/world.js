@@ -446,7 +446,7 @@ return { SEASON_DAYS, YEAR_DAYS, genderLast, LEGENDS, PUNS, LEGEND_FIRST, TRAITS
 __m['track'] = (function () {
 // Procedurální generátor tratě. Každá překážka je funkce (builder, rng, params) → nové y.
 // Trať vede shora dolů, kuličky padají gravitací. Mezi etapami jsou fronty s hromadným startem.
-const { Bodies, Body, Constraint } = Matter;
+const { Bodies, Body, Constraint, Vertices } = Matter;
 
 const WORLD_W = 900;
 const WALL = 20;           // vnitřní hrana levé stěny
@@ -1325,6 +1325,33 @@ function tunnelAt(tn, s) {
   const l = p[p.length - 1];
   return { x: l.x, y: l.y };
 }
+// vystřelovací trubka (pinballová past): z díry dolů, podél kraje NAHORU, obloukem přes vrchol a dolů do chrliče
+function makeLaunchTube(A, B, hue = 330) {
+  const pts = [{ x: A.x, y: A.y }];
+  const cubic = (p0, c1, c2, p1, n) => {
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, u = 1 - t;
+      pts.push({ x: u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p1.x, y: u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * p1.y });
+    }
+  };
+  const side = (A.x + B.x) / 2 < WORLD_W / 2 ? WALL + 34 : WORLD_W - WALL - 34;
+  const d1 = { x: A.x, y: A.y + 40 };
+  pts.push(d1);
+  const y2 = A.y - 40;
+  cubic(d1, { x: A.x, y: A.y + 130 }, { x: side, y: A.y + 130 }, { x: side, y: y2 }, 14);
+  const yTop = B.y - 170;
+  for (let y = y2 - 60; y > yTop + 60; y -= 60) pts.push({ x: side, y });
+  cubic({ x: side, y: yTop + 60 }, { x: side, y: yTop - 120 }, { x: B.x, y: yTop - 120 }, { x: B.x, y: B.y - 30 }, 18);
+  pts.push({ x: B.x, y: B.y });
+  let len = 0, peakS = 0, minY = Infinity;
+  pts[0].s = 0;
+  for (let i = 1; i < pts.length; i++) {
+    len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); pts[i].s = len;
+    if (pts[i].y < minY) { minY = pts[i].y; peakS = len; }
+  }
+  return { kind: 'launch', hue, ax: A.x, ay: A.y, aa: A.a || 0, bx: B.x, by: B.y, odx: B.dx, ody: B.dy, pts, len, side, peakS };
+}
+
 // bod nad povrchem rampy (f = posun od středu podél rampy, lift = výška nad povrchem)
 function rampPoint(body, f, lift) {
   const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
@@ -1353,6 +1380,7 @@ function portals(b, rng) {
     const da = Math.sin(ra.angle) >= 0 ? 1 : -1, db = Math.sin(rb.angle) >= 0 ? 1 : -1;
     const A = rampPoint(ra, rng.range(0.0, 0.25) * da * ra.len, 2);
     const B = rampPoint(rb, -0.22 * db * rb.len, 62);
+    if (!exitClear(b, B, false)) continue;
     const P = rng.range(2.6, 3.8);
     const tn = makeTunnel(A, B, 'portal', hues[p % hues.length]);
     Object.assign(tn, { P, on: P * rng.range(0.38, 0.5), off: rng.range(0, P), r: 26 });
@@ -1454,7 +1482,7 @@ function ruleText(rule) {
   switch (rule.type) {
     case 'timer': return `ČEKÁ SE ${rule.t} s`;
     case 'count': return `ČEKÁ SE NA ${rule.n}. KULIČKU`;
-    case 'countTimer': return `${rule.n}. KULIČKA → ${rule.t} s`;
+    case 'countTimer': return `ČEKÁ NA ${rule.n} ${rule.n < 5 ? 'KULIČKY' : 'KULIČEK'} · PAK ${rule.t} s`;
     case 'final': return `MIN. ${rule.minT} s A ${rule.minN} KULIČKY`;
   }
   return '';
@@ -1482,13 +1510,15 @@ function queue(b, rng) {
     labelX: (xa + xb) / 2, labelY: Math.min(ya, yb) - ceil - 60,
     entryX0: Math.min(xa, xa + s * entry), entryX1: Math.max(xa, xa + s * entry),
     spawn: { x: xa + s * 70, y: ya - 70 },
-    rule: queueRule(rng), launch: rng.chance(0.4) ? 'cannon' : 'roll', open: 0,
+    rule: queueRule(rng), launch: rng.pick(['cannon', 'stream', 'stream', 'roll']), open: 0,
+    tube: { x1: cx0, y1: ya + entry * slope - ceil / 2, x2: xb, y2: yb - ceil / 2, h: ceil / 2 - t / 2 + 2 },
     released: false, arrivals: [], releaseAt: null, firstT: null, lastCountT: null, lastCount: 0,
   };
   const gy0 = gate.position.y;
   b.kinematic.push({ body: gate, update: () => Body.setPosition(gate, { x: gate.position.x, y: gy0 - pen.open * (ceil + 26) }, true) });
   b.pens.push(pen);
   if (pen.launch === 'cannon') b.text('💥 DĚLO', xb - s * 70, yb + 40, '#ff8a1f');
+  if (pen.launch === 'stream') b.text('🎱 PO JEDNÉ', xb - s * 90, yb + 40, '#7dffc4');
   b.text('FRONTA', xa + s * 60, ya - ceil - 10, '#ffb627');
   return yb + 130;
 }
@@ -1545,8 +1575,35 @@ const SEGMENTS = {
   custom: { name: 'Vlastní sekce', fn: custom },
 };
 
+// místo pro výstup z chrliče: žádné těleso kolem a ne v úzkém / plynulém úseku
+function exitClear(b, B, secCheck = true) {
+  const sec = b.sections.find((q) => B.y >= q.y0 && B.y < q.y1);
+  if (secCheck && (!sec || sec.narrow || FLOW.includes(sec.key) || sec.key === 'queue' || sec.key === 'blackhole')) return false;
+  if (B.x < WALL + 50 || B.x > WORLD_W - WALL - 50) return false;
+  const pts = [[0, 0], [26, 0], [-26, 0], [0, -30], [0, 26], [18, 18], [-18, 18]].map(([dx, dy]) => ({ x: B.x + dx, y: B.y + dy }));
+  for (const o of b.bodies) {
+    if (o.kind === 'side' || o.bounds.max.y < B.y - 40 || o.bounds.min.y > B.y + 40) continue;
+    for (const part of o.parts.length > 1 ? o.parts.slice(1) : [o]) {
+      for (const p of pts) {
+        if (part.circleRadius ? Math.hypot(p.x - part.position.x, p.y - part.position.y) < part.circleRadius : Vertices.contains(part.vertices, p)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+function pickExit(b, rng, outs) {
+  for (const ob of rng.shuffle(outs)) {
+    for (let k = 0; k < 4; k++) {
+      const B = rampPoint(ob, rng.range(-0.25, 0.25) * ob.len, 62);
+      if (exitClear(b, B)) return B;
+    }
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------- tajné zóny
-function placeZones(b, rng, finishY, finishTop) {
+function placeZones(b, rng, finishY, finishTop, top0 = -640) {
   const cands = [];
   for (const body of b.bodies) {
     if (body.kind !== 'ramp' || !body.len) continue;
@@ -1561,7 +1618,8 @@ function placeZones(b, rng, finishY, finishTop) {
   const zones = [];
   const pool = rng.shuffle(cands);
   const want = [];
-  const nSecret = rng.chance(0.75) ? rng.int(1, 2) : 0, nTrap = rng.chance(0.75) ? rng.int(1, 2) : 0, nBoost = rng.int(2, 4);
+  const nSecret = rng.chance(0.75) ? rng.int(1, 2) : 0, nTrap = rng.chance(0.6) ? 1 : 0, nBoost = rng.int(2, 4), nLaunch = rng.int(1, 3);
+  for (let i = 0; i < nLaunch; i++) want.push('launch');
   for (let i = 0; i < nSecret; i++) want.push('secret');
   for (let i = 0; i < nTrap; i++) want.push('trap');
   for (let i = 0; i < nBoost; i++) want.push('boost');
@@ -1583,11 +1641,20 @@ function placeZones(b, rng, finishY, finishTop) {
       const lim = Math.min(y + 1700, pen ? pen.y0 - 180 : Infinity, finishTop - 450);
       const outs = b.bodies.filter((o) => o.kind === 'ramp' && o.len >= 220 && Math.abs(Math.tan(o.angle)) < 0.6 &&
         o.position.y > y + 450 && o.position.y < lim && !b.pens.some((p) => o.position.y > p.y0 - 60 && o.position.y < p.y1 + 40));
-      if (!outs.length) { z.kind = 'boost'; z.p = 1; zones.push(z); continue; }
-      const ob = rng.pick(outs);
-      const B = rampPoint(ob, rng.range(-0.2, 0.2) * ob.len, 62);
+      const B = pickExit(b, rng, outs);
+      if (!B) { z.kind = 'boost'; z.p = 1; zones.push(z); continue; }
       z.tunnel = makeTunnel({ x, y, a }, B, 'secret', 150);
       z.p = 0.08;
+    } else if (kind === 'launch') {
+      // pinballová past: vystřelí kuličku trubkou zpátky nahoru – o pár pater výš, ale ne před předchozí frontu
+      const pen = b.pens.filter((p) => p.y1 < y).pop();
+      const lo = Math.max(pen ? pen.y1 + 120 : top0 + 700, y - 1500);
+      const outs = b.bodies.filter((o) => o.kind === 'ramp' && o.len >= 220 && Math.abs(Math.tan(o.angle)) < 0.6 &&
+        o.position.y < y - 380 && o.position.y > lo && !b.pens.some((p) => o.position.y > p.y0 - 60 && o.position.y < p.y1 + 40));
+      const B = pickExit(b, rng, outs);
+      if (!B) { z.kind = 'boost'; z.p = 1; zones.push(z); continue; }
+      z.tunnel = makeLaunchTube({ x, y, a }, B);
+      z.p = 0.12;
     } else if (kind === 'trap') { z.p = 0.07; z.hold = rng.range(8, 12); }
     else z.p = 1;
     zones.push(z);
@@ -1658,10 +1725,14 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
   }
 
   // poslední fronta před cílem: přísnější pravidlo
-  if (b.pens.length && rng.chance(0.6)) b.pens[b.pens.length - 1].rule = { type: 'final', minT: rng.int(4, 5), minN: 3 };
+  // fronty čekají na čím dál méně kuliček: např. 16 kuliček a 3 fronty → 12, 8, 4
+  const P = b.pens.length;
+  b.pens.forEach((pen, k) => {
+    pen.rule = { type: 'countTimer', n: Math.max(2, Math.round(count * (P - k) / (P + 1))), t: rng.int(2, 4) };
+  });
 
   // tajné prvky na rampách: tajná chodba (propadne na další frontu), past (zdržení), zrychlovač
-  const zones = placeZones(b, rng, finishY, y0);
+  const zones = placeZones(b, rng, finishY, y0, top);
 
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
@@ -1671,7 +1742,7 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
   };
 }
 
-return { WORLD_W, WALL, MARBLE_R, TUNNEL_R, makeTunnel, tunnelAt, ruleText, FLOW, MAGIC, SEGMENTS, buildTrack };
+return { WORLD_W, WALL, MARBLE_R, TUNNEL_R, makeTunnel, tunnelAt, makeLaunchTube, ruleText, FLOW, MAGIC, SEGMENTS, buildTrack };
 })();
 
 __m['themes'] = (function () {

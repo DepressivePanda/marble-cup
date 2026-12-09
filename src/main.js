@@ -392,7 +392,10 @@ function processFeed() {
         break;
       }
       case 'release':
-        if (e.launch === 'cannon') {
+        if (e.launch === 'stream') {
+          say(`🎱 Fronta ${e.pen} pouští kuličky po jedné – první ${nm(e.leader)}.`, 'big');
+          banner(`🎱 PO JEDNÉ!<small>první ${esc(e.leader.team.name)}</small>`, '', 1800);
+        } else if (e.launch === 'cannon') {
           say(`💥 Dělo! Fronta ${e.pen} střílí kuličky ven – první ${nm(e.leader)}.`, 'big');
           banner(`💥 DĚLO STŘÍLÍ!<small>první ${esc(e.leader.team.name)}</small>`, '', 2000);
         } else {
@@ -410,6 +413,10 @@ function processFeed() {
       case 'trap':
         say(`🪤 ${nm(e.marble)} uvízla v pasti na ${Math.round(e.hold)} s!`, 'hot');
         banner(`🪤 PAST!<small>${esc(e.marble.team.name)} stojí ${Math.round(e.hold)} s</small>`, 'hot', 2400);
+        break;
+      case 'launch':
+        say(`🚀 ${nm(e.marble)} spadla do PINBALLOVÉ PASTI – pružina ji vystřelí zpátky nahoru!`, 'hot');
+        banner(`🚀 VÝSTŘEL ZPÁTKY!<small>${esc(e.marble.team.name)} letí o pár pater výš</small>`, 'hot', 2400);
         break;
       case 'trapOut':
         say(`🔓 ${nm(e.marble)} se dostala z pasti.`);
