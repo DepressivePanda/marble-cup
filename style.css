@@ -30,7 +30,7 @@ aside { width: 260px; padding: 12px; background: #121725; overflow-y: auto; }
 aside.left { width: 290px; border-right: 1px solid #263046; }
 aside.right { border-left: 1px solid #263046; }
 aside h3 { margin: 6px 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; color: #9aa6bf; display: flex; align-items: center; }
-.minirow { display: flex; gap: 10px; height: 46%; min-height: 220px; margin-bottom: 14px; }
+.minirow { display: flex; gap: 10px; height: 36%; min-height: 200px; margin-bottom: 14px; }
 #minimap { width: 90px; height: 100%; background: #0b0e15; border-radius: 6px; cursor: pointer; flex-shrink: 0; }
 .minirow .muted { text-align: left; margin-top: 0; }
 .muted { color: #6f7b94; font-size: 12px; margin-top: 8px; text-align: center; }
@@ -142,13 +142,13 @@ body.live label:has(#mapSelect), body.live label:has(#seedInput), body.live #edi
 #lightsHud b { color: #5fe08a; font-size: 20px; margin-left: 6px; letter-spacing: 1px; }
 
 /* oblíbení jezdci – rychlé přepínání kamery vpravo dole */
-#favBar {
-  position: absolute; right: 12px; bottom: 12px; z-index: 6; display: flex; flex-direction: column; gap: 4px; align-items: stretch;
-  background: rgba(10, 12, 20, 0.82); border: 1px solid #2c3750; border-radius: 12px; padding: 8px; max-width: 250px; max-height: 60%; overflow-y: auto;
-}
+#camBox { margin-bottom: 12px; }
+#camBox > label { margin-bottom: 8px; }
+#camBox > label select { flex: 1; }
+#favBar { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
 #favBar .fh { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #ffb627; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; padding: 0 2px 2px; }
 #favBar .fh label { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 400; gap: 3px; }
-#favBar button { text-align: left; display: flex; align-items: center; gap: 6px; padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#favBar button { width: 100%; text-align: left; display: flex; align-items: center; gap: 6px; padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #favBar button .flag { width: 16px; height: 16px; }
 #favBar kbd { font: 700 10px Segoe UI, sans-serif; background: #0d1018; border: 1px solid #3a4660; border-radius: 4px; padding: 0 4px; color: #9aa6bf; }
 #favBar button.active kbd { color: #111; border-color: #111; background: transparent; }

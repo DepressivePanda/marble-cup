@@ -19,7 +19,7 @@ const SIZES = {
 const sizes = { peg: 8, bumper: 26, spinner: 120, cross: 120, seesaw: 300 };
 const ICONS = {
   zigzag: '〰', pegs: '⁘', spinners: '✢', funnel: '⏷', bumpers: '⬤', pistons: '⇆', paddleWheel: '✺', seesaw: '⚖', split: '⑂',
-  serpentine: '🚂', tower: '🌀', tank: '🐟', blackhole: '🕳', portals: '🌀', orbit: '🪐', crystals: '💎', geysers: '⛲', rollers: '⦿', flippers: '🏓', fans: '🌬', magnet: '🧲',
+  serpentine: '🚂', tower: '🌀', tank: '🐟', blackhole: '🕳', portals: '🌀', orbit: '🪐', crystals: '💎', geysers: '⛲', wireRamp: '🎢', saucers: '🎯', dropTargets: '🎳', rollers: '⦿', flippers: '🏓', fans: '🌬', magnet: '🧲',
   pendulums: '🔨', drum: '◎', shelves: '☰', switcher: '⤨', threeWay: '⫚', gates: '🚦', sieve: '▦', scale: '⚖️', queue: '⏸', random: '🎲', custom: '✏️',
 };
 const DESCS = {
@@ -37,6 +37,9 @@ const DESCS = {
   blackhole: 'Černá díra – vtáhne kuličku, nechá ji kroužit a vyplivne níž.', portals: 'Portály – kouzelné brány na rampách se v intervalech otevírají, kulička propadne do bočního tunelu a vypadne z chrliče o pár pater níž.',
   orbit: 'Oběžnice – planety kroužící kolem slunce odpalují kuličky.', crystals: 'Krystalové terče – rozbitné terče v mezeře podlahy, po chvíli dorostou.',
   geysers: 'Gejzíry – průduchy na rampách v intervalech vystřelí kuličky vzhůru.',
+  wireRamp: 'Looping – drátěná pinballová rampa se smyčkou, kuličky ji projedou jedna za druhou.',
+  saucers: 'Pinballové jamky – kulička zapadne, jamka se roztočí a vykopne ji obloukem dál.',
+  dropTargets: 'Padací terče – náraz terč srazí, sražená banka se po chvíli zvedne.',
   rollers: 'Válce – poháněné válce, mezerami propadnou malé kuličky.', flippers: 'Plácačky – pinballové páky odpalují kuličky zpět.',
   fans: 'Větrníky – boční vítr, kapsy u stěn.', magnet: 'Magnet – elektromagnet v intervalech přitahuje kuličky.',
 };

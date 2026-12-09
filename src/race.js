@@ -102,6 +102,7 @@ export class Race {
       const base = perf ? 0.34 - 0.2 * perf.accel : 0.24;
       m.react = this.qual ? 0.15 : m.risky ? 0.05 + gauss(rng) * 0.05 * (1.15 - 0.6 * exp) : base + rng.range(0, 0.14);
       // skok po výstřelu: riskující kulička zezadu se pokusí přeskočit kus pole (zisk 3–8 míst), může se ale ulít
+      if (!this.qual && slot.lane > 0) m.react += 0.6 * slot.lane; // vyšší plošina startuje o kousek později
       if (m.risky && i >= 2 && m.react >= 0) m.leapPlan = { gain: Math.min(i, rng.int(3, 8)), ok: rng.chance(0.42 + 0.45 * exp), h: rng.range(105, 150) };
       body.marble = m;
       return m;
@@ -132,6 +133,12 @@ export class Race {
         marble.lastSpark = this.time;
         const c = pair.collision.supports && pair.collision.supports[0];
         if (c) this.events.push({ type: 'spark', x: c.x, y: c.y, nx: -pair.collision.normal.x, ny: -pair.collision.normal.y, f: Math.min(1, (sp - 3) / 3) });
+      }
+      if (other.kind === 'droptarget' && !other.down && marble.marble) {
+        other.down = true; other.collisionFilter.mask = 0; other.bank.last = marble.marble;
+        this.events.push({ type: 'dropHit', x: other.base.x, y: other.base.y, hue: other.bank.hue });
+        this.addScore(marble.marble, 250, other.base.x, other.base.y - 40);
+        continue;
       }
       if (other.kind === 'bumper') {
         const dx = marble.position.x - other.position.x, dy = marble.position.y - other.position.y;
@@ -264,6 +271,68 @@ export class Race {
     }
   }
 
+  // ---------------------------------------------------------------- pinballové prvky: looping, jamky, padací terče
+  updatePinball(dt) {
+    const tr = this.track, t = this.time;
+    for (const tn of tr.wires || []) {
+      const S = tn.sensor;
+      for (const m of this.marbles) {
+        if (m.finished || m.tunnel || m.trapped || m.captured || m.held || m.wireOf === tn) continue;
+        const p = m.body.position;
+        if (p.x >= S.x0 && p.x <= S.x1 && p.y >= S.y0 && p.y <= S.y1) { m.wireOf = tn; this.enterTunnel(m, tn); tn.flash = 1; }
+      }
+    }
+    for (const sc of tr.saucers || []) {
+      sc.flash = Math.max(0, sc.flash - dt * 2);
+      const m = sc.busy;
+      if (m) {
+        const b = m.body;
+        sc.spin += dt * (6 + 14 * Math.min(1, (t - sc.t0) / (sc.until - sc.t0)));
+        Body.setPosition(b, { x: sc.x + sc.nx * (m.r - 3), y: sc.y + sc.ny * (m.r - 3) }); Body.setVelocity(b, { x: 0, y: 0 });
+        m.lastProgress = t; m.roll += 0.3;
+        if (t < sc.until) continue;
+        // vykopnutí: obloukem nahoru a z kopce
+        sc.busy = null; sc.cool = t + 0.7; sc.flash = 1;
+        b.collisionFilter.mask = 0xFFFFFFFF;
+        const kv = this.rng.range(3.4, 4.4);
+        b.positionPrev.x = b.position.x - (sc.dx * kv * 0.8 + sc.nx * kv * 0.7);
+        b.positionPrev.y = b.position.y - (sc.dy * kv * 0.8 + sc.ny * kv * 0.7);
+        m.kickUntil = t + 0.6; m.saucer = null;
+        this.events.push({ type: 'kickout', x: sc.x, y: sc.y, nx: sc.nx, ny: sc.ny });
+        this.addScore(m, 500, sc.x, sc.y - 50);
+        continue;
+      }
+      if (t < sc.cool) continue;
+      for (const o of this.marbles) {
+        if (o.finished || o.tunnel || o.trapped || o.captured || o.held || o.saucer || o.air) continue;
+        const p = o.body.position;
+        const cx = sc.x + sc.nx * o.r, cy = sc.y + sc.ny * o.r;
+        if ((p.x - cx) ** 2 + (p.y - cy) ** 2 > 15 * 15) continue;
+        sc.busy = o; sc.t0 = t; sc.until = t + this.rng.range(sc.hold[0], sc.hold[1]); sc.hits++;
+        o.saucer = sc; o.body.collisionFilter.mask = 0;
+        this.events.push({ type: 'saucerIn', x: sc.x, y: sc.y });
+        break;
+      }
+    }
+    for (const bank of tr.drops || []) {
+      if (bank.downAll == null && bank.targets.every((tg) => tg.down)) {
+        bank.downAll = t; bank.flash = 1;
+        if (bank.last) this.addScore(bank.last, 1500, bank.targets[1].base.x, bank.targets[1].base.y - 60);
+        this.events.push({ type: 'bankDown', x: bank.targets[1].base.x, y: bank.targets[1].base.y, hue: bank.hue });
+      }
+      if (bank.flash) bank.flash = Math.max(0, bank.flash - dt * 0.8);
+      if (bank.downAll != null && t - bank.downAll > 2.6) {
+        // zvednout banku, až nad terči nikdo není
+        const clear = bank.targets.every((tg) => !this.marbles.some((m) => Math.hypot(m.body.position.x - tg.base.x, m.body.position.y - tg.base.y) < m.r + 22));
+        if (clear) {
+          for (const tg of bank.targets) { tg.down = false; tg.collisionFilter.mask = 0xFFFFFFFF; }
+          bank.downAll = null;
+          this.events.push({ type: 'bankUp', x: bank.targets[1].base.x, y: bank.targets[1].base.y, hue: bank.hue });
+        }
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- boční tunely
   enterTunnel(m, tn) {
     const b = m.body;
@@ -292,7 +361,12 @@ export class Race {
       // trubka je skloněná dolů – kulička zrychluje (px za krok), ale nepředjede kuličku před sebou;
       // vystřelená kulička nahoru zpomaluje, za vrcholem zase zrychlí
       if (tn.kind === 'launch' && c.s < tn.peakS) c.v = Math.max(2.6, c.v - dt * 2.4);
-      else c.v = Math.min(3.6, c.v + dt * 2.2);
+      else if (tn.kind === 'wire' || tn.kind === 'coil') {
+        // drátěná rampa / šroubovice: z kopce zrychluje, do loopingu zpomaluje
+        const q0 = tunnelAt(tn, c.s), q1 = tunnelAt(tn, c.s + 6);
+        const sl = (q1.y - q0.y) / 6;
+        c.v = Math.max(tn.kind === 'wire' ? 2.4 : 2.2, Math.min(tn.kind === 'wire' ? 5.4 : 4.2, c.v + sl * dt * 7));
+      } else c.v = Math.min(3.6, c.v + dt * 2.2);
       let s = c.s + c.v;
       const ahead = inside.slice(0, i).find((o) => o.tunnel && o.tunnel.tn === tn);
       if (ahead) s = Math.min(s, ahead.tunnel.s - (ahead.r + m.r + 2));
@@ -313,6 +387,7 @@ export class Race {
       if (tn.kind === 'portal') this.addScore(m, 300, tn.bx, tn.by - 40);
       else if (tn.kind === 'secret') this.addScore(m, 500, tn.bx, tn.by - 40);
       else if (tn.kind === 'launch') this.addScore(m, 750, tn.bx, tn.by - 40);
+      else if (tn.kind === 'wire') this.addScore(m, 400, tn.bx, tn.by - 40);
     }
   }
 
@@ -339,12 +414,12 @@ export class Race {
         const others = this.marbles.filter((o) => o !== m && !o.pit);
         const clear = others.every((o) => !o.held && !o.air && (!o.onGrid || o.body.position.x > m.holdPos.x + 160));
         if (this.time > 0.6 && clear) { m.pitClearT ??= this.time; }
-        if (m.pitClearT != null && this.time >= m.pitClearT + 0.5 + m.pitIdx * 0.35) {
+        if (m.pitClearT != null && this.time >= m.pitClearT + 0.6 + m.pitIdx * 0.55) {
+          // garáž kuličku vyhodí obloukem na plošinu – až za celým polem
           m.held = false; m.pit = false;
-          b.collisionFilter.mask = m.maskSave ?? -1;
-          const ln = this.track.grid.lanes[m.lane];
-          const k = 0.5 / Math.hypot(1, ln.slope);
-          b.positionPrev.x = b.position.x - k; b.positionPrev.y = b.position.y - k * ln.slope;
+          const land = this.track.grid.pit.land;
+          m.air = { t0: this.time, dur: 0.7, from: { x: b.position.x, y: b.position.y }, to: { x: land.x, y: land.y - (m.r - 20), vx: 1.1, vy: 0.13 }, gain: 0, ok: true, h: 70, tries: 9, pitThrow: true };
+          this.track.grid.pit.throwT = this.time;
           this.events.push({ type: 'pitOut', marble: m, x: b.position.x, y: b.position.y });
           this.feed.push({ type: 'pitOut', marble: m });
           continue;
@@ -376,10 +451,10 @@ export class Race {
   toPit(m) {
     const gr = this.track.grid, b = m.body;
     const k = this.marbles.filter((o) => o.pitIdx != null).length;
-    const ln = gr.lanes[gr.pit.lane];
-    const x = gr.pit.x + k * (m.r * 2 + 6);
+    // garáž (box) vlevo nad plošinou: kuličky v ní stojí vedle sebe
+    const x = gr.pit.x + (k % 3) * (m.r * 2 + 4) - (m.r * 2 + 4), y = gr.pit.y - Math.floor(k / 3) * (m.r * 2 + 2);
     m.pit = true; m.pitIdx = k; m.held = true; m.lane = gr.pit.lane; m.air = null;
-    m.holdPos = { x, y: ln.yf - (ln.xf - x) * ln.slope - 9 - m.r - 0.5 };
+    m.holdPos = { x, y };
     m.maskSave ??= b.collisionFilter.mask;
     b.collisionFilter.mask = 0;
     m.kslot = 900 + k;
@@ -439,7 +514,7 @@ export class Race {
         this.toPit(m);
         return;
       }
-    } else {
+    } else if (!a.pitThrow) {
       const tg = this.leapTarget(m);
       if (tg) a.to = tg;
     }
@@ -464,6 +539,7 @@ export class Race {
     b.collisionFilter.mask = m.maskSave ?? -1;
     const tv = a.to && a.to.vx != null ? a.to : { vx: 0.8, vy: 0.1 };
     Body.setVelocity(b, { x: tv.vx, y: tv.vy });
+    if (a.pitThrow) { this.events.push({ type: 'leapLand', marble: m, x, y }); return; }
     if (a.to?.t) {
       const t = a.to.t;
       m.kslot = t.kslot - 0.5;
@@ -492,6 +568,7 @@ export class Race {
     this.updateRollers();
     this.updateFields();
     this.updateMagic(dt);
+    this.updatePinball(dt);
     Engine.update(this.engine, STEP_MS);
     this.time += dt;
     this.steps++;
@@ -636,6 +713,15 @@ export class Race {
           const p = m.body.position;
           if (p.x >= pen.x0 - 5 && p.x <= pen.x1 + 5 && p.y >= pen.y0 && p.y <= pen.y1) { m.pens.add(i); this.onPenArrival(m, i); }
         }
+        // za bránou stočená tuba: kulička, která projede bránou, do ní vjede
+        if (pen.coil) {
+          const sn = { x0: Math.min(pen.gx + pen.s * 2, pen.gx + pen.s * 46), x1: Math.max(pen.gx + pen.s * 2, pen.gx + pen.s * 46), y0: pen.gy - 46, y1: pen.gy + 40 };
+          for (const m of racing) {
+            if (m.penHold || m.coilOf === pen) continue;
+            const p = m.body.position;
+            if (p.x >= sn.x0 && p.x <= sn.x1 && p.y >= sn.y0 && p.y <= sn.y1) { m.coilOf = pen; this.enterTunnel(m, pen.coil); }
+          }
+        }
         // „po jedné": držené kuličky pouští brána jednu po druhé
         if (pen.stream && pen.stream.length) {
           for (const m of pen.stream) { Body.setPosition(m.body, m.penHold); Body.setVelocity(m.body, { x: 0, y: 0 }); m.lastProgress = this.time; }
@@ -646,7 +732,7 @@ export class Race {
             m.kickUntil = this.time + 0.4;
             pen.lastOut = this.time; pen.outCount = (pen.outCount || 0) + 1;
             this.events.push({ type: 'streamOut', x: pen.gx, y: pen.gy, s: pen.s, marble: m });
-            pen.nextShot = this.time + this.rng.range(0.55, 0.85);
+            pen.nextShot = this.time + this.rng.range(0.2, 0.3);
           }
         }
         if (pen.shots && pen.shots.length && this.time >= pen.nextShot) {
@@ -713,7 +799,7 @@ export class Race {
         else if (pen.launch === 'stream') {
           pen.stream = lane;
           for (const m of lane) m.penHold = { x: m.body.position.x, y: m.body.position.y };
-          pen.nextShot = this.time + 0.45;
+          pen.nextShot = this.time + 0.3;
         }
         else if (lane[0]) lane[0].body.positionPrev.x = lane[0].body.position.x - pen.s * 0.6;
         this.updateOrder();
@@ -870,7 +956,7 @@ export class Race {
           this.feed.push({ type: 'launch', marble: m });
         } else if (z.kind === 'trap') {
           b.collisionFilter.mask = 0;
-          m.trapped = { until: this.time + z.hold, zone: z, pos: { x: z.x - z.nx * 2, y: z.y - z.ny * 2 }, hold: z.hold };
+          m.trapped = { until: this.time + z.hold, zone: z, pos: { x: z.x - z.nx * 2, y: z.y - z.ny * 2 }, hold: z.hold, t0: this.time };
           this.feed.push({ type: 'trap', marble: m, hold: z.hold });
         }
         break;

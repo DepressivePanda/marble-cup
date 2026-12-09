@@ -57,6 +57,7 @@ const OBST_W = {
   relay: { stamina: 0.4, accel: 0.4 },
   blackhole: { luck: 1, stamina: 0.2 }, portals: { luck: 1, speed: 0.3 }, orbit: { technique: 0.5, luck: 0.6 }, crystals: { racecraft: 0.6, accel: 0.4 }, geysers: { technique: 0.4, luck: 0.7 },
   serpentine: { speed: 0.6, stamina: 0.3 }, tower: { speed: 0.4, technique: 0.3 }, tank: { stamina: 0.3 },
+  wireRamp: { speed: 0.7, stamina: 0.3 }, saucers: { luck: 0.8, accel: 0.4 }, dropTargets: { racecraft: 0.6, accel: 0.5 },
   rollers: { speed: 0.6, technique: 0.4 }, flippers: { luck: 1, racecraft: 0.3 }, fans: { technique: 0.5, luck: 0.5 }, magnet: { accel: 0.6, luck: 0.5 },
 };
 

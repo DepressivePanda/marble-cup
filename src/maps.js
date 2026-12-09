@@ -40,20 +40,24 @@
 //   orbit       – Oběžnice: planety kroužící kolem slunce odpalují kuličky
 //   crystals    – Krystalové terče: rozbitné terče v mezeře podlahy, po chvíli dorostou
 //   gejzíry     – geysers: průduchy na rampách vystřelí kuličky vzhůru
+// Pinballové prvky:
+//   wireRamp    – Looping: drátěná rampa se smyčkou, kuličky ji projedou jedna za druhou
+//   saucers     – Pinballové jamky: kulička zapadne, jamka se roztočí a vykopne ji
+//   dropTargets – Padací terče: náraz terč srazí, celá banka se zvedne
 // Prostředí (theme): space, forest, ocean, volcano, ice – viz src/themes.js
 // Speciální:
 //   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
 //   random      – náhodná překážka
 //   { type: 'custom', height, items: [...] } – ručně nakreslená sekce z editoru
 
-import { FLOW, MAGIC } from './track.js';
+import { FLOW, MAGIC, PINBALL } from './track.js';
 import { THEMES } from './themes.js';
 
 export const ALL = [
   'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
   'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates', 'sieve', 'scale',
   'rollers', 'flippers', 'fans', 'magnet',
-  ...MAGIC,
+  ...MAGIC, ...PINBALL,
 ];
 
 // Mapy prostředí: každý svět má vlastní výběr překážek, vzhled, pozadí i názvy úseků.

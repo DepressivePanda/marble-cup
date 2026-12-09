@@ -16,6 +16,7 @@ export const STYLE = {
   bumper:  { fill: '#ff2f7d', hi: '#ffd0e3', lo: '#8a0f3e', stroke: '#ff9cc4' },
   spinner: { fill: '#ff8a1f', hi: '#ffd29e', lo: '#a34c00', stroke: '#5c2b00' },
   piston:  { fill: '#1fc39a', hi: '#a6ffe6', lo: '#0b6b52', stroke: '#063d2f' },
+  droptarget: { fill: '#ffd24a', hi: '#fff6cc', lo: '#9a6a00', stroke: '#3a2600' },
   seesaw:  { fill: '#a46cff', hi: '#e6d6ff', lo: '#5a2fb0', stroke: '#2f1666' },
   gate:    { fill: '#ffb627', hi: '#fff', lo: '#a86a00', stroke: '#3a2600', hazard: true },
   kicker:  { fill: '#ff2f7d', hi: '#ffd0e3', lo: '#8a0f3e', stroke: '#ff9cc4' },
@@ -533,8 +534,15 @@ export class Renderer {
     // pohyblivá tělesa
     const all = this.movingBodies.slice();
     for (const body of all) {
+      if (!body.mach || body.removed || body.bounds.max.y < viewTop - 120 || body.bounds.min.y > viewBot + 120) continue;
+      this.drawMachinery(body, true);
+    }
+    this.drawPinball(viewTop, viewBot);
+    for (const body of all) {
       if (body.removed || body.bounds.max.y < viewTop || body.bounds.min.y > viewBot) continue;
       if (body.kind === 'roller') continue;
+      if (body.kind === 'droptarget') { this.drawDropTarget(body); continue; }
+      if (body.mach) { drawBody(ctx, body, 'cheap', 1, this.style, this.theme); this.drawMachinery(body, false); continue; }
       if (body.kind === 'planet') { this.drawPlanet(body); continue; }
       if (body.kind === 'crystal') { if (!body.broken) this.drawCrystal(body); continue; }
       drawBody(ctx, body, 'cheap', 1, this.style, this.theme);
@@ -773,29 +781,14 @@ export class Renderer {
     if (gr.lightsY > viewBot || gr.lanes[0].yf + 60 < viewTop) return;
     // kolíky před drženými kuličkami
     for (const m of race.marbles) {
-      if (!m.held) continue;
+      if (!m.held || m.pit) continue;
       const ln = gr.lanes[m.lane];
       const px = m.holdPos.x + m.r + 6, py = ln.yf - (ln.xf - px) * ln.slope - 9;
       ctx.fillStyle = '#ffb627'; roundRect(ctx, px - 3, py - 22, 6, 22, 3); ctx.fill();
       ctx.fillStyle = '#fff3c4'; ctx.fillRect(px - 1.5, py - 20, 1.5, 16);
     }
-    // box za koncem pole: odsud startuje, kdo ulil start
-    if (gr.pit && !race.qual) {
-      const ln = gr.lanes[gr.pit.lane];
-      const bx0 = gr.pit.x - 30, bx1 = gr.pit.x + 130;
-      const sy = (x) => ln.yf - (ln.xf - x) * ln.slope - 9;
-      const inPit = race.marbles.some((m) => m.pit);
-      ctx.save();
-      ctx.strokeStyle = inPit ? '#ff5a5a' : 'rgba(255,255,255,0.35)'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
-      ctx.beginPath(); ctx.moveTo(bx0, sy(bx0)); ctx.lineTo(bx0, sy(bx0) - 64); ctx.lineTo(bx1, sy(bx1) - 64); ctx.lineTo(bx1, sy(bx1)); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = inPit ? 'rgba(255,60,60,0.16)' : 'rgba(255,255,255,0.05)';
-      ctx.beginPath(); ctx.moveTo(bx0, sy(bx0)); ctx.lineTo(bx0, sy(bx0) - 64); ctx.lineTo(bx1, sy(bx1) - 64); ctx.lineTo(bx1, sy(bx1)); ctx.closePath(); ctx.fill();
-      ctx.font = '900 15px Segoe UI, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillStyle = inPit ? '#ff8a8a' : 'rgba(255,255,255,0.55)';
-      ctx.fillText('BOX', (bx0 + bx1) / 2, sy((bx0 + bx1) / 2) - 72);
-      ctx.restore();
-    }
+    // box: garáž nad začátkem plošiny
+    if (gr.pit && !race.qual) this.drawGarage(gr, race);
     // světelná rampa
     const n = race.lights.n, on = race.lightsOn(), t = race.time;
     const cx = WORLD_W / 2, y = gr.lightsY, gap = 74;
@@ -1068,6 +1061,8 @@ export class Renderer {
     if (tn.kind === 'secret') return this.theme?.c.rampGlow || '#5dffb0';
     if (tn.kind === 'well') return this.theme?.c.accent || '#b9a4ff';
     if (tn.kind === 'launch') return this.theme?.c.bumper || '#ff3fb4';
+    if (tn.kind === 'coil') return this.theme?.c.rampGlow || '#5fffa0';
+    if (tn.kind === 'wire') return this.theme?.c.chase || '#9fe3ff';
     return `hsl(${tn.hue},95%,62%)`;
   }
 
@@ -1076,6 +1071,8 @@ export class Renderer {
     if (!this._tunnels || this._tunnelsFor !== tr) {
       this._tunnelsFor = tr;
       const list = tr.portals.slice();
+      for (const w of tr.wires || []) list.push(w);
+      for (const pen of tr.pens) if (pen.coil) list.push(pen.coil);
       for (const z of tr.zones) if (z.tunnel) { z.tunnel.zone = z; list.push(z.tunnel); }
       // krátká trubka z černé díry k jejímu chrliči
       for (const wl of tr.wells) {
@@ -1118,6 +1115,22 @@ export class Renderer {
     }
     let y0 = Infinity, y1 = -Infinity;
     for (const p of P) { y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+    // drátěná rampa: dvě kolejnice a příčky (konzistentní normála, bez otáčení ke světlu)
+    if (tn.kind === 'wire') {
+      const ra = [], rb = [], ties = [];
+      P.forEach((p, i) => {
+        const a = P[Math.max(0, i - 1)], b2 = P[Math.min(P.length - 1, i + 1)];
+        const tx = b2.x - a.x, ty = b2.y - a.y, l = Math.hypot(tx, ty) || 1;
+        const nx = -ty / l, ny = tx / l;
+        ra.push({ x: p.x + nx * R * 0.78, y: p.y + ny * R * 0.78 }); rb.push({ x: p.x - nx * R * 0.78, y: p.y - ny * R * 0.78 });
+      });
+      for (let sv = 10; sv < tn.len; sv += 24) {
+        const q = tunnelAt(tn, sv), q2 = tunnelAt(tn, sv + 2);
+        const tx = q2.x - q.x, ty = q2.y - q.y, l = Math.hypot(tx, ty) || 1;
+        ties.push({ x: q.x, y: q.y, nx: -ty / l, ny: tx / l });
+      }
+      Object.assign(tn, { ra, rb, ties });
+    }
     Object.assign(tn, { hi, lo, bands, y0: y0 - 80, y1: y1 + 80 });
   }
 
@@ -1136,6 +1149,7 @@ export class Renderer {
       }
       const col = this.tunnelColor(tn);
       ctx.globalAlpha = vis;
+      if (tn.kind === 'wire') { this.drawWire(tn, col, t, front, viewTop, viewBot, realDt); continue; }
       if (!front) {
         // stín, okraj trubky a tmavé nitro
         ctx.save(); ctx.translate(9, 14); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = R * 2 + 10; line(P); ctx.stroke(); ctx.restore();
@@ -1176,6 +1190,262 @@ export class Renderer {
         tn.flash = Math.max(0, (tn.flash || 0) - realDt * 2.5);
       }
     }
+    ctx.restore();
+  }
+
+  // drátěná pinballová rampa s loopingem: chromové kolejnice, příčky, běžící světla
+  drawWire(tn, col, t, front, viewTop, viewBot, realDt) {
+    const ctx = this.ctx;
+    const line = (pts) => { ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); };
+    if (!front) {
+      ctx.save(); ctx.translate(8, 13); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 5; line(tn.ra); ctx.stroke(); line(tn.rb); ctx.stroke(); ctx.restore();
+      // zadní kolejnice + příčky
+      ctx.strokeStyle = '#59647f'; ctx.lineWidth = 3; line(tn.rb); ctx.stroke();
+      ctx.lineCap = 'round';
+      for (const q of tn.ties) {
+        if (q.y < viewTop - 30 || q.y > viewBot + 30) continue;
+        const e = TUNNEL_R * 0.82;
+        ctx.strokeStyle = '#3c4458'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(q.x - q.nx * e, q.y - q.ny * e); ctx.lineTo(q.x + q.nx * e, q.y + q.ny * e); ctx.stroke();
+      }
+      // vstupní kroužek s nápisem
+      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+      ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.shadowColor = col; ctx.shadowBlur = 10 + 10 * (tn.flash || pulse);
+      ctx.beginPath(); ctx.ellipse(tn.ax, tn.ay - 6, 30, 9, 0, 0, TAU); ctx.stroke(); ctx.shadowBlur = 0;
+      // sloupek loopingu
+      if (tn.loopC) {
+        const c = tn.loopC;
+        const g = ctx.createLinearGradient(c.x - 8, 0, c.x + 8, 0); g.addColorStop(0, '#4e5872'); g.addColorStop(0.5, '#e8ecf5'); g.addColorStop(1, '#4e5872');
+        ctx.fillStyle = g; ctx.fillRect(c.x - 6, c.y, 12, c.r + 6);
+        ctx.fillStyle = '#2a3046'; roundRect(ctx, c.x - 26, c.y + c.r + 4, 52, 12, 5); ctx.fill();
+      }
+      return;
+    }
+    // přední kolejnice (chrom) a běžící světélka
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#2a3046'; ctx.lineWidth = 5.5; line(tn.ra); ctx.stroke();
+    ctx.strokeStyle = '#dfe6f5'; ctx.lineWidth = 3; line(tn.ra); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.7; ctx.lineWidth = 1.2; line(tn.ra); ctx.stroke(); ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = col;
+    for (let sv = (t * 420) % 60; sv < tn.len; sv += 60) {
+      const q = tunnelAt(tn, sv);
+      if (q.y < viewTop || q.y > viewBot) continue;
+      ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, TAU); ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
+    tn.flash = Math.max(0, (tn.flash || 0) - realDt * 2.5);
+  }
+
+  // hydraulika a světla u pohyblivých plošin (písty) a dvířek (semafory) – kreslí se pod tělesem
+  drawMachinery(body, under) {
+    const ctx = this.ctx, mc = body.mach, t = this.race.time;
+    if (mc.type === 'piston') {
+      const p = body.position, hl = mc.len / 2;
+      const ca = Math.cos(body.angle), sa = Math.sin(body.angle);
+      const vx = p.x - (body.lastX ?? p.x); body.lastX = p.x;
+      if (under) {
+        // vodicí kolejnice (drážka) celé dráhy plošiny
+        const xa = mc.x0 - mc.amp - hl, xb = mc.x0 + mc.amp + hl, yy = mc.y + 22;
+        ctx.fillStyle = 'rgba(0,0,0,0.45)'; roundRect(ctx, xa, yy - 4, xb - xa, 10, 5); ctx.fill();
+        ctx.fillStyle = '#2a3046'; roundRect(ctx, xa, yy - 6, xb - xa, 8, 4); ctx.fill();
+        ctx.fillStyle = '#7c8aab'; for (let x = xa + 14; x < xb - 8; x += 46) { ctx.beginPath(); ctx.arc(x, yy - 2, 2, 0, TAU); ctx.fill(); }
+        // vozík pod plošinou
+        ctx.fillStyle = '#3b4560'; roundRect(ctx, p.x - 26, yy - 16, 52, 12, 4); ctx.fill();
+        for (const k of [-1, 1]) {
+          const wx = p.x + k * 17, rot = p.x / 7;
+          ctx.fillStyle = '#c9cfdd'; ctx.beginPath(); ctx.arc(wx, yy - 2, 6, 0, TAU); ctx.fill();
+          ctx.strokeStyle = '#4e5872'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(wx + Math.cos(rot) * 5, yy - 2 + Math.sin(rot) * 5); ctx.lineTo(wx - Math.cos(rot) * 5, yy - 2 - Math.sin(rot) * 5); ctx.stroke();
+        }
+        // podpěra vozík → plošina
+        ctx.fillStyle = '#59647f'; ctx.fillRect(p.x - 4, p.y, 8, yy - 16 - p.y);
+        // hydraulický válec od stěny
+        const wallX = mc.wall < 0 ? WALL : WORLD_W - WALL;
+        const endX = p.x - mc.wall * (hl - 10) * ca, endY = p.y - mc.wall * (hl - 10) * sa + 4;
+        const midX = wallX + (endX - wallX) * 0.45, midY = mc.y + (endY - mc.y) * 0.45;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#2a3046'; ctx.lineWidth = 15; ctx.beginPath(); ctx.moveTo(wallX, mc.y); ctx.lineTo(midX, midY); ctx.stroke();
+        const cg = ctx.createLinearGradient(0, mc.y - 7, 0, mc.y + 7); cg.addColorStop(0, '#9aa6c4'); cg.addColorStop(0.5, '#e0e6f4'); cg.addColorStop(1, '#4e5872');
+        ctx.strokeStyle = cg; ctx.lineWidth = 11; ctx.beginPath(); ctx.moveTo(wallX, mc.y); ctx.lineTo(midX, midY); ctx.stroke();
+        ctx.strokeStyle = '#f2f5fb'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(midX, midY); ctx.lineTo(endX, endY); ctx.stroke();
+        ctx.fillStyle = '#ffb627'; ctx.beginPath(); ctx.arc(endX, endY, 4.5, 0, TAU); ctx.fill();
+        // skříň s kontrolkou u stěny
+        const hx = mc.wall < 0 ? WALL : WORLD_W - WALL - 26;
+        ctx.fillStyle = '#1b2133'; roundRect(ctx, hx, mc.y - 20, 26, 40, 5); ctx.fill();
+        ctx.strokeStyle = '#4e5872'; ctx.lineWidth = 1.5; ctx.stroke();
+        const moving = Math.abs(vx) > 0.15;
+        const lc = moving ? (Math.sin(t * 16) > 0 ? '#ffb627' : '#5a3a00') : '#3dff7a';
+        ctx.fillStyle = lc; ctx.shadowColor = lc; ctx.shadowBlur = 10; ctx.beginPath(); ctx.arc(hx + 13, mc.y - 9, 4.5, 0, TAU); ctx.fill(); ctx.shadowBlur = 0;
+        return;
+      }
+      // přes plošinu: výstražné LED na koncích, šipka směru pohybu
+      for (const k of [-1, 1]) {
+        const ex = p.x + k * (hl - 12) * ca, ey = p.y + k * (hl - 12) * sa;
+        const on = Math.sin(t * 8 + k) > 0;
+        ctx.fillStyle = on ? '#fff3b0' : '#7a5a10'; ctx.shadowColor = '#ffb627'; ctx.shadowBlur = on ? 10 : 0;
+        ctx.beginPath(); ctx.arc(ex, ey - 1, 3, 0, TAU); ctx.fill(); ctx.shadowBlur = 0;
+      }
+      if (Math.abs(vx) > 0.2) {
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(body.angle); ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        const d = Math.sign(vx);
+        for (let k = 0; k < 3; k++) { const x = -18 + k * 12; ctx.beginPath(); ctx.moveTo(x - d * 3, -4); ctx.lineTo(x + d * 3, 0); ctx.lineTo(x - d * 3, 4); ctx.closePath(); ctx.fill(); }
+        ctx.restore();
+      }
+      return;
+    }
+    if (mc.type === 'door') {
+      const p = body.position;
+      const open = Math.max(0, Math.min(1, ((p.x - mc.x0) * mc.s) / mc.retract));
+      if (!under) {
+        // LED na špičce dvířek: červená zavřeno, zelená otevřeno, oranžová v pohybu
+        const hl = Math.abs(mc.xEnd - mc.xWall) / 2 - 8;
+        const tx = p.x - mc.s * Math.cos(body.angle) * hl, ty = p.y - mc.s * Math.sin(body.angle) * hl;
+        const c = open > 0.95 ? '#3dff7a' : open < 0.05 ? '#ff3b3b' : '#ffb627';
+        ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 12;
+        ctx.beginPath(); ctx.arc(tx, ty, 4, 0, TAU); ctx.fill(); ctx.shadowBlur = 0;
+        return;
+      }
+      // semafor ve skříni: zelená = otevřeno, červená = zavřeno, oranžová bliká při pohybu
+      const hx = mc.s < 0 ? WALL + 2 : WORLD_W - WALL - 30;
+      const hy = mc.y0 - 64;
+      ctx.fillStyle = '#12151f'; roundRect(ctx, hx, hy, 28, 56, 7); ctx.fill();
+      ctx.strokeStyle = '#3b4560'; ctx.lineWidth = 2; ctx.stroke();
+      const moving = open > 0.05 && open < 0.95;
+      const lamps = [['#ff3b3b', open < 0.05], ['#ffb627', moving && Math.sin(t * 18) > 0], ['#3dff7a', open >= 0.95]];
+      lamps.forEach(([c, on], k) => {
+        ctx.fillStyle = on ? c : '#22252e'; ctx.shadowColor = c; ctx.shadowBlur = on ? 14 : 0;
+        ctx.beginPath(); ctx.arc(hx + 14, hy + 11 + k * 17, 6, 0, TAU); ctx.fill();
+      });
+      ctx.shadowBlur = 0;
+    }
+  }
+
+  // pinballové jamky a padací terče
+  drawPinball(viewTop, viewBot) {
+    const ctx = this.ctx, tr = this.race.track, t = this.race.time;
+    for (const sc of tr.saucers || []) {
+      if (sc.y < viewTop - 60 || sc.y > viewBot + 60) continue;
+      const a = Math.atan2(sc.ny, sc.nx) + Math.PI / 2;
+      ctx.save(); ctx.translate(sc.x, sc.y); ctx.rotate(a);
+      // díra v rampě
+      const hg = ctx.createRadialGradient(0, 2, 2, 0, 2, 30);
+      hg.addColorStop(0, '#000'); hg.addColorStop(0.75, '#090b14'); hg.addColorStop(1, '#ffb627');
+      ctx.fillStyle = hg; ctx.beginPath(); ctx.ellipse(0, 1, 28, 8, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#e8ecf5'; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(0, 0, 28, 8, 0, Math.PI, TAU); ctx.stroke();
+      // kupole za jamkou (kryt vykopávače) s věncem světel – v klidu pomalu běží, s kuličkou se roztočí
+      const busy = !!sc.busy, n = 11;
+      const dg = ctx.createRadialGradient(0, -14, 4, 0, -10, 46);
+      dg.addColorStop(0, busy ? 'rgba(255,210,74,0.55)' : 'rgba(255,210,74,0.22)'); dg.addColorStop(0.7, 'rgba(40,30,10,0.85)'); dg.addColorStop(1, 'rgba(20,16,8,0.95)');
+      ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(0, -2, 44, Math.PI, TAU); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#e8ecf5'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, -2, 44, Math.PI, TAU); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(-3, -5, 36, Math.PI * 1.1, Math.PI * 1.45); ctx.stroke();
+      ctx.font = '900 10px Segoe UI'; ctx.textAlign = 'center'; ctx.fillStyle = busy ? '#fff6cc' : '#ffd24a';
+      ctx.fillText('KICK', 0, -26);
+      for (let k = 0; k < n; k++) {
+        const an = Math.PI + (k / (n - 1)) * Math.PI;
+        const x = Math.cos(an) * 44, y = -2 + Math.sin(an) * 44;
+        const ph = ((k - (busy ? sc.spin * 2 : t * 6)) % n + n) % n;
+        const on = ph < (busy ? 3 : 2) || sc.flash > 0.3;
+        const c = busy ? `hsl(${(k * 36 + t * 400) % 360},100%,65%)` : '#ffd24a';
+        ctx.fillStyle = on ? c : '#3a3420'; ctx.shadowColor = c; ctx.shadowBlur = on ? 12 : 0;
+        ctx.beginPath(); ctx.arc(x, y, 4.5, 0, TAU); ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+      // kopací páka (vyjede při vykopnutí)
+      const kick = sc.flash;
+      ctx.fillStyle = '#c9cfdd'; roundRect(ctx, -6, -2 - kick * 22, 12, 10 + kick * 22, 3); ctx.fill();
+      if (busy) {
+        ctx.font = '900 12px Segoe UI'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+        ctx.fillText(Math.max(0, sc.until - t).toFixed(1), 0, -58);
+      }
+      ctx.restore();
+    }
+    for (const bank of tr.drops || []) {
+      const t1 = bank.targets[1];
+      if (t1.base.y < viewTop - 80 || t1.base.y > viewBot + 80) continue;
+      // řada kontrolek nad bankou
+      const nDown = bank.targets.filter((q) => q.down).length;
+      const fl = bank.flash || 0;
+      for (let k = 0; k < 3; k++) {
+        const q = bank.targets[k], lx = q.base.x, ly = q.base.y - 60;
+        const on = q.down || (fl > 0 && Math.sin(t * 20) > 0);
+        const c = `hsl(${bank.hue},100%,62%)`;
+        ctx.fillStyle = on ? c : '#2a2d3a'; ctx.shadowColor = c; ctx.shadowBlur = on ? 12 : 0;
+        ctx.beginPath(); ctx.arc(lx, ly, 5, 0, TAU); ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+      if (nDown === 3) {
+        ctx.font = '900 13px Segoe UI'; ctx.textAlign = 'center'; ctx.fillStyle = `hsl(${bank.hue},100%,75%)`;
+        ctx.globalAlpha = 0.6 + 0.4 * Math.sin(t * 12); ctx.fillText('BANKA!', t1.base.x, t1.base.y - 76); ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  // padací terč: barevný štítek s číslem, při sražení zapadá do rampy
+  drawDropTarget(body) {
+    const ctx = this.ctx, bank = body.bank;
+    if (body.sink > 0.97) return;
+    ctx.save(); ctx.translate(body.position.x, body.position.y); ctx.rotate(body.angle);
+    ctx.globalAlpha = 1 - body.sink * 0.7;
+    ctx.fillStyle = 'rgba(0,0,0,0.4)'; roundRect(ctx, -3, -19, 14, 44, 3); ctx.fill();
+    // bok (3D) a čelo terče
+    ctx.fillStyle = `hsl(${bank.hue},80%,22%)`; roundRect(ctx, -4, -20, 13, 44, 3); ctx.fill();
+    const g = ctx.createLinearGradient(-7, 0, 7, 0);
+    g.addColorStop(0, `hsl(${bank.hue},90%,38%)`); g.addColorStop(0.45, `hsl(${bank.hue},100%,72%)`); g.addColorStop(1, `hsl(${bank.hue},90%,32%)`);
+    ctx.fillStyle = g; roundRect(ctx, -7, -22, 14, 44, 3); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'; roundRect(ctx, -5, -16, 10, 11, 2); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.font = '900 9px Segoe UI'; ctx.textAlign = 'center'; ctx.fillText(String(body.k + 1), 0, -7.5);
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; for (let k = 0; k < 3; k++) ctx.fillRect(-5, 2 + k * 6, 10, 2);
+    ctx.restore();
+  }
+
+  // box: garáž vlevo nad startovní plošinou, vyhazuje kuličky, které ulily start
+  drawGarage(gr, race) {
+    const ctx = this.ctx, pit = gr.pit, t = race.time;
+    const inPit = race.marbles.filter((m) => m.pit);
+    const thr = pit.throwT != null ? Math.max(0, 1 - (t - pit.throwT) / 0.6) : 0;
+    const x0 = pit.x - 70, x1 = pit.x + 66, yF = pit.y + 24, yT = pit.y - 58;
+    ctx.save();
+    // stín a zadní stěna
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; roundRect(ctx, x0 + 8, yT + 10, x1 - x0, yF - yT + 6, 8); ctx.fill();
+    const wg = ctx.createLinearGradient(0, yT, 0, yF);
+    wg.addColorStop(0, '#1c2233'); wg.addColorStop(1, '#0d1018');
+    ctx.fillStyle = wg; roundRect(ctx, x0, yT, x1 - x0, yF - yT, 8); ctx.fill();
+    // nářadí na zdi
+    ctx.strokeStyle = 'rgba(200,210,230,0.25)'; ctx.lineWidth = 2;
+    for (let k = 0; k < 4; k++) { const x = x0 + 18 + k * 30; ctx.beginPath(); ctx.moveTo(x, yT + 16); ctx.lineTo(x, yT + 34); ctx.stroke(); ctx.beginPath(); ctx.arc(x, yT + 13, 4, 0, TAU); ctx.stroke(); }
+    // podlaha s pružinovou rampou (při vyhození se vymrští)
+    ctx.fillStyle = '#4e5872'; roundRect(ctx, x0, yF - 4, x1 - x0, 10, 4); ctx.fill();
+    ctx.save(); ctx.translate(x1 - 12, yF - 2); ctx.rotate(-0.7 * thr);
+    ctx.fillStyle = '#ffb627'; roundRect(ctx, -46, -6, 52, 8, 3); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = '#c9cfdd'; ctx.lineWidth = 2; ctx.beginPath();
+    for (let k = 0; k <= 6; k++) { const x = x1 - 40 + k * 5; ctx.lineTo(x, yF + 2 - (k % 2 ? 6 : 0) - thr * 10 * (k / 6)); }
+    ctx.stroke();
+    // střecha – pruhovaná markýza
+    for (let k = 0; k < 8; k++) {
+      ctx.fillStyle = k % 2 ? '#f4f4f4' : '#e8253a';
+      const w = (x1 - x0 + 20) / 8, x = x0 - 10 + k * w;
+      ctx.beginPath(); ctx.moveTo(x, yT - 16); ctx.lineTo(x + w, yT - 16); ctx.lineTo(x + w - 3, yT + 2); ctx.quadraticCurveTo(x + w / 2, yT + 9, x + 3, yT + 2); ctx.closePath(); ctx.fill();
+    }
+    // nápis BOX se žárovkami
+    const sx = (x0 + x1) / 2, sy = yT - 34;
+    ctx.fillStyle = '#12151f'; roundRect(ctx, sx - 40, sy - 15, 80, 26, 7); ctx.fill();
+    ctx.strokeStyle = inPit.length ? '#ff5a5a' : '#ffb627'; ctx.lineWidth = 2; ctx.stroke();
+    for (let k = 0; k < 10; k++) {
+      const on = Math.floor(t * 8 + k) % 2 === 0;
+      const bx = sx - 36 + k * 8;
+      ctx.fillStyle = on ? '#fff3b0' : '#5a4a20';
+      ctx.beginPath(); ctx.arc(bx, sy - 15, 1.8, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(bx, sy + 11, 1.8, 0, TAU); ctx.fill();
+    }
+    ctx.font = '900 16px Segoe UI'; ctx.textAlign = 'center';
+    ctx.fillStyle = inPit.length ? '#ff8a8a' : '#ffd24a'; ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 10;
+    ctx.fillText('🔧 BOX', sx, sy + 5); ctx.shadowBlur = 0;
+    // výjezdová vrata vpravo (zvednou se při vyhození)
+    const doorUp = Math.max(thr, inPit.length && race.marbles.some((m) => m.pitClearT != null && m.pit) ? 0.2 : 0);
+    const dh = (yF - yT - 6) * (1 - doorUp);
+    for (let k = 0; k < Math.floor(dh / 7); k++) { ctx.fillStyle = k % 2 ? '#3b4560' : '#59647f'; ctx.fillRect(x1 - 6, yT + 4 + k * 7, 8, 7); }
     ctx.restore();
   }
 
@@ -1667,8 +1937,28 @@ export class Renderer {
     ctx.globalAlpha = 1;
     // past: klec a odpočet
     if (m.trapped) {
-      const left = Math.max(0, m.trapped.until - this.race.time);
-      this.drawCage(ctx, x, y - 2, r + 7);
+      const tt = this.race.time, T = m.trapped;
+      const left = Math.max(0, T.until - tt);
+      // klec spadne shora s odskokem, na konci se zvedne
+      const k = Math.min(1, (tt - (T.t0 ?? tt - 1)) / 0.45);
+      const bounce = k < 1 ? 1 - Math.abs(Math.cos(k * Math.PI * 1.5)) * (1 - k) : 1;
+      const lift = left < 0.4 ? (0.4 - left) / 0.4 : 0;
+      const off = -(1 - bounce) * 110 - lift * 120;
+      if (T.zone) {
+        // kužel výstražného světla
+        ctx.save(); ctx.globalCompositeOperation = 'lighter';
+        const cg = ctx.createLinearGradient(x, y - 160, x, y + r);
+        cg.addColorStop(0, 'rgba(255,60,80,0)'); cg.addColorStop(1, `rgba(255,60,80,${0.22 + 0.1 * Math.sin(tt * 10)})`);
+        ctx.fillStyle = cg; ctx.beginPath(); ctx.moveTo(x - 10, y - 160); ctx.lineTo(x + 10, y - 160); ctx.lineTo(x + r + 22, y + r); ctx.lineTo(x - r - 22, y + r); ctx.closePath(); ctx.fill();
+        ctx.restore();
+        // řetěz ke kleci
+        ctx.strokeStyle = '#9aa3b8'; ctx.lineWidth = 2; ctx.setLineDash([4, 3]);
+        ctx.beginPath(); ctx.moveTo(x, y - 170); ctx.lineTo(x, y + off - r * 1.2 - 12); ctx.stroke(); ctx.setLineDash([]);
+      }
+      ctx.globalAlpha = 1 - lift * 0.6;
+      this.drawCage(ctx, x, y - 2 + off, r + 7, 1, k < 1 ? 1 - k : 0);
+      ctx.globalAlpha = 1;
+      if (k < 1 && k > 0.6 && !T.dust) { T.dust = true; for (let i = 0; i < 10; i++) { const a = Math.PI + Math.random() * Math.PI; this.particles.push({ k: 'smoke', x: x + Math.cos(a) * r, y: y + r, vx: Math.cos(a) * 60, vy: -10, life: 0.6, s: 5, color: 'rgba(220,220,230,0.5)' }); } this.shake = Math.max(this.shake, 2); }
       ctx.strokeStyle = '#ff5a5a'; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.arc(x, y, r + 16, -Math.PI / 2, -Math.PI / 2 + TAU * (left / m.trapped.hold)); ctx.stroke();
       ctx.font = 'bold 16px Segoe UI'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffdddd';
@@ -1760,6 +2050,20 @@ export class Renderer {
         const col = this.theme?.c.accent || '#b9a4ff';
         this.ring(e.x, e.y, col, e.type === 'eject' ? 80 : 140);
         if (e.type === 'eject') this.shake = Math.max(this.shake, 4);
+      } else if (e.type === 'kickout') {
+        this.ring(e.x, e.y, '#ffd24a', 70);
+        for (let i = 0; i < 16; i++) { const a = Math.atan2(e.ny, e.nx) + (Math.random() - 0.5) * 1.6, sp = 100 + Math.random() * 220; this.particles.push({ k: i % 2 ? 'star' : 'spark', x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.55, s: 3, color: i % 3 ? '#ffd24a' : '#fff', nog: i % 2 === 1 }); }
+        this.shake = Math.max(this.shake, 2.5);
+      } else if (e.type === 'saucerIn') {
+        this.ring(e.x, e.y, '#ffffff', 40);
+      } else if (e.type === 'dropHit') {
+        const c = `hsl(${e.hue},100%,65%)`;
+        this.ring(e.x, e.y, c, 45);
+        for (let i = 0; i < 8; i++) { const a = Math.random() * TAU, sp = 60 + Math.random() * 120; this.particles.push({ k: 'spark', x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.4, s: 2.5, color: c }); }
+      } else if (e.type === 'bankDown' || e.type === 'bankUp') {
+        const c = `hsl(${e.hue},100%,65%)`;
+        this.ring(e.x, e.y, c, e.type === 'bankDown' ? 140 : 70);
+        if (e.type === 'bankDown') { for (let i = 0; i < 30; i++) { const a = Math.random() * TAU, sp = 80 + Math.random() * 260; this.particles.push({ k: 'star', x: e.x, y: e.y - 30, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.8, s: 3, color: i % 2 ? c : '#fff', nog: true }); } this.shake = Math.max(this.shake, 3); }
       } else if (e.type === 'startShot') {
         // výstřel startovní pistole: záblesk a kouř nad roštem
         this.ring(e.x, e.y, '#ffffff', 120); this.ring(e.x, e.y, '#ffd24a', 200);

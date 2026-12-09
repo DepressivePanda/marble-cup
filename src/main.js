@@ -391,16 +391,22 @@ function toggleFav(id) {
   if (r) { const b = r.el.querySelector('.star'); b.classList.toggle('on', isFav(id)); b.textContent = isFav(id) ? '★' : '☆'; }
   renderFavBar();
 }
+// vpravo nahoře (nad tratí a startovkou): kamera + oblíbení
+const camBox = document.createElement('section');
+camBox.id = 'camBox';
+camBox.innerHTML = '<h3>🎥 Kamera</h3>';
+camBox.appendChild($('cameraSelect').closest('label'));
 const favBar = document.createElement('div');
 favBar.id = 'favBar';
-$('stage').appendChild(favBar);
+camBox.appendChild(favBar);
+document.querySelector('aside.right').prepend(camBox);
 function renderFavBar() {
   const list = favsInRace();
   const cur = renderer.mode === 'team' ? renderer.followTeam : null;
   favBar.innerHTML = `<div class="fh">★ Oblíbení <label title="Na startu závodu kamera rovnou sleduje prvního oblíbeného"><input type="checkbox" id="favFromStart"${localStorage.getItem(FAV_AUTO_KEY) !== '0' ? ' checked' : ''}> od startu</label></div>` +
     (list.length ? list.map((t, i) => `<button data-fav="${t.id}" class="${cur === t.id ? 'active' : ''}" title="Klávesa ${i + 1}"><kbd>${i + 1}</kbd><img class="flag" src="${flags[t.id]}"> ${esc(t.name)}</button>`).join('')
       : '<div class="muted">Přidej si jezdce hvězdičkou ☆ v pořadí vlevo.</div>') +
-    `<button data-fav="" class="${renderer.mode === 'auto' ? 'active' : ''}" title="Klávesa 0"><kbd>0</kbd>🎥 Čelo závodu</button>`;
+    `<button data-fav="" class="${renderer.mode === 'auto' ? 'active' : ''}" title="Klávesa 0"><kbd>0</kbd>🏁 Čelo závodu</button>`;
   $('favFromStart').onchange = (e) => localStorage.setItem(FAV_AUTO_KEY, e.target.checked ? '1' : '0');
 }
 favBar.addEventListener('click', (e) => {
@@ -689,7 +695,7 @@ if (live) {
   $('intro').querySelector('h1').textContent = live.title;
   $('intro').querySelector('p').innerHTML = `📍 ${esc(live.venue)} · živý přenos ze Světa kuliček<br>Výsledek se zapíše do světa místo simulace.`;
   $('champ').innerHTML = `<tr><td style="text-align:left">${RACERS.map((r) => `<div style="padding:3px 0"><img class="flag" style="width:16px;height:16px;vertical-align:-3px" src="${flags[r.id]}"> ${esc(r.name)} ${r.legs ? `<div class="muted" style="font-size:11px;padding-left:20px">${r.legs.map((l) => esc(l.name)).join(' → ')}</div>` : `<span class="muted">⌀${(r.radius * 2).toFixed(0)} · ${(r.weight * 20).toFixed(1)} g</span>`}</div>`).join('')}<p><a href="world.html" style="color:#ffb627">← zpět do světa bez závodu</a></p></td></tr>`;
-  document.querySelector('aside.right h3:nth-of-type(2)').firstChild.textContent = 'Startovka ';
+  [...document.querySelectorAll('aside.right h3')].find((h) => h.textContent.includes('Šampionát')).firstChild.textContent = 'Startovka ';
   startRace();
 } else renderChamp();
 renderFavBar();

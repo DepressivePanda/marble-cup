@@ -34,11 +34,12 @@ Funguje to bez instalace a bez internetu.
   kvalifikace jen rychle **nasimuluje** (všechny kuličky naráz jako „duchové", kteří se nedotknou) a ukáže se startovní
   rošt. Zaškrtnutím **sledovat kvalifikaci** se dají jízdy sledovat jedna po druhé (⏩ zbytek přeskočit)
 - **Startovní světla a start**: 5 červených se rozsvítí a po náhodné pauze zhasnou – výstřel startovní pistole.
-  Kuličky stojí na roštu za sebou jako formule (2 šikmé dráhy, čísla pozic). Odvážné riskují: zezadu se po výstřelu
-  pokusí o **🦘 skok přes pole** – obloukem přeletí 3–8 soupeřek a přistanou před nimi. Když se skok **ulije** nebo
-  kulička vyrazí **před zhasnutím**, jde do **🔧 boxu** za koncem pole a startuje až poslední. Zkušenost (odjeté
-  závody ve Světě kuliček) chyby výrazně snižuje
-- **⭐ Oblíbení jezdci**: hvězdičkou v pořadí si přidáš oblíbené; panel vpravo dole je přepíná jedním klikem
+  Kuličky stojí v řadě **za sebou na dlouhé startovní plošině** přes celou šířku (čísla pozic), z ní se najíždí
+  do bludiště. Odvážné riskují: zezadu se po výstřelu pokusí o **🦘 skok přes pole** – obloukem přeletí 3–8 soupeřek
+  a přistanou před nimi. Když se skok **ulije** nebo kulička vyrazí **před zhasnutím**, putuje do **🔧 boxu** –
+  garáže s markýzou nad začátkem plošiny – a až celé pole odjede, pružinová rampa ji vyhodí na plošinu jako
+  poslední. Zkušenost (odjeté závody ve Světě kuliček) chyby výrazně snižuje
+- **⭐ Oblíbení jezdci**: hvězdičkou v pořadí si přidáš oblíbené; panel vpravo nahoře (spolu s kamerou) je přepíná jedním klikem
   nebo klávesami 1–9 (0 = čelo závodu). Volba **od startu** – kamera sleduje prvního oblíbeného hned od světel
 - **🎵 Hudba**: chytlavá generovaná smyčka (Web Audio, žádné soubory) – klidnější v kvalifikaci, napětí na roštu,
   pípání světel, plná kapela v závodě, rychlejší finále a fanfára pro vítěze. Vypíná se tlačítkem v liště
@@ -52,7 +53,15 @@ Funguje to bez instalace a bez internetu.
 - **Etapy s frontami**: fronty čekají na čím dál méně kuliček – při 16 kuličkách a 3 frontách na 12, pak na 8, pak na 4
   (při 8 kuličkách 6 → 4 → 2), potom ještě 2–4 s odpočet. Fronta je skleněný žlab s běžícími světly, semaforem na bráně
   a cedulí jako ze zadního skla pinballu (žárovky po obvodu, svítící počet kuliček). Kuličky pak pouští **brána**
-  (vykutálí se všechny), **po jedné** (brána je pouští jednu po druhé) nebo je **dělo** vystřelí jednu po druhé
+  (vykutálí se všechny), **po jedné** (rychle jednu za druhou) nebo je **dělo** vystřelí jednu po druhé. Za bránou
+  (kromě děla) vjedou do **stočené skleněné tuby** – šroubovice je sveze dolů a vypustí zpátky do trati
+- **Pinballové prvky**: **🎢 Looping** (drátěná rampa s chromovými kolejnicemi a smyčkou – z kopce zrychluje,
+  do smyčky zpomaluje), **🎯 Pinballové jamky** (kulička zapadne pod svítící kupoli, světla se roztočí a páka ji
+  vykopne obloukem dál) a **🎳 Padací terče** (banky tří terčů na rampách – náraz terč srazí do rampy, sražená
+  banka zabliká „BANKA!" a po chvíli se zase zvedne)
+- **Živější mechanika**: posuvné plošiny mají vozík na kolejnici, hydraulický válec od stěny, výstražné LED
+  a skříň s kontrolkou; semafory mají u stěny skutečný semafor (červená / oranžová / zelená) a LED na dvířkách;
+  klec pasti padá shora na řetězu s odskokem a prachem, svítí na ni výstražný kužel a na konci se zase zvedne
 - **Tajné prvky** (vzácné, ale v každém závodě možné): poklopy s otazníkem na rampách – **tajná chodba**
   (poklop se otevře, kulička propadne do skrytého bočního tunelu a vypadne o kus níž – nikdy přes frontu ani do cíle),
   **pinballová past** (pružina kuličku natáhne a vystřelí skleněnou trubkou zpátky nahoru o pár pater – nikdy před

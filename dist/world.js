@@ -490,6 +490,9 @@ class Builder {
     this.orbits = [];       // dráhy oběžnic (jen vzhled)
     this.crystals = [];     // rozbitné terče
     this.geysers = [];      // gejzíry
+    this.saucers = [];      // pinballové jamky (chytí kuličku a vykopnou ji)
+    this.drops = [];        // padací terče (banky)
+    this.wires = [];        // drátěné rampy s loopingem (vstup = čidlo, pak jízda trubkou)
   }
 
   add(body, kind) {
@@ -714,6 +717,8 @@ function pistons(b, rng) {
     const cx = (minX + maxX) / 2, amp = (maxX - minX) / 2;
     const body = Bodies.rectangle(cx, y, len, 18, { isStatic: true, angle: tilt, chamfer: { radius: 8 }, friction: 0.08 });
     b.add(body, 'piston');
+    // hydraulika: válec od stěny k plošině, vodicí kolejnice pod dráhou plošiny
+    body.mach = { type: 'piston', x0: cx, y, amp, len, tilt, wall: rng.sign() };
     const w = rng.range(0.7, 1.5), ph = rng.range(0, Math.PI * 2);
     b.slide(body, (t) => ({ x: amp * Math.sin(w * t + ph), y: 0 }));
     y += rng.range(180, 220);
@@ -954,6 +959,7 @@ function gates(b, rng) {
       const yMid = y - (len / 2) * tilt;
       const body = Bodies.rectangle((xWall + xEnd) / 2, yMid, len, 16, { isStatic: true, angle: s < 0 ? Math.atan(tilt) : -Math.atan(tilt), chamfer: { radius: 7 } });
       b.add(body, 'door');
+      body.mach = { type: 'door', s, x0: body.position.x, y0: yMid, xWall, xEnd, retract, tilt, P, off, open };
       b.slide(body, (tt) => ({ x: s * retract * timedOpen(tt, P, open, off), y: 0 }));
     }
     y += rng.range(200, 240);
@@ -1479,6 +1485,122 @@ function geysers(b, rng) {
   return end;
 }
 
+// ---------------------------------------------------------------- trubky pro tunelovou jízdu
+function finishPath(pts) {
+  let len = 0;
+  pts[0].s = 0;
+  for (let i = 1; i < pts.length; i++) { len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); pts[i].s = len; }
+  return len;
+}
+function cubicInto(pts, p0, c1, c2, p1, n) {
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, u = 1 - t;
+    pts.push({ x: u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p1.x, y: u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * p1.y });
+  }
+}
+// šroubovice za frontou: elipsy klesající dolů (jako stočená trubka viděná z boku), výjezd směrem do trati
+function makeCoil(A, hx, hy, s, turns = 2) {
+  const rx = 58, ry = 24, drop = 46;
+  const pts = [{ x: A.x, y: A.y }];
+  const a0 = s > 0 ? 0 : Math.PI;                       // začátek na vnější straně (u brány)
+  const start = { x: hx + rx * Math.cos(a0), y: hy };
+  cubicInto(pts, A, { x: A.x + s * 12, y: A.y + 14 }, { x: start.x + s * 14, y: start.y - 34 }, start, 8);
+  const N = Math.round(turns * 28), dir = s > 0 ? 1 : -1;  // vnější strana → dolů pod osu → vnitřní…
+  for (let i = 1; i <= N; i++) {
+    const f = i / N, a = a0 + dir * f * turns * Math.PI * 2;
+    pts.push({ x: hx + rx * Math.cos(a), y: hy + ry * Math.sin(a) + drop * turns * f, front: Math.sin(a) > 0 });
+  }
+  const e = pts[pts.length - 1];
+  const B = { x: hx - s * 190, y: e.y + 120 };
+  cubicInto(pts, e, { x: e.x - s * 10, y: e.y + 60 }, { x: B.x + s * 70, y: B.y - 20 }, B, 12);
+  const len = finishPath(pts);
+  return { kind: 'coil', hue: 160, ax: A.x, ay: A.y, bx: B.x, by: B.y, odx: -s, ody: 0.3, pts, len, noEntry: true };
+}
+// drátěná rampa s loopingem: čidlo pod hrdlem trychtýře, smyčka, dlouhá zatáčka a výjezd
+function makeWire(A, dir, yLb) {
+  const r = 112, lx = WORLD_W / 2 - dir * 70;
+  const pts = [{ x: A.x, y: A.y }];
+  const bot = { x: lx - dir * 70, y: yLb };
+  cubicInto(pts, A, { x: A.x, y: A.y + 120 }, { x: bot.x - dir * 120, y: bot.y }, bot, 14);
+  const cy = yLb - r, N = 44, shift = 86;
+  const b0 = { x: lx, y: yLb };
+  cubicInto(pts, bot, { x: bot.x + dir * 30, y: yLb }, { x: b0.x - dir * 30, y: yLb }, b0, 4);
+  for (let i = 1; i <= N; i++) {
+    const f = i / N, th = Math.PI / 2 - dir * f * Math.PI * 2; // dir=+1: dole doprava, nahoru, přes vrchol, zpět dolů
+    pts.push({ x: lx + r * Math.cos(th) + dir * shift * f, y: cy + r * Math.sin(th), loop: true });
+  }
+  const e = pts[pts.length - 1];
+  const far = { x: WORLD_W / 2 + dir * 330, y: yLb + 40 };
+  cubicInto(pts, e, { x: e.x + dir * 90, y: yLb }, { x: far.x - dir * 40, y: far.y - 10 }, far, 10);
+  const B = { x: WORLD_W / 2 + dir * 140, y: yLb + 230 };
+  cubicInto(pts, far, { x: far.x + dir * 60, y: far.y + 40 }, { x: B.x + dir * 120, y: B.y - 30 }, B, 14);
+  const len = finishPath(pts);
+  return { kind: 'wire', hue: 200, ax: A.x, ay: A.y, bx: B.x, by: B.y, odx: -dir, ody: 0.4, pts, len, noEntry: true, loopC: { x: lx + dir * shift / 2, y: cy, r } };
+}
+
+// ---------------------------------------------------------------- 29. Drátěná rampa (looping)
+function wireRamp(b, rng) {
+  const dir = rng.sign();
+  const y0 = b.y + 30;
+  const ax = WORLD_W / 2 - dir * 250;
+  const neckY = y0 + 190;
+  b.line(L, y0, ax - 42, neckY, 18, 'ramp');
+  b.line(R, y0, ax + 42, neckY, 18, 'ramp');
+  const tn = makeWire({ x: ax, y: neckY + 26 }, dir, neckY + 360);
+  // čidlo zasahuje i nad hrdlo – kulička čekající v hrdle (zácpa) taky vjede
+  tn.sensor = { x0: ax - 46, x1: ax + 46, y0: neckY - 46, y1: neckY + 80 };
+  b.wires.push(tn);
+  b.text('🎢 LOOPING', WORLD_W / 2 + dir * 40, neckY - 40, '#9fe3ff');
+  return tn.by + 120;
+}
+
+// ---------------------------------------------------------------- 30. Pinballové jamky (kick-out)
+// Na klikatých rampách jsou jamky – kulička do nich zapadne, jamka se roztočí a vykopne ji obloukem dál.
+function saucers(b, rng) {
+  const i0 = b.bodies.length;
+  const end = zigzag(b, rng, { count: rng.int(4, 5) });
+  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp');
+  ramps.forEach((body, i) => {
+    if (i === ramps.length - 1) return;
+    const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
+    let nx = -sa, ny = ca; if (ny > 0) { nx = -nx; ny = -ny; }
+    let dx = ca, dy = sa; if (dy < 0) { dx = -dx; dy = -dy; } // směr z kopce
+    const f = rng.range(-0.2, 0.15) * body.len;
+    const x = body.position.x + ca * f + nx * body.th, y = body.position.y + sa * f + ny * body.th;
+    b.saucers.push({ x, y, nx, ny, dx, dy, hold: [0.7, 1.4], busy: null, cool: 0, spin: 0, flash: 0, hits: 0 });
+  });
+  return end;
+}
+
+// ---------------------------------------------------------------- 31. Padací terče
+// Banky tří terčů stojí na rampách. Náraz terč srazí (zapadne do rampy), celá sražená banka se po chvíli zvedne.
+function dropTargets(b, rng) {
+  const i0 = b.bodies.length;
+  const end = zigzag(b, rng, { count: rng.int(3, 4) });
+  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp');
+  ramps.forEach((body, i) => {
+    if (i === ramps.length - 1 && ramps.length > 2) return;
+    const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
+    let nx = -sa, ny = ca; if (ny > 0) { nx = -nx; ny = -ny; }
+    let dx = ca, dy = sa; if (dy < 0) { dx = -dx; dy = -dy; }
+    const bank = { targets: [], downAll: null, hue: rng.int(0, 360) };
+    for (let k = 0; k < 3; k++) {
+      const f = (k - 1) * 0.16 * body.len;
+      const bx = body.position.x + dx * f + nx * (body.th + 22), by = body.position.y + dy * f + ny * (body.th + 22);
+      const tg = Bodies.rectangle(bx, by, 14, 44, { isStatic: true, angle: a, chamfer: { radius: 3 }, restitution: 0.35, friction: 0.02 });
+      b.add(tg, 'droptarget');
+      tg.bank = bank; tg.sink = 0; tg.down = false; tg.base = { x: bx, y: by }; tg.n = { x: nx, y: ny }; tg.k = k;
+      bank.targets.push(tg);
+      b.kinematic.push({ body: tg, update: () => {
+        tg.sink += ((tg.down ? 1 : 0) - tg.sink) * 0.22;
+        Body.setPosition(tg, { x: tg.base.x - tg.n.x * tg.sink * 40, y: tg.base.y - tg.n.y * tg.sink * 40 }, true);
+      } });
+    }
+    b.drops.push(bank);
+  });
+  return end;
+}
+
 // ---------------------------------------------------------------- Fronta (čekání + start)
 // Pravidla startu se losují: čeká se pár sekund, na N-tou kuličku, nebo kombinace.
 // Po startu se brána zvedne a kuličky se vykutálí v pořadí – nebo je vystřelí dělo.
@@ -1531,7 +1653,11 @@ function queue(b, rng) {
   if (pen.launch === 'cannon') b.text('💥 DĚLO', xb - s * 70, yb + 40, '#ff8a1f');
   if (pen.launch === 'stream') b.text('🎱 PO JEDNÉ', xb - s * 90, yb + 40, '#7dffc4');
   b.text('FRONTA', xa + s * 60, ya - ceil - 10, '#ffb627');
-  return yb + 130;
+  if (pen.launch === 'cannon') return yb + 130;
+  // za bránou: stočená skleněná tuba (šroubovice) – kuličky jí sjedou jedna za druhou a vyjedou do trati
+  pen.coil = makeCoil({ x: xb + s * 22, y: pen.gy }, xb - s * 58, yb + 70, s, rng.int(2, 3));
+  pen.coil.pen = pen;
+  return pen.coil.by + 110;
 }
 
 // ---------------------------------------------------------------- vlastní sekce z editoru
@@ -1551,6 +1677,7 @@ function custom(b, rng, p = {}) {
 
 const FLOW = ['serpentine', 'tower', 'tank'];
 const MAGIC = ['blackhole', 'portals', 'orbit', 'crystals', 'geysers'];
+const PINBALL = ['wireRamp', 'saucers', 'dropTargets'];
 
 const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
@@ -1582,6 +1709,9 @@ const SEGMENTS = {
   orbit: { name: 'Oběžnice', fn: orbit },
   crystals: { name: 'Krystalové terče', fn: crystals },
   geysers: { name: 'Gejzíry', fn: geysers },
+  wireRamp: { name: 'Looping', fn: wireRamp },
+  saucers: { name: 'Pinballové jamky', fn: saucers },
+  dropTargets: { name: 'Padací terče', fn: dropTargets },
   queue: { name: 'Fronta', fn: queue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
@@ -1680,30 +1810,35 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
   b.count = count;
   const top = -640;
 
-  // startovní rošt: 2–3 šikmé dráhy nad sebou, pole position vpředu dole. Kuličky drží kolíky do zhasnutí světel.
+  // startovní plošina: dlouhá šikmá dráha přes celou šířku, kuličky stojí v řadě za sebou (pole position vpravo dole).
+  // Víc kuliček, než se vejde → další plošina nad ní. Box je garáž vlevo nahoře – kdo ulije start, toho vyhodí až nakonec.
   b.line(L, top, R, top, 30, 'wall'); // strop
-  const nLanes = count > 26 ? 3 : 2;
-  const perLane = Math.ceil(Math.max(2, count) / nLanes);
-  const gslope = 0.13, xf = R - 150, yA = -150, laneGap = 130;
-  const X0 = xf - 34;
-  const sp = Math.max(46, Math.min(58, (X0 - L - 50) / (perLane - 0.5)));
+  const gslope = 0.12, xf = R - 70, yA = -150, laneGap = 150;
+  const X0 = xf - 30, n = Math.max(2, count);
+  const sp = Math.max(46, Math.min(60, (X0 - L - 60) / Math.max(1, n - 1)));
+  const cap = Math.max(2, Math.floor((X0 - L - 60) / sp + 1e-6) + 1);
+  const nLanes = Math.ceil(n / cap);
   const lanes = [];
   for (let li = 0; li < nLanes; li++) {
-    const lf = xf + li * 45, yf = yA - li * laneGap;
+    const lf = xf + li * 30, yf = yA - li * laneGap;
     const ly = (x) => yf - (lf - x) * gslope;
     b.line(L, ly(L), lf, yf, 18, 'grid');
     lanes.push({ xf: lf, yf, slope: gslope, y0: ly(L) });
   }
   const slots = [];
-  for (let i = 0; i < Math.max(2, count); i++) {
-    const li = i % nLanes, k = Math.floor(i / nLanes);
-    const x = X0 - k * sp - li * (sp / nLanes);
+  for (let i = 0; i < n; i++) {
+    const li = Math.floor(i / cap), k = i % cap;
+    const x = X0 + li * 30 - k * sp;
     slots.push({ x, lane: li, surf: lanes[li].yf - (lanes[li].xf - x) * gslope - 9 });
   }
-  // svod pod roštem doleva do první sekce
+  // svod pod plošinou doleva do první sekce
   b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
-  // box: za koncem startovního pole na horní dráze – startuje odsud, kdo ulije start
-  const gridInfo = { lanes, slots, pit: { x: L + 46, lane: nLanes - 1 }, exitY: yA + 30, lightsY: lanes[nLanes - 1].y0 - 150, cy: (lanes[nLanes - 1].y0 + yA) / 2 };
+  const top0 = lanes[nLanes - 1];
+  const pitX = L + 92, pitSurf = top0.yf - (top0.xf - pitX) * gslope - 9;
+  const gridInfo = {
+    lanes, slots, exitY: yA + 30, lightsY: top0.y0 - 150, cy: (top0.y0 + yA) / 2 - 20,
+    pit: { x: pitX, y: pitSurf - 118, lane: nLanes - 1, land: { x: L + 96, y: pitSurf - 21 } },
+  };
   b.y = yA + 260;
 
   let stage = 1;
@@ -1751,10 +1886,11 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
     sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
     wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
+    saucers: b.saucers, drops: b.drops, wires: b.wires,
   };
 }
 
-return { WORLD_W, WALL, MARBLE_R, TUNNEL_R, makeTunnel, tunnelAt, makeLaunchTube, ruleText, FLOW, MAGIC, SEGMENTS, buildTrack };
+return { WORLD_W, WALL, MARBLE_R, TUNNEL_R, makeTunnel, tunnelAt, makeLaunchTube, makeCoil, ruleText, FLOW, MAGIC, PINBALL, SEGMENTS, buildTrack };
 })();
 
 __m['themes'] = (function () {
@@ -1784,7 +1920,7 @@ const THEMES = {
       blackhole: 'Černá díra', portals: 'Červí díry', orbit: 'Oběžnice', crystals: 'Meteority', geysers: 'Sluneční erupce',
       tank: 'Mlhovina', serpentine: 'Vesmírná dráha', tower: 'Orbitální věž', magnet: 'Neutronová hvězda', drum: 'Vesmírná stanice',
     },
-    pool: ['blackhole', 'portals', 'orbit', 'crystals', 'geysers', 'bumpers', 'pegs', 'spinners', 'magnet', 'drum', 'zigzag', 'funnel', 'pendulums', 'gates', 'threeWay', 'flippers'],
+    pool: ['wireRamp', 'dropTargets', 'blackhole', 'portals', 'orbit', 'crystals', 'geysers', 'bumpers', 'pegs', 'spinners', 'magnet', 'drum', 'zigzag', 'funnel', 'pendulums', 'gates', 'threeWay', 'flippers'],
   },
   forest: {
     id: 'forest', name: 'Kouzelný les', icon: '🍄',
@@ -1798,7 +1934,7 @@ const THEMES = {
       blackhole: 'Kouzelná studna', portals: 'Vílí kruhy', orbit: 'Tanec světlušek', crystals: 'Krystalové květy', geysers: 'Pylové gejzíry',
       tank: 'Lesní tůň', serpentine: 'Kořenová dráha', tower: 'Strom života', paddleWheel: 'Mlýnské kolo', shelves: 'Patra stromu',
     },
-    pool: ['portals', 'crystals', 'geysers', 'orbit', 'blackhole', 'bumpers', 'seesaw', 'paddleWheel', 'shelves', 'split', 'switcher', 'pegs', 'zigzag', 'rollers', 'pendulums', 'sieve'],
+    pool: ['saucers', 'wireRamp', 'portals', 'crystals', 'geysers', 'orbit', 'blackhole', 'bumpers', 'seesaw', 'paddleWheel', 'shelves', 'split', 'switcher', 'pegs', 'zigzag', 'rollers', 'pendulums', 'sieve'],
   },
   ocean: {
     id: 'ocean', name: 'Podmořská říše', icon: '🐚',
@@ -1812,7 +1948,7 @@ const THEMES = {
       blackhole: 'Vír', portals: 'Mušlové brány', orbit: 'Medúzy', crystals: 'Korálové terče', geysers: 'Bublinové gejzíry',
       tank: 'Perlová laguna', serpentine: 'Mořský had', tower: 'Maják', drum: 'Vrak lodi', magnet: 'Kotva',
     },
-    pool: ['tank', 'blackhole', 'orbit', 'geysers', 'portals', 'crystals', 'bumpers', 'fans', 'drum', 'spinners', 'pegs', 'zigzag', 'magnet', 'scale', 'gates', 'flippers'],
+    pool: ['saucers', 'dropTargets', 'tank', 'blackhole', 'orbit', 'geysers', 'portals', 'crystals', 'bumpers', 'fans', 'drum', 'spinners', 'pegs', 'zigzag', 'magnet', 'scale', 'gates', 'flippers'],
   },
   volcano: {
     id: 'volcano', name: 'Dračí sopka', icon: '🌋',
@@ -1826,7 +1962,7 @@ const THEMES = {
       blackhole: 'Lávový vír', portals: 'Ohnivé brány', orbit: 'Ohnivé koule', crystals: 'Obsidiánové terče', geysers: 'Lávové gejzíry',
       tank: 'Magmatické jezírko', serpentine: 'Lávová dráha', tower: 'Dračí věž', flippers: 'Dračí drápy', pistons: 'Kovárna',
     },
-    pool: ['geysers', 'blackhole', 'crystals', 'portals', 'orbit', 'pendulums', 'flippers', 'pistons', 'bumpers', 'drum', 'gates', 'threeWay', 'zigzag', 'spinners', 'shelves', 'scale'],
+    pool: ['dropTargets', 'wireRamp', 'saucers', 'geysers', 'blackhole', 'crystals', 'portals', 'orbit', 'pendulums', 'flippers', 'pistons', 'bumpers', 'drum', 'gates', 'threeWay', 'zigzag', 'spinners', 'shelves', 'scale'],
   },
   ice: {
     id: 'ice', name: 'Ledové království', icon: '❄',
@@ -1840,7 +1976,7 @@ const THEMES = {
       blackhole: 'Sněhová vánice', portals: 'Brány polární záře', orbit: 'Kroužící vločky', crystals: 'Ledové krystaly', geysers: 'Mrazivé gejzíry',
       tank: 'Zamrzlé jezero', serpentine: 'Bobová dráha', tower: 'Ledová věž', sieve: 'Ledové síto', rollers: 'Ledové válce',
     },
-    pool: ['crystals', 'portals', 'orbit', 'blackhole', 'geysers', 'tower', 'serpentine', 'zigzag', 'seesaw', 'sieve', 'rollers', 'bumpers', 'pegs', 'spinners', 'funnel', 'switcher'],
+    pool: ['wireRamp', 'saucers', 'crystals', 'portals', 'orbit', 'blackhole', 'geysers', 'tower', 'serpentine', 'zigzag', 'seesaw', 'sieve', 'rollers', 'bumpers', 'pegs', 'spinners', 'funnel', 'switcher'],
   },
 };
 const THEME_IDS = Object.keys(THEMES);
@@ -1931,19 +2067,23 @@ __m['maps'] = (function () {
 //   orbit       – Oběžnice: planety kroužící kolem slunce odpalují kuličky
 //   crystals    – Krystalové terče: rozbitné terče v mezeře podlahy, po chvíli dorostou
 //   gejzíry     – geysers: průduchy na rampách vystřelí kuličky vzhůru
+// Pinballové prvky:
+//   wireRamp    – Looping: drátěná rampa se smyčkou, kuličky ji projedou jedna za druhou
+//   saucers     – Pinballové jamky: kulička zapadne, jamka se roztočí a vykopne ji
+//   dropTargets – Padací terče: náraz terč srazí, celá banka se zvedne
 // Prostředí (theme): space, forest, ocean, volcano, ice – viz src/themes.js
 // Speciální:
 //   queue       – Fronta: kuličky se seřadí v pořadí příjezdu a vyrazí hromadně
 //   random      – náhodná překážka
 //   { type: 'custom', height, items: [...] } – ručně nakreslená sekce z editoru
 
-const { FLOW, MAGIC } = __m['track'];
+const { FLOW, MAGIC, PINBALL } = __m['track'];
 const { THEMES } = __m['themes'];
 const ALL = [
   'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
   'split', 'pendulums', 'drum', 'shelves', 'switcher', 'threeWay', 'gates', 'sieve', 'scale',
   'rollers', 'flippers', 'fans', 'magnet',
-  ...MAGIC,
+  ...MAGIC, ...PINBALL,
 ];
 
 // Mapy prostředí: každý svět má vlastní výběr překážek, vzhled, pozadí i názvy úseků.
@@ -2091,6 +2231,7 @@ const OBST_W = {
   relay: { stamina: 0.4, accel: 0.4 },
   blackhole: { luck: 1, stamina: 0.2 }, portals: { luck: 1, speed: 0.3 }, orbit: { technique: 0.5, luck: 0.6 }, crystals: { racecraft: 0.6, accel: 0.4 }, geysers: { technique: 0.4, luck: 0.7 },
   serpentine: { speed: 0.6, stamina: 0.3 }, tower: { speed: 0.4, technique: 0.3 }, tank: { stamina: 0.3 },
+  wireRamp: { speed: 0.7, stamina: 0.3 }, saucers: { luck: 0.8, accel: 0.4 }, dropTargets: { racecraft: 0.6, accel: 0.5 },
   rollers: { speed: 0.6, technique: 0.4 }, flippers: { luck: 1, racecraft: 0.3 }, fans: { technique: 0.5, luck: 0.5 }, magnet: { accel: 0.6, luck: 0.5 },
 };
 
@@ -3248,7 +3389,7 @@ function today() {
     const done = live[r.id];
     const k = r.lg;
     const head = r.comp === 'league' ? lgTag(k) + ' ' : r.tier ? tierTag(r.tier) + ' ' : '';
-    return `<div class="race ${r.comp} ${r.tier || ''} ${k ? 'l' + k : ''}${r.final ? ' final' : ''}"><div class="rh"><b>${head}${esc(r.title)}</b><span class="muted">📍 ${esc(r.track.venue)}${r.home ? ' ' + flag(r.home) : ''}</span></div>
+    return `<div class="race ${r.comp} ${r.tier || ''} ${k ? 'l' + k : ''}${r.final ? ' final' : ''}"><div class="rh"><b>${head}${esc(r.title)}</b><span class="muted">📍 ${esc(r.track.venue)}${r.home ? ' ' + flag(r.home) : ''}</span>${done ? '' : `<button class="primary live" data-live="${r.id}">👁 Sledovat naživo</button>`}</div>
       <div class="obs">${THEMES[r.track.theme] ? `<span class="ob">${THEMES[r.track.theme].icon} ${THEMES[r.track.theme].name}</span>` : ''}${r.track.seq.map((it) => { const k2 = typeof it === 'string' ? it : it.type; const extra = k2 === 'sieve' ? ` ⌀<${(it.thr * 2).toFixed(0)}` : k2 === 'scale' ? ` ≥${Math.round(it.thr * 20)} g${it.trap ? ' past' : ''}` : ''; return `<span class="ob ${k2}">${SEGMENTS[k2]?.name || k2}${extra}</span>`; }).join('')}</div>
       ${done ? `<div class="done">✅ Odjeto naživo – vítěz: ${r.comp === 'relay' ? flag(done.order[0]) + ' ' + NATIONS[done.order[0]].name : mlink(w.marbles[done.order[0]] || ents[0])}</div>` : ''}
       ${r.comp === 'relay' ? `<table class="t small">${r.teams.map((t) => `<tr><td>${flag(t.nat)} <b>${t.nat}</b></td><td>${t.legs.map((id) => w.marbles[id]).filter(Boolean).map((m) => `${sexIcon(m)} ${mlink(m)}`).join(' → ')}</td></tr>`).join('')}</table>`
@@ -3257,7 +3398,7 @@ function today() {
           const tr = r.comp === 'league' ? tabRow(w, r.sx, k, m.id) : null;
           return `<tr><td class="n muted">${r.comp === 'league' && k !== QUAL ? posOf(m) + '.' : m.lg ? lgShort(m.lg) : ''}</td><td>${flag(m.nat)} ${mlink(m)}</td><td class="n">${ovr(m, w.day)}</td><td class="muted">⌀${(c.phys.r * 2).toFixed(0)} · ${(c.phys.w * 20).toFixed(1)} g</td>${r.comp === 'league' ? `<td class="n"><b>${tr?.p || 0}</b> <span class="muted">b.</span></td>` : ''}</tr>`;
         }).join('')}</table>`}
-      ${done ? '' : `<button class="primary" data-live="${r.id}">👁 Sledovat naživo</button>`}</div>`;
+    </div>`;
   };
   const races = plan.races.filter((r) => !tdSex || r.comp === 'relay' || (r.sx || '') === tdSex || (!r.sx && r.comp === 'kid'));
   const groups = [['1', '1. liga'], ['2', '2. liga'], ['3', '3. liga'], ['4', '4. liga'], ['5', '5. liga'], [String(QUAL), 'Kvalifikace'], ['cup', 'Poháry'], ['youth', 'Mládež'], ['all', 'Vše']];
