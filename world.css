@@ -140,3 +140,25 @@ table.lgtab tr.dn td { background: rgba(216,74,74,0.05); }
 .hotline { background: rgba(255,182,39,0.08); border-left: 3px solid #ffb627; padding: 6px 10px; }
 .hotline a { color: #ffb627; cursor: pointer; }
 b.hot { color: #ffb627; }
+
+/* oblíbené kuličky */
+.wstar { background: none; border: none; padding: 0 4px 0 0; margin: 0; color: #4f5a73; font-size: 15px; line-height: 1; cursor: pointer; vertical-align: -1px; }
+.wstar:hover { color: #ffd77a; }
+.wstar.on { color: #ffb627; text-shadow: 0 0 6px rgba(255,182,39,0.6); }
+table.t tr.fav td { background: linear-gradient(90deg, rgba(255,182,39,0.20), rgba(255,182,39,0.04)) !important; }
+table.t tr.fav td:first-child { box-shadow: inset 3px 0 #ffb627 !important; }
+a.ml.fv { color: #ffd77a; font-weight: 700; }
+table.favtab td { white-space: nowrap; }
+.adv { color: #3ddc84; font-weight: 700; } .out { color: #ff8a8a; font-weight: 700; }
+tr.click { cursor: pointer; } tr.click:hover td { background: rgba(255,255,255,0.04); }
+table.t tr.win td { font-weight: 700; }
+.race.res { border-color: #2d3a55; background: #131926; }
+.race.res .rh button { margin: 0; padding: 3px 8px; font-size: 12px; }
+/* kvalifikační pyramida */
+.qsteps { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0 12px; }
+.qstep { background: #151a26; border: 1px solid #263046; border-radius: 10px; padding: 8px 12px; font-size: 13px; }
+.qstep.on { border-color: #ffb627; box-shadow: 0 0 0 1px #ffb627 inset; }
+.qstep.done { opacity: 0.55; }
+.qarr { color: #ffb627; font-size: 20px; font-weight: 800; }
+.favbox { margin-bottom: 14px; padding: 4px 12px 8px; background: linear-gradient(180deg, rgba(255,182,39,0.07), transparent); border: 1px solid rgba(255,182,39,0.25); border-radius: 12px; }
+.favbox table.favtab { width: 100%; }

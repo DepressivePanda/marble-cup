@@ -6472,7 +6472,7 @@ function buildStandings(teams) {
     const el = document.createElement('div');
     el.className = 'row' + (isFav(team.id) ? ' fav' : '');
     el.dataset.team = team.id;
-    el.innerHTML = `<span class="pos"></span><img class="flag" src="${flags[team.id]}"><span class="name">${team.name}</span><span class="delta"></span><span class="info"></span><button class="star${isFav(team.id) ? ' on' : ''}" title="Oblíbený jezdec">${isFav(team.id) ? '★' : '☆'}</button>`;
+    el.innerHTML = `<span class="pos"></span><img class="flag" src="${flags[team.id]}"><span class="nm"><span class="name" title="${team.name}">${team.name}</span><span class="sub"><span class="info"></span><span class="delta"></span></span></span><button class="star${isFav(team.id) ? ' on' : ''}" title="Oblíbený jezdec">${isFav(team.id) ? '★' : '☆'}</button>`;
     box.appendChild(el);
     rows.set(team.id, { el, rank: null, flashUntil: 0, deltaUntil: 0, delta: 0 });
   });
@@ -6556,12 +6556,20 @@ $('standings').addEventListener('click', (e) => {
 const FAV_KEY = 'marble-favs', FAV_AUTO_KEY = 'marble-fav-auto', WATCH_QUAL_KEY = 'marble-watch-qual';
 let favs = (() => { try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch { return []; } })();
 const isFav = (id) => favs.includes(id);
+// oblíbení ze Světa kuliček (kulička id 123 → jezdec 'M123') platí i v živém přenosu a naopak
+const WFAV_KEY = 'marble-world-favs';
+const worldFavs = () => { try { return JSON.parse(localStorage.getItem(WFAV_KEY)) || []; } catch { return []; } };
+if (live) for (const id of worldFavs()) if (!favs.includes('M' + id)) favs.push('M' + id);
 renderer.favs = new Set(favs);
 const teamById = (id) => RACERS.find((t) => t.id === id);
 const favsInRace = () => favs.map(teamById).filter(Boolean);
 function toggleFav(id) {
   favs = isFav(id) ? favs.filter((f) => f !== id) : favs.concat(id);
   localStorage.setItem(FAV_KEY, JSON.stringify(favs));
+  if (live && /^M\d+$/.test(id)) {
+    const wid = +id.slice(1), wf = worldFavs().filter((x) => x !== wid);
+    localStorage.setItem(WFAV_KEY, JSON.stringify(isFav(id) ? wf.concat(wid) : wf));
+  }
   const r = rows.get(id);
   if (r) { const b = r.el.querySelector('.star'); b.classList.toggle('on', isFav(id)); b.textContent = isFav(id) ? '★' : '☆'; r.el.classList.toggle('fav', isFav(id)); }
   renderer.favs = new Set(favs);

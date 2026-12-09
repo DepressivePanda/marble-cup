@@ -33,6 +33,17 @@ export const LG = {
   4: { name: '4. liga', imp: 1.0, len: 5 }, 5: { name: '5. liga', imp: 0.95, len: 5 }, 6: { name: 'Kvalifikace', imp: 0.8, len: 4 },
 };
 export const lgName = (k) => LG[k]?.name || 'Kvalifikace';
+// 5. liga: první 3 postupují, 4.–8. zůstává, 9.–16. padá do kvalifikace; místo nich přijde 8 nejlepších z republikového finále
+export const L5_STAY = 8;
+export const Q_UP = 8;
+// kvalifikace (amatérská pyramida): okresní přebory → krajské přebory → republikové finále
+export const QST = {
+  1: { name: 'Okresní přebor', short: 'Okres', from: 0, to: 9, size: 64, imp: 0.75, len: 4 },
+  2: { name: 'Krajský přebor', short: 'Kraj', from: 10, to: 15, size: 16, imp: 0.85, len: 4 },
+  3: { name: 'Republikové finále', short: 'Finále', from: 16, to: 19, size: 0, imp: 0.95, len: 5 },
+};
+export const qTab = (st) => 5 + st; // klíč tabulky stupně kvalifikace (6, 7, 8)
+const REGIONS = ['Sever', 'Jih', 'Východ', 'Západ', 'Střed', 'Hory', 'Pobřeží', 'Nížina'];
 // kolo ligy každý 3. den pětidenního týdne → 20 kol za sezónu
 export const ROUNDS = 20;
 export const isLeagueDay = (d) => d >= 3 && (d - 3) % WEEK_DAYS === 0;
@@ -146,7 +157,7 @@ export function createWorld(seed = 'svet-' + Math.floor(Math.random() * 1e6)) {
   }
   newSeasonState(w);
   const nn = new Set(alive(w).map((m) => m.nat)).size;
-  news(w, `🌍 Vznikl nový svět kuliček: ${Object.keys(w.marbles).length} kuliček z ${nn} zemí. Profesionálové jezdí ligy – 1. až 5. liga po 16 kuličkách a pod nimi otevřená kvalifikace. Každou sezónu tři nejlepší postupují a tři nejhorší sestupují. Ženy mají vlastní ligy.`, 'big');
+  news(w, `🌍 Vznikl nový svět kuliček: ${Object.keys(w.marbles).length} kuliček z ${nn} zemí. Profesionálové jezdí ligy – 1. až 5. liga po 16 kuličkách, pod nimi amatérská kvalifikace (okres → kraj → republikové finále, 8 nejlepších do 5. ligy). Každou sezónu tři nejlepší postupují a tři nejhorší sestupují, z 5. ligy padá spodní polovina. Ženy mají vlastní ligy.`, 'big');
   return w;
 }
 
@@ -161,19 +172,108 @@ const isPro = (w, id, sx) => { const m = w.marbles[id]; return m && m.died === n
 const prevKey = (m, day) => [m.rank || 9999, -ovr(m, day)];
 const byPrev = (day) => (a, b) => { const A = prevKey(a, day), B = prevKey(b, day); return A[0] - B[0] || A[1] - B[1]; };
 
-// doplnění lig na 16: uvolněná místa (konec kariéry, úmrtí) dostanou nejlepší z lig pod nimi.
-// Všechny ligy se seřadí za sebe (uvnitř ligy podle loňského pořadí), pod ně kvalifikace, a rozdělí se po 16.
+// doplnění lig na 16: uvolněná místa (konec kariéry, úmrtí) dostane vždy jen nejlepší kulička z ligy těsně pod ní,
+// která tam loni opravdu jezdila (ne ta, kdo právě sestoupil nebo postoupil) – žádné přeskakování lig.
+// Do 5. ligy doplňují další z republikového finále kvalifikace.
 function fillLeagues(w, sx) {
-  const day = w.day;
+  const s = seasonOf(w.day), lastS = s - 1;
   const L = w.lg[sx].map((l) => l.filter((id) => isPro(w, id, sx)).map((id) => w.marbles[id]));
   const inL = new Set(L.flat().map((m) => m.id));
-  const qual = alive(w).filter((m) => m.status === 'pro' && m.sex === sx && !inL.has(m.id));
-  const chain = L.flatMap((l) => l.slice().sort(byPrev(day))).concat(qual.sort(byPrev(day)));
-  const next = [];
-  for (let k = 0; k < LEAGUES; k++) next.push(chain.slice(k * LG_SIZE, (k + 1) * LG_SIZE).map((m) => m.id));
-  w.lg[sx] = next;
+  const qn = (w.qNext?.[sx] || []).filter((id) => isPro(w, id, sx) && !inL.has(id)).map((id) => w.marbles[id]);
+  const qrest = alive(w).filter((m) => m.status === 'pro' && m.sex === sx && !inL.has(m.id) && !qn.includes(m)).sort(byPrev(w.day));
+  const pool = qn.concat(qrest);
+  for (let k = 0; k < LEAGUES; k++) {
+    while (L[k].length > LG_SIZE) { const x = L[k].pop(); if (k + 1 < LEAGUES) L[k + 1].unshift(x); else pool.unshift(x); }
+    while (L[k].length < LG_SIZE) {
+      let m = null;
+      if (k + 1 < LEAGUES) {
+        const below = L[k + 1];
+        const i = below.findIndex((q) => q.mv !== lastS);
+        if (i >= 0) m = below.splice(i, 1)[0];
+      } else m = pool.shift() || null;
+      if (!m) break;
+      m.mv = lastS;
+      L[k].push(m);
+      if (s > 1) event(m, w, `⬆ ${g(m, 'Postoupil', 'Postoupila')} do ${lgName(k + 1)} na uvolněné místo.`);
+    }
+  }
+  w.lg[sx] = L.map((l) => l.map((m) => m.id));
   for (const m of alive(w)) if (m.status === 'pro' && m.sex === sx) m.lg = QUAL;
-  next.forEach((l, k) => l.forEach((id) => { w.marbles[id].lg = k + 1; }));
+  w.lg[sx].forEach((l, k) => l.forEach((id) => { w.marbles[id].lg = k + 1; }));
+  if (w.qNext) w.qNext[sx] = [];
+  buildQual(w, sx);
+}
+
+// ---------------------------------------------------------------- kvalifikace: skupiny a postup mezi stupni
+const qualIds = (w, sx) => alive(w).filter((m) => m.status === 'pro' && m.sex === sx && m.lg === QUAL).map((m) => m.id);
+function buildQual(w, sx) {
+  const rng = makeRng(`${w.seed}:qual:${w.cur.s}:${sx}`);
+  // skupiny po nejvýš 16 podle zemí (okres = sousedé), uvnitř země podle loňského pořadí
+  const list = qualIds(w, sx).map((id) => w.marbles[id]).sort((a, b) => (a.nat < b.nat ? -1 : a.nat > b.nat ? 1 : 0) || byPrev(w.day)(a, b));
+  const ng = Math.max(1, Math.ceil(list.length / LG_SIZE));
+  const groups = Array.from({ length: ng }, (_, i) => list.slice(Math.floor((i * list.length) / ng), Math.floor(((i + 1) * list.length) / ng)).map((m) => m.id));
+  const used = new Set();
+  const names = groups.map((gr) => {
+    const cnt = {};
+    for (const id of gr) cnt[w.marbles[id].nat] = (cnt[w.marbles[id].nat] || 0) + 1;
+    const nat = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0];
+    const cities = (NATIONS[nat]?.cities || ['Okres']).filter((c) => !used.has(c));
+    const c = cities.length ? rng.pick(cities) : `Okres ${used.size + 1}`;
+    used.add(c);
+    return c;
+  });
+  w.cur.q ||= {};
+  w.cur.q[sx] = { st: 1, g: groups, gn: names, r: Object.fromEntries(list.map((m) => [m.id, 1])) };
+}
+// pořadí ve skupině stupně
+export function qualGroup(w, sx, gi) {
+  const q = w.cur.q?.[sx];
+  if (!q || !q.g[gi]) return [];
+  const T = w.cur.tab[sx][qTab(q.st)] || {}, z = { p: 0, r: 0, w: 0, pod: 0 };
+  return q.g[gi].filter((id) => isPro(w, id, sx) && w.marbles[id].lg === QUAL).map((id) => w.marbles[id]).sort((a, b) => {
+    const A = T[a.id] || z, B = T[b.id] || z;
+    return B.p - A.p || B.w - A.w || B.pod - A.pod || byPrev(w.day)(a, b);
+  });
+}
+// kolik postupuje ze stupně: z okresů zhruba 40 % (32–64), z krajů 16 do finále
+function qTarget(w, sx) {
+  const q = w.cur.q[sx];
+  if (q.st !== 1) return QST[q.st].size || Q_UP;
+  const n = q.g.reduce((a, gr) => a + gr.length, 0);
+  return Math.max(32, Math.min(QST[1].size, Math.round((n * 0.4) / LG_SIZE) * LG_SIZE));
+}
+// kolik z každé skupiny postupuje do dalšího stupně
+export function qualAdv(w, sx) {
+  const q = w.cur.q?.[sx];
+  if (!q) return 0;
+  if (q.st === 3) return Q_UP;
+  return Math.ceil(qTarget(w, sx) / Math.max(1, q.g.length));
+}
+function advanceQual(w, sx) {
+  const q = w.cur.q[sx];
+  const st = q.st, target = qTarget(w, sx);
+  const T = w.cur.tab[sx][qTab(st)] || {}, z = { p: 0, r: 0, w: 0 };
+  const lists = q.g.map((_, gi) => qualGroup(w, sx, gi));
+  // po řadách: vítězové skupin, pak druzí… v rámci řady rozhodují body
+  const picked = [];
+  for (let pos = 0; picked.length < target && lists.some((l) => l.length > pos); pos++) {
+    const row = lists.map((l) => l[pos]).filter(Boolean).sort((a, b) => ((T[b.id] || z).p - (T[a.id] || z).p) || ((T[b.id] || z).w - (T[a.id] || z).w));
+    picked.push(...row.slice(0, target - picked.length));
+  }
+  // nováčci bez skupiny (stali se profíky po rozlosování) čekají na příští sezónu
+  const ng = Math.max(1, Math.ceil(picked.length / LG_SIZE));
+  const groups = Array.from({ length: ng }, () => []);
+  picked.forEach((m, i) => { const row = Math.floor(i / ng); groups[row % 2 ? ng - 1 - (i % ng) : i % ng].push(m.id); });
+  q.st = st + 1; q.g = groups;
+  q.gn = st + 1 === 3 ? ['Republikové finále'] : groups.map((_, i) => REGIONS[i] || `Kraj ${i + 1}`);
+  for (const m of picked) { q.r[m.id] = st + 1; event(m, w, `⬆ ${g(m, 'Postoupil', 'Postoupila')} do: ${QST[st + 1].name}${st + 1 === 3 ? ' – o postup do 5. ligy!' : ''}`); }
+}
+function ensureQual(w, rnd) {
+  for (const sx of SEXES) {
+    if (!w.cur.q?.[sx]) buildQual(w, sx);
+    const q = w.cur.q[sx];
+    while (q.st < 3 && rnd > QST[q.st].to) advanceQual(w, sx);
+  }
 }
 
 export const tabRow = (w, sx, k, id) => w.cur.tab[sx][k]?.[id];
@@ -185,7 +285,15 @@ export function standings(w, sx, k) {
   const z = { p: 0, r: 0, w: 0, pod: 0 };
   return ids.map((id) => w.marbles[id]).sort((a, b) => {
     const A = T[a.id] || z, B = T[b.id] || z;
-    if (k === QUAL) { const av = (x) => (x.r ? x.p / x.r : -1); return av(B) - av(A) || B.w - A.w || byPrev(day)(a, b); } // kvalifikace: průměr bodů na závod
+    if (k === QUAL) {
+      // kvalifikace: kdo došel dál (finále > kraj > okres), pak body v nejvyšším stupni
+      const q = w.cur.q?.[sx];
+      if (!q) { const av = (x) => (x.r ? x.p / x.r : -1); return av(B) - av(A) || B.w - A.w || byPrev(day)(a, b); }
+      const ra = q.r[a.id] || 0, rb = q.r[b.id] || 0;
+      if (ra !== rb) return rb - ra;
+      const TT = w.cur.tab[sx][qTab(ra || 1)] || {}, A2 = TT[a.id] || z, B2 = TT[b.id] || z;
+      return B2.p - A2.p || B2.w - A2.w || byPrev(day)(a, b);
+    }
     return B.p - A.p || B.w - A.w || B.pod - A.pod || byPrev(day)(a, b);
   });
 }
@@ -284,12 +392,14 @@ export function planDay(w) {
         const v = (w.cur.venues[vk] ||= pickCity(rng, (n) => hostWeight(n) ** (k === 1 ? 1 : 0.5)));
         add({ comp: 'league', lg: k, sx, rnd, home: v.nat, title: `${lgName(k)}${sxs(sx)} · ${rnd + 1}. kolo`, entrants: ents, importance: LG[k].imp, track: makeTrack(rng, LG[k].len, v.city) });
       }
-      // kvalifikace: rozjížďky po 16
-      const q = rng.shuffle(standings(w, sx, QUAL).map((m) => m.id));
-      const nh = Math.ceil(q.length / LG_SIZE);
-      const heats = Array.from({ length: nh }, () => []);
-      q.forEach((id, i) => heats[i % nh].push(id));
-      heats.forEach((h, i) => { if (h.length >= 2) add({ comp: 'league', lg: QUAL, sx, rnd, title: `Kvalifikace${sxs(sx)} · ${rnd + 1}. kolo · rozjížďka ${i + 1}`, entrants: h, importance: LG[QUAL].imp, track: makeTrack(rng, LG[QUAL].len, 'Kvalifikační okruh') }); });
+      // kvalifikace: skupiny aktuálního stupně (okres → kraj → republikové finále)
+      ensureQual(w, rnd);
+      const q = w.cur.q[sx], st = q.st, S = QST[st];
+      q.g.forEach((_, gi) => {
+        const h = qualGroup(w, sx, gi).map((m) => m.id);
+        const nm = st === 3 ? `Republikové finále${sxs(sx)}` : `${S.name}${sxs(sx)} ${q.gn[gi]}`;
+        if (h.length >= 2) add({ comp: 'league', lg: QUAL, qst: st, qg: gi, sx, rnd, title: `${nm} · ${rnd - S.from + 1}. kolo`, entrants: h, importance: S.imp, track: makeTrack(rng, S.len, st === 3 ? 'Republikové finále' : q.gn[gi]) });
+      });
     }
   }
 
@@ -537,7 +647,9 @@ function academy(w, m, rng) {
 function turnPro(w, m, s) {
   m.status = 'pro'; m.proSince = s; m.lg = QUAL;
   const J = w.cur.junior.dorost[m.id];
-  event(m, w, `✍ ${g(m, 'Stal se profesionálem', 'Stala se profesionálkou')} – začíná v kvalifikaci.`);
+  const q = w.cur.q?.[m.sex];
+  if (q && q.st === 1 && q.g.length) { const gi = q.g.reduce((b, gr, i) => (gr.length < q.g[b].length ? i : b), 0); q.g[gi].push(m.id); q.r[m.id] = 1; }
+  event(m, w, `✍ ${g(m, 'Stal se profesionálem', 'Stala se profesionálkou')} – začíná v okresním přeboru kvalifikace.`);
   if (m.junior.wins >= 18 || (J && J.w >= 4)) news(w, `✍ Mezi profesionály ${g(m, 'přichází', 'přichází')} talent ${link(m)} (${natName(m.nat)}) – ${m.junior.wins} výher v mládeži.`, 'talent', [m.id]);
 }
 
@@ -567,19 +679,19 @@ function countRace(w, m, i, pro) {
 }
 
 function logRace(w, race, order, res, liveRun, extra = {}) {
-  if (race.comp === 'league' && race.lg === QUAL) return;
   if (race.comp === 'cup' && !race.final && race.round === 0) return;
   w.races.unshift({
-    id: race.id, d: w.day, comp: race.comp, lg: race.lg, tier: race.tier, sx: race.sx, final: race.final || undefined, title: race.title, venue: race.track.venue,
+    id: race.id, d: w.day, comp: race.comp, lg: race.lg, qst: race.qst, tier: race.tier, sx: race.sx, final: race.final || undefined, title: race.title, venue: race.track.venue,
     seq: race.track.seq.map(seqKey), res: order, t: res.times?.slice(0, order.length), live: liveRun || undefined, ...extra,
   });
-  if (w.races.length > 900) w.races.length = 900;
+  if (w.races.length > 2500) w.races.length = 2500;
 }
 
 function applyLeague(w, race, res, liveRun) {
   const s = seasonOf(w.day), k = race.lg;
   const order = res.order.filter((id) => w.marbles[id]);
-  const T = (w.cur.tab[race.sx][k] ||= {});
+  const tk = k === QUAL && race.qst ? qTab(race.qst) : k;
+  const T = (w.cur.tab[race.sx][tk] ||= {});
   order.forEach((id, i) => {
     const m = w.marbles[id];
     countRace(w, m, i, true);
@@ -703,15 +815,16 @@ function endSeason(w, rng) {
   const C = w.cur;
   updateRanks(w, false);
   const hist = { s, lg: {}, big: C.done.slice(), relay: C.relay, awards: {}, deaths: 0 };
+  const SS = {};
   for (const sx of SEXES) {
-    const S = [];
+    const S = (SS[sx] = []);
     for (let k = 1; k <= QUAL; k++) S[k] = standings(w, sx, k);
     const T = C.tab[sx];
     const H = (hist.lg[sx] = { top: S[1].slice(0, 16).map((m) => [m.id, T[1]?.[m.id]?.p || 0, m.nat]), champs: {}, up: {}, down: {} });
-    // mistři lig
+    // mistři lig (v kvalifikaci vítěz republikového finále)
     for (let k = 1; k <= QUAL; k++) {
       const m = S[k][0];
-      if (!m || !T[k]?.[m.id]) continue;
+      if (!m || !(k === QUAL ? T[qTab(3)]?.[m.id] : T[k]?.[m.id])) continue;
       const key = k === QUAL ? 'Q' : 'L' + k;
       H.champs[k] = m.id;
       m.tw[key] = (m.tw[key] || 0) + 1;
@@ -721,27 +834,72 @@ function endSeason(w, rng) {
         title(w, m, `🏆 ${g(m, 'Mistr', 'Mistryně')} 1. ligy${sxs(sx)} S${s}`);
         const n = m.tw.L1;
         news(w, `🏆 ${g(m, 'Mistrem', 'Mistryní')} 1. ligy${sxs(sx)} v sezóně ${s} je ${link(m)} (${natName(m.nat)}) – ${T[1][m.id].p} bodů, ${T[1][m.id].w} výher${n > 1 ? `, už ${n}. titul` : ''}!`, 'big', [m.id]);
-      } else event(m, w, `🥇 ${g(m, 'Vyhrál', 'Vyhrála')} ${lgName(k)}${sxs(sx)} S${s}`);
+      } else event(m, w, `🥇 ${g(m, 'Vyhrál', 'Vyhrála')} ${k === QUAL ? 'republikové finále kvalifikace' : lgName(k)}${sxs(sx)} S${s}`);
     }
     for (const m of S[1]) w.nat[m.nat].l1++;
-    // postupy a sestupy (3 nahoru, 3 dolů; z kvalifikace postupují 3 do 5. ligy)
-    const next = [];
-    for (let k = 1; k <= LEAGUES; k++) {
-      const cur = S[k];
-      const up = k > 1 && cur.length > MOVE ? cur.slice(0, MOVE) : [];
-      const down = cur.length > MOVE ? cur.slice(-MOVE) : [];
-      const fromAbove = k > 1 ? (S[k - 1].length > MOVE ? S[k - 1].slice(-MOVE) : []) : [];
-      const fromBelow = k < LEAGUES ? (S[k + 1].length > MOVE ? S[k + 1].slice(0, MOVE) : []) : S[QUAL].filter((m) => T[QUAL]?.[m.id]?.r >= 5).slice(0, MOVE);
-      const stay = cur.filter((m) => !up.includes(m) && !down.includes(m));
-      next[k - 1] = stay.concat(fromAbove, fromBelow).map((m) => m.id);
-      H.up[k] = fromBelow.map((m) => m.id);
-      H.down[k] = down.map((m) => m.id);
-      for (const m of fromBelow) event(m, w, `⬆ ${g(m, 'Postoupil', 'Postoupila')} do ${lgName(k)}${k === 1 ? ' – mezi elitu!' : ''}`);
-      for (const m of down) event(m, w, `⬇ ${g(m, 'Sestoupil', 'Sestoupila')} ${k === LEAGUES ? 'do kvalifikace' : `do ${lgName(k + 1)}`}`);
-    }
-    if (H.up[1].length) news(w, `⬆ Do 1. ligy${sxs(sx)} postupují: ${H.up[1].map((id) => link(w.marbles[id])).join(', ')}. ⬇ Sestupují: ${H.down[1].map((id) => link(w.marbles[id])).join(', ')}.`, '', H.up[1].concat(H.down[1]));
     // sezónní záznam: liga a umístění
     for (let k = 1; k <= QUAL; k++) S[k].forEach((m, i) => seasonRec(m, s, { cat: 'pro', lg: k, pos: i + 1, rank: m.rank }));
+  }
+
+  // sezónní záznamy, konce kariér – ještě před postupy, aby se uvolněná místa obsadila poctivě
+  let quiet = 0;
+  for (const m of alive(w)) {
+    const age = ageOf(m, day);
+    const o = ovr(m, day);
+    m.ovrHist.push([s, o]);
+    if (m.ovrHist.length > 16) m.ovrHist.shift();
+    if (m.status !== 'pro') continue;
+    (m.rankHist ||= []).push([s, m.rank]);
+    if (m.rankHist.length > 16) m.rankHist.shift();
+    const r = m.rank || 9999;
+    // kdo jezdí profesionální ligu, končí méně často (má smlouvu a důvod pokračovat)
+    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.2 : 0) : 0.06 + (age - 3) * 0.28 + (r > 120 ? 0.18 : 0) - (r <= 16 ? 0.1 : 0) - (m.lg && m.lg <= LEAGUES ? 0.1 : 0);
+    if (age > m.genes.peakEnd + 1.1 || age > 4.7 || rng.chance(clamp(p, 0, 1))) { if (!retire(w, m)) quiet++; }
+  }
+  if (quiet) news(w, `👋 Kariéru ukončilo dalších ${quiet} kuliček.`);
+
+  for (const sx of SEXES) {
+    const T = C.tab[sx], H = hist.lg[sx];
+    const P = SS[sx].map((l) => (l ? l.filter((m) => m.died === null && m.status === 'pro') : l));
+    // postupy a sestupy: 1.–4. liga 3 dolů, 5. liga 9.–16. padá do kvalifikace. Nahoru postupuje tolik nejlepších
+    // z ligy těsně pod, kolik je volných míst (běžně 3, víc když někdo skončil kariéru). Do 5. ligy přicházejí
+    // nejlepší z republikového finále. Vždy jen o jednu úroveň – kdo spadne, jezdí příští sezónu opravdu níž.
+    const ups = [[], []], downs = [];
+    for (let k = 1; k <= LEAGUES; k++) downs[k] = k === LEAGUES ? P[k].slice(L5_STAY) : P[k].length > MOVE ? P[k].slice(-MOVE) : [];
+    const qOrder = P[QUAL].filter((m) => T[qTab(3)]?.[m.id]).concat(P[QUAL].filter((m) => !T[qTab(3)]?.[m.id]));
+    const next = [];
+    for (let k = 1; k <= LEAGUES; k++) {
+      const stay = P[k].filter((m) => !ups[k].includes(m) && !downs[k].includes(m));
+      const fromAbove = k > 1 ? downs[k - 1] : [];
+      const vac = Math.max(0, LG_SIZE - stay.length - fromAbove.length);
+      let fromBelow;
+      if (k < LEAGUES) {
+        const cand = P[k + 1].filter((m) => !downs[k + 1].includes(m));
+        fromBelow = cand.slice(0, vac);
+        // málo kandidátů (hodně konců kariér): postoupí i kuličky ze sestupových míst ligy pod – pořád jen o jednu úroveň
+        if (fromBelow.length < vac) { const extra = downs[k + 1].slice(0, vac - fromBelow.length); fromBelow = fromBelow.concat(extra); downs[k + 1] = downs[k + 1].filter((m) => !extra.includes(m)); }
+      } else fromBelow = qOrder.slice(0, vac);
+      ups[k + 1] = fromBelow;
+      // krajní nouze: pod ligou nezbyl nikdo, kdo by místa zaplnil → nejlepší ze sestupových míst se zachrání
+      const short = LG_SIZE - stay.length - fromAbove.length - fromBelow.length;
+      if (short > 0 && downs[k].length) {
+        const saved = downs[k].slice(0, short);
+        downs[k] = downs[k].filter((m) => !saved.includes(m));
+        stay.push(...saved);
+        for (const m of saved) event(m, w, `🛟 ${g(m, 'Zachránil', 'Zachránila')} se v ${lgName(k)} – skončilo tolik kuliček, že nebylo koho poslat nahoru.`);
+      }
+      next[k - 1] = stay.concat(fromAbove, fromBelow).map((m) => m.id);
+      H.up[k] = fromBelow.map((m) => m.id);
+      for (const m of fromBelow) { m.mv = s; event(m, w, `⬆ ${g(m, 'Postoupil', 'Postoupila')} do ${lgName(k)}${k === 1 ? ' – mezi elitu!' : k === LEAGUES ? ' – mezi profesionální ligy!' : ''}`); }
+    }
+    for (let k = 1; k <= LEAGUES; k++) {
+      H.down[k] = downs[k].map((m) => m.id);
+      for (const m of downs[k]) { m.mv = s; event(m, w, `⬇ ${g(m, 'Sestoupil', 'Sestoupila')} ${k === LEAGUES ? 'do kvalifikace – čeká ho okresní přebor' : `do ${lgName(k + 1)}`}`); }
+    }
+    w.qNext ||= {};
+    w.qNext[sx] = qOrder.filter((m) => !ups[LEAGUES + 1].includes(m)).map((m) => m.id);
+    if (H.up[LEAGUES].length) news(w, `🎟 Z republikového finále${sxs(sx)} postupuje do 5. ligy ${H.up[LEAGUES].length} kuliček: ${H.up[LEAGUES].map((id) => link(w.marbles[id])).join(', ')}.`, '', H.up[LEAGUES]);
+    if (H.up[1].length) news(w, `⬆ Do 1. ligy${sxs(sx)} postupují: ${H.up[1].map((id) => link(w.marbles[id])).join(', ')}. ⬇ Sestupují: ${H.down[1].map((id) => link(w.marbles[id])).join(', ')}.`, '', H.up[1].concat(H.down[1]));
     w.lg[sx] = next;
     const rookie = rankOrder(w, sx).find((m) => m.proSince === s);
     if (rookie) {
@@ -755,22 +913,6 @@ function endSeason(w, rng) {
   award('talent', '🌟 Talent roku', jr('kid'));
   award('dorost', '🎓 Dorostenec roku', jr('dorost', 'm'));
   award('dorostF', '🎓 Dorostenka roku', jr('dorost', 'f'));
-
-  // sezónní záznamy, konce kariér
-  let quiet = 0;
-  for (const m of alive(w)) {
-    const age = ageOf(m, day);
-    const o = ovr(m, day);
-    m.ovrHist.push([s, o]);
-    if (m.ovrHist.length > 16) m.ovrHist.shift();
-    if (m.status !== 'pro') continue;
-    (m.rankHist ||= []).push([s, m.rank]);
-    if (m.rankHist.length > 16) m.rankHist.shift();
-    const r = m.rank || 9999;
-    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.2 : 0) : 0.06 + (age - 3) * 0.28 + (r > 120 ? 0.18 : 0) - (r <= 16 ? 0.1 : 0);
-    if (age > m.genes.peakEnd + 1.1 || age > 4.7 || rng.chance(clamp(p, 0, 1))) { if (!retire(w, m)) quiet++; }
-  }
-  if (quiet) news(w, `👋 Kariéru ukončilo dalších ${quiet} kuliček.`);
   hist.deaths = w.dead.filter((q) => seasonOf(q.died) === s).length;
   w.history.push(hist);
 }
