@@ -34,7 +34,7 @@ const DESCS = {
   serpentine: 'Serpentina – skleněná trubka pro jednu kuličku, jede se za sebou jako vláček.',
   tower: 'Spirálová věž – úzká vysoká serpentina, kamera se přiblíží.',
   tank: 'Akvárium – kuličky pomalu klesají vodou, těžké rychleji.',
-  blackhole: 'Černá díra – vtáhne kuličku, nechá ji kroužit a vyplivne níž.', portals: 'Portály – brány na rampách se v intervalech otevírají a přenesou o dvě patra níž.',
+  blackhole: 'Černá díra – vtáhne kuličku, nechá ji kroužit a vyplivne níž.', portals: 'Portály – kouzelné brány na rampách se v intervalech otevírají, kulička propadne do bočního tunelu a vypadne z chrliče o pár pater níž.',
   orbit: 'Oběžnice – planety kroužící kolem slunce odpalují kuličky.', crystals: 'Krystalové terče – rozbitné terče v mezeře podlahy, po chvíli dorostou.',
   geysers: 'Gejzíry – průduchy na rampách v intervalech vystřelí kuličky vzhůru.',
   rollers: 'Válce – poháněné válce, mezerami propadnou malé kuličky.', flippers: 'Plácačky – pinballové páky odpalují kuličky zpět.',

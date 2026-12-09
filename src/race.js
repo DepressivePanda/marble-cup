@@ -1,6 +1,6 @@
 // Simulace závodu – fyzika Matter.js s pevným časovým krokem (deterministická).
 import { makeRng } from './rng.js';
-import { buildTrack, MARBLE_R, WALL, WORLD_W } from './track.js';
+import { buildTrack, tunnelAt, MARBLE_R, WALL, WORLD_W } from './track.js';
 import { resolveSequence } from './maps.js';
 
 const { Engine, Composite, Bodies, Body, Events } = Matter;
@@ -179,7 +179,7 @@ export class Race {
       g.active = ph > g.P - g.on;
       if (!g.active) continue;
       for (const m of this.marbles) {
-        if (m.finished || m.trapped || m.captured) continue;
+        if (m.finished || m.trapped || m.captured || m.tunnel) continue;
         const p = m.body.position;
         if (Math.abs(p.x - g.x) > g.w / 2 || p.y > g.y + 6 || p.y < g.y - g.h) continue;
         const f = m.body.mass * 0.001 * g.str * (1 - (g.y - p.y) / g.h);
@@ -192,24 +192,20 @@ export class Race {
       po.open = ((((t + po.off) % po.P) + po.P) % po.P) < po.on;
       if (!po.open) continue;
       for (const m of this.marbles) {
-        if (m.finished || m.trapped || m.captured || m.held) continue;
+        if (m.finished || m.trapped || m.captured || m.held || m.tunnel) continue;
         const p = m.body.position;
-        if ((p.x - po.ax) ** 2 + (p.y - po.ay) ** 2 > (po.r) ** 2) continue;
+        if ((p.x - po.ax) ** 2 + (p.y - po.ay) ** 2 > (po.r + m.r * 0.3) ** 2) continue;
         if (m.portalT && t - m.portalT < 0.6) continue;
         m.portalT = t;
-        const v = Math.min(2.2, Math.hypot(p.x - m.body.positionPrev.x, p.y - m.body.positionPrev.y));
-        this.events.push({ type: 'portal', x: po.ax, y: po.ay, x2: po.bx, y2: po.by, hue: po.hue, marble: m });
-        Body.setPosition(m.body, { x: po.bx, y: po.by });
-        Body.setVelocity(m.body, { x: po.odx * v, y: po.ody * v + 0.3 });
-        m.trail = []; m.lastProgress = t; m.best = Math.max(m.best, po.by);
         po.flash = 1;
-        this.addScore(m, 300, po.bx, po.by - 40);
+        this.enterTunnel(m, po);
         this.feed.push({ type: 'portal', marble: m });
       }
     }
+    this.updateTunnels(dt);
     for (const wl of tr.wells) {
       for (const m of this.marbles) {
-        if (m.finished || m.trapped || m.held) continue;
+        if (m.finished || m.trapped || m.held || m.tunnel) continue;
         const b = m.body, p = b.position;
         if (m.captured) {
           if (m.captured.well !== wl) continue;
@@ -248,6 +244,45 @@ export class Race {
         b.positionPrev.y = p.y - (p.y - b.positionPrev.y) * 0.996;
         m.kickUntil = t + 0.1;
       }
+    }
+  }
+
+  // ---------------------------------------------------------------- boční tunely
+  enterTunnel(m, tn) {
+    const b = m.body;
+    const v = Math.hypot(b.position.x - b.positionPrev.x, b.position.y - b.positionPrev.y);
+    m.tunnel = { tn, s: 0, v: Math.max(1.6, Math.min(3, v)) };
+    b.collisionFilter.mask = 0;
+    m.trail = [];
+    this.events.push({ type: 'tunnelIn', x: tn.ax, y: tn.ay, tn, marble: m });
+  }
+
+  updateTunnels(dt) {
+    const inside = this.marbles.filter((m) => m.tunnel).sort((a, b) => b.tunnel.s - a.tunnel.s);
+    const t = this.time;
+    for (let i = 0; i < inside.length; i++) {
+      const m = inside[i], c = m.tunnel, tn = c.tn, b = m.body;
+      // trubka je skloněná dolů – kulička zrychluje (px za krok), ale nepředjede kuličku před sebou
+      c.v = Math.min(3.6, c.v + dt * 2.2);
+      let s = c.s + c.v;
+      const ahead = inside.slice(0, i).find((o) => o.tunnel && o.tunnel.tn === tn);
+      if (ahead) s = Math.min(s, ahead.tunnel.s - (ahead.r + m.r + 2));
+      c.s = Math.max(c.s, s);
+      const p = tunnelAt(tn, Math.min(c.s, tn.len));
+      Body.setPosition(b, p); Body.setVelocity(b, { x: 0, y: 0 });
+      m.lastProgress = t; m.best = Math.max(m.best, p.y); m.roll += c.v / m.r;
+      if (c.s < tn.len) continue;
+      // výstup z chrliče – až bude volno
+      if (this.marbles.some((o) => o !== m && !o.tunnel && Math.hypot(o.body.position.x - tn.bx, o.body.position.y - tn.by) < o.r + m.r + 4)) continue;
+      m.tunnel = null;
+      b.collisionFilter.mask = 0xFFFFFFFF;
+      Body.setPosition(b, { x: tn.bx, y: tn.by + 4 });
+      Body.setVelocity(b, { x: tn.odx * 1.3, y: 1.4 });
+      m.kickUntil = t + 0.3; m.trail = [];
+      tn.flash = 1;
+      this.events.push({ type: 'tunnelOut', x: tn.bx, y: tn.by, tn, marble: m });
+      if (tn.kind === 'portal') this.addScore(m, 300, tn.bx, tn.by - 40);
+      else if (tn.kind === 'secret') this.addScore(m, 500, tn.bx, tn.by - 40);
     }
   }
 
@@ -319,7 +354,7 @@ export class Race {
       const vx = b.position.x - b.positionPrev.x, vy = b.position.y - b.positionPrev.y;
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
-      if (m.perf && !m.finished && !m.waiting && !m.trapped && !m.held && !m.captured) this.propel(m, vx, vy, v);
+      if (m.perf && !m.finished && !m.waiting && !m.trapped && !m.held && !m.captured && !m.tunnel) this.propel(m, vx, vy, v);
       if (m.onGrid && b.position.y > this.track.grid.exitY) m.onGrid = false;
       if (v > V_SOFT && !(m.kickUntil > this.time)) {
         // měkký strop rychlosti: kuličky nepadají střemhlav, déle zůstanou v záběru
@@ -430,7 +465,7 @@ export class Race {
   // v pořadí, v jakém stojí – nebo je dělo vystřelí jednu po druhé. Opozdilci projedou otevřenou branou.
   updatePens() {
     for (const m of this.marbles) m.waiting = false;
-    const racing = this.racing().filter((m) => !m.trapped && !m.captured);
+    const racing = this.racing().filter((m) => !m.trapped && !m.captured && !m.tunnel);
     const dt = STEP_MS / 1000;
     this.track.pens.forEach((pen, i) => {
       if (pen.released) {
@@ -627,7 +662,7 @@ export class Race {
         }
         continue;
       }
-      if (m.finished) continue;
+      if (m.finished || m.tunnel) continue;
       const p = b.position;
       for (const z of this.track.zones) {
         const dx = p.x - z.x, dy = p.y - z.y;
@@ -646,10 +681,8 @@ export class Race {
         if (!this.rng.chance(z.p)) continue;
         z.hits++; z.revealed = true; z.flash = 1;
         if (z.kind === 'secret') {
-          this.events.push({ type: 'warp', x: p.x, y: p.y, x2: z.dest.x, y2: z.dest.y, marble: m });
-          Body.setPosition(b, { x: z.dest.x + this.rng.range(-15, 15), y: z.dest.y });
-          Body.setVelocity(b, { x: 0, y: 1 });
-          m.trail = []; m.best = Math.max(m.best, z.dest.y); m.lastProgress = this.time;
+          z.revealT = z.revealT ?? this.time;
+          this.enterTunnel(m, z.tunnel);
           this.feed.push({ type: 'secret', marble: m });
         } else if (z.kind === 'trap') {
           b.collisionFilter.mask = 0;

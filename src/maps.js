@@ -35,7 +35,8 @@
 //   flow: false v mapě je vypne
 // Kouzelné prvky:
 //   blackhole   – Černá díra: vtáhne kuličku, nechá ji kroužit a vyplivne ji níž
-//   portals     – Portály: brány na rampách se v intervalech otevírají, přenesou o dvě patra níž
+//   portals     – Portály: brány na rampách se v intervalech otevírají, kulička propadne do bočního
+//                 skleněného tunelu a vypadne z ozdobného chrliče o 2–3 patra níž
 //   orbit       – Oběžnice: planety kroužící kolem slunce odpalují kuličky
 //   crystals    – Krystalové terče: rozbitné terče v mezeře podlahy, po chvíli dorostou
 //   gejzíry     – geysers: průduchy na rampách vystřelí kuličky vzhůru

@@ -17,7 +17,8 @@ Funguje to bez instalace a bez internetu.
   odrážeče (planety, muchomůrky, sasanky, dračí vejce, sněhové koule), vlastní výběr překážek i názvy úseků.
   Svět se vybírá mapou nebo volbou **Prostředí** (jinak náhodně podle seedu); i v lize má každá trať svůj svět.
 - **Kouzelné prvky**: **Černá díra / vír** (vtáhne kuličku, nechá ji kroužit a vyplivne o kus níž), **Portály**
-  (brány na rampách se v intervalech otevírají a přenesou kuličku o dvě patra níž), **Oběžnice** (planety kroužící
+  (kouzelné brány na rampách se v intervalech otevírají – kulička propadne do skleněného bočního tunelu,
+  projede podél kraje dráhy a vypadne z ozdobného chrliče o 2–3 patra níž), **Oběžnice** (planety kroužící
   kolem slunce odpalují kuličky), **Krystalové terče** (rozbitné terče v mezeře podlahy – po pár zásazích se rozbijí,
   pak dorostou) a **Gejzíry** (průduchy vystřelí kuličky vzhůru)
 - **Pinballové body**: za odrážeče, planety, portály, gejzíry, rozbité krystaly a černé díry. Na konci **🎯 Cena za styl**
@@ -42,7 +43,11 @@ Funguje to bez instalace a bez internetu.
   nebo „min. 4 s a 3 kuličky“. Na všechny se nečeká. Pak se brána zvedne a kuličky se vykutálí v pořadí,
   nebo je **dělo** vystřelí jednu po druhé
 - **Tajné prvky** (vzácné, ale v každém závodě možné): poklopy s otazníkem na rampách – **tajná chodba**
-  (kulička propadne až do další fronty), nebo **past** (kulička stojí v kleci 8–12 s). Plus zrychlovače.
+  (poklop se otevře, kulička propadne do skrytého bočního tunelu a vypadne o kus níž – nikdy přes frontu ani do cíle),
+  nebo **past** (kulička stojí v kleci 8–12 s). Plus zrychlovače.
+- **3D vzhled**: všechny rampy, stěny i překážky mají plastický bok, zkosené lesklé hrany a stín na podkladu dráhy.
+  Tunely jsou skleněné trubky s kovovými kroužky a proudícími světélky; chrliče, ze kterých kuličky vypadávají,
+  se liší podle světa (vesmírný prstenec, dřevěný kmen s houbou, lastura, dračí rohy, rampouchy)
 - Grafika: pozadí plynule mění barvu podle úseku, polární záře, chromové trubky, voda s vlnkami a bublinami,
   barevná záře pod kuličkami, předkreslená trať se stíny a lesky, neonové odrážeče, výstražné pruhy, skleněné kuličky se září,
   jiskry při nárazech, kouř z děla, konfety v cíli

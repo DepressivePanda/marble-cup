@@ -365,7 +365,7 @@ function processFeed() {
         say(`⚡ Bleskový start: ${nm(e.marble)} – reakce ${Math.round(e.react * 1000)} ms.`);
         break;
       case 'portal':
-        say(`🌀 ${nm(e.marble)} proletěla portálem o dvě patra níž!`);
+        say(`🌀 ${nm(e.marble)} propadla kouzelnou bránou do bočního tunelu!`);
         break;
       case 'swallow':
         say(`🕳 ${nm(e.marble)} spadla do víru – ${esc(race.theme?.names?.blackhole || 'černá díra')} ji chvíli nepustí!`, 'hot');
@@ -404,7 +404,7 @@ function processFeed() {
         say(`🏃 Předávka ${e.leg}/${e.of}: ${nm(e.marble)} – ${esc(e.from.name)} → <b>${esc(e.to.name)}</b>`, e.leg === e.of ? 'big' : '');
         break;
       case 'secret':
-        say(`🕳 ${nm(e.marble)} propadla TAJNOU CHODBOU!`, 'hot');
+        say(`🕳 ${nm(e.marble)} propadla TAJNOU CHODBOU – tunel ji pustí o kus níž!`, 'hot');
         banner(`🕳 TAJNÁ CHODBA!<small>${esc(e.marble.team.name)} zkracuje trať</small>`, 'gold', 2600);
         break;
       case 'trap':

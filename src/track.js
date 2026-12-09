@@ -29,7 +29,7 @@ class Builder {
     this.waters = [];       // vodní nádrže
     this.narrow = null;     // { x0, x1, y } – úzká sekce (kamera přiblíží)
     this.wells = [];        // černé díry / víry
-    this.portals = [];      // dvojice portálů
+    this.portals = [];      // portály – vstup do bočního tunelu
     this.orbits = [];       // dráhy oběžnic (jen vzhled)
     this.crystals = [];     // rozbitné terče
     this.geysers = [];      // gejzíry
@@ -833,20 +833,68 @@ function blackhole(b, rng) {
   return fy + 230;
 }
 
+// ---------------------------------------------------------------- boční tunely
+// Kulička propadne dírou v rampě do skleněné trubky, ta vede podél kraje dráhy o kus níž
+// a z ozdobného chrliče kuličku zase vypustí na rampu. Nikdy nevede přes frontu ani do cíle.
+export const TUNNEL_R = 25;
+export function makeTunnel(A, B, kind, hue = 190) {
+  const pts = [{ x: A.x, y: A.y }];
+  const cubic = (p0, c1, c2, p1, n) => {
+    for (let i = 1; i <= n; i++) {
+      const t = i / n, u = 1 - t;
+      pts.push({
+        x: u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p1.x,
+        y: u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * p1.y,
+      });
+    }
+  };
+  const side = (A.x + B.x) / 2 < WORLD_W / 2 ? WALL + 34 : WORLD_W - WALL - 34;
+  const d1 = { x: A.x, y: A.y + 46 };
+  pts.push(d1);
+  const span = B.y - d1.y;
+  if (span > 420) {
+    const top = d1.y + 90, bot = B.y - 120;
+    cubic(d1, { x: A.x, y: top }, { x: side, y: top - 40 }, { x: side, y: top + 60 }, 14);
+    const yb = bot - 60;
+    for (let y = top + 120; y < yb; y += 60) pts.push({ x: side, y });
+    cubic({ x: side, y: yb }, { x: side, y: bot + 30 }, { x: B.x, y: bot - 30 }, { x: B.x, y: B.y - 30 }, 14);
+  } else {
+    cubic(d1, { x: side, y: d1.y + span * 0.15 }, { x: side, y: B.y - span * 0.55 }, { x: B.x, y: B.y - 30 }, 22);
+  }
+  pts.push({ x: B.x, y: B.y });
+  let len = 0;
+  pts[0].s = 0;
+  for (let i = 1; i < pts.length; i++) { len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); pts[i].s = len; }
+  return { kind, hue, ax: A.x, ay: A.y, aa: A.a || 0, bx: B.x, by: B.y, odx: B.dx, ody: B.dy, pts, len, side };
+}
+export function tunnelAt(tn, s) {
+  const p = tn.pts;
+  if (s <= 0) return { x: p[0].x, y: p[0].y };
+  for (let i = 1; i < p.length; i++) {
+    if (p[i].s >= s) {
+      const f = (s - p[i - 1].s) / Math.max(1e-6, p[i].s - p[i - 1].s);
+      return { x: p[i - 1].x + (p[i].x - p[i - 1].x) * f, y: p[i - 1].y + (p[i].y - p[i - 1].y) * f };
+    }
+  }
+  const l = p[p.length - 1];
+  return { x: l.x, y: l.y };
+}
+// bod nad povrchem rampy (f = posun od středu podél rampy, lift = výška nad povrchem)
+function rampPoint(body, f, lift) {
+  const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
+  let nx = -sa, ny = ca; if (ny > 0) { nx = -nx; ny = -ny; }
+  const down = sa >= 0 ? 1 : -1;
+  return { x: body.position.x + ca * f + nx * (body.th + lift), y: body.position.y + sa * f + ny * (body.th + lift), dx: ca * down, dy: sa * down, a };
+}
+
 // ---------------------------------------------------------------- 25. Portály (červí díry)
-// Na rampách jsou brány, které se v intervalech otevírají. Kdo projede otevřenou, objeví se o dvě patra níž.
+// Na rampách jsou kouzelné brány, které se v intervalech otevírají. Kdo projede otevřenou,
+// propadne do bočního tunelu a z chrliče vypadne o dvě–tři patra níž.
 function portals(b, rng) {
   const i0 = b.bodies.length;
   const n = rng.int(5, 6);
   const end = zigzag(b, rng, { count: n });
   const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp');
-  const surf = (body, f, lift) => {
-    const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
-    let nx = -sa, ny = ca; if (ny > 0) { nx = -nx; ny = -ny; }
-    const d = f * body.len;
-    const down = sa >= 0 ? 1 : -1;
-    return { x: body.position.x + ca * d + nx * (body.th + lift), y: body.position.y + sa * d + ny * (body.th + lift), dx: ca * down, dy: sa * down };
-  };
   const hues = rng.shuffle([190, 30, 300, 120]);
   const used = new Set();
   const pairs = rng.int(2, 3);
@@ -854,13 +902,15 @@ function portals(b, rng) {
     const i = rng.int(0, Math.max(0, ramps.length - 3));
     if (used.has(i)) continue;
     used.add(i);
-    const ra = ramps[i], rb = ramps[Math.min(ramps.length - 1, i + 2)];
-    if (ra === rb) continue;
-    const da = ra.angle, down = Math.sin(da) >= 0 ? 1 : -1;
-    const A = surf(ra, rng.range(0.05, 0.3) * down, 22);
-    const B = surf(rb, -0.25 * (Math.sin(rb.angle) >= 0 ? 1 : -1), 60);
+    const ra = ramps[i], rb = ramps[Math.min(ramps.length - 1, i + rng.int(2, 3))];
+    if (ra === rb || rb.position.y - ra.position.y < 250) continue;
+    const da = Math.sin(ra.angle) >= 0 ? 1 : -1, db = Math.sin(rb.angle) >= 0 ? 1 : -1;
+    const A = rampPoint(ra, rng.range(0.0, 0.25) * da * ra.len, 2);
+    const B = rampPoint(rb, -0.22 * db * rb.len, 62);
     const P = rng.range(2.6, 3.8);
-    b.portals.push({ ax: A.x, ay: A.y, bx: B.x, by: B.y, odx: B.dx, ody: B.dy, P, on: P * rng.range(0.38, 0.5), off: rng.range(0, P), hue: hues[p % hues.length], r: 28 });
+    const tn = makeTunnel(A, B, 'portal', hues[p % hues.length]);
+    Object.assign(tn, { P, on: P * rng.range(0.38, 0.5), off: rng.range(0, P), r: 26 });
+    b.portals.push(tn);
   }
   return end;
 }
@@ -1082,8 +1132,15 @@ function placeZones(b, rng, finishY, finishTop) {
     const down = sa >= 0 ? 1 : -1;                       // směr z kopce podél rampy
     const z = { kind, x, y, a, dx: ca * down, dy: sa * down, nx, ny, used: false, hits: 0 };
     if (kind === 'secret') {
-      const pen = b.pens.find((p) => p.y0 > y + 300);
-      z.dest = pen ? { x: pen.spawn.x, y: pen.spawn.y } : { x: WORLD_W / 2 + rng.range(-120, 120), y: finishTop - 60 };
+      // tajná chodba = skrytý boční tunel o kus níž (nikdy přes frontu, nikdy do cíle)
+      const pen = b.pens.find((p) => p.y0 > y);
+      const lim = Math.min(y + 1700, pen ? pen.y0 - 180 : Infinity, finishTop - 450);
+      const outs = b.bodies.filter((o) => o.kind === 'ramp' && o.len >= 220 && Math.abs(Math.tan(o.angle)) < 0.6 &&
+        o.position.y > y + 450 && o.position.y < lim && !b.pens.some((p) => o.position.y > p.y0 - 60 && o.position.y < p.y1 + 40));
+      if (!outs.length) { z.kind = 'boost'; z.p = 1; zones.push(z); continue; }
+      const ob = rng.pick(outs);
+      const B = rampPoint(ob, rng.range(-0.2, 0.2) * ob.len, 62);
+      z.tunnel = makeTunnel({ x, y, a }, B, 'secret', 150);
       z.p = 0.08;
     } else if (kind === 'trap') { z.p = 0.07; z.hold = rng.range(8, 12); }
     else z.p = 1;
