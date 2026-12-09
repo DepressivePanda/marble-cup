@@ -290,7 +290,7 @@ export class Renderer {
       if (race.state === 'ready' || race.time < 0.6) { targetY = race.track.grid.cy + 20; wantH = 640; focusY = null; }
     }
     if (race.state === 'finished' && this.mode !== 'free' && this.mode !== 'team') {
-      targetY = race.track.finishY + 120; wantH = 800; focusY = null;
+      targetY = (race.qualEndY ?? race.track.finishY) + 120; wantH = 800; focusY = null;
     }
     // úzké sekce (věž, akvárium): kamera se posune a přiblíží
     let targetX = WORLD_W / 2, spanX = WORLD_W + 60;
@@ -405,7 +405,7 @@ export class Renderer {
       ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(label, WALL + 21, s.y0 + 28);
     });
     // cíl
-    const fy = tr.finishY;
+    const fy = this.race?.qualEndY ?? tr.finishY;
     if (fy > y0 - 80 && fy < y1 + 80) {
       const sq = 20;
       for (let x = WALL, k = 0; x < WORLD_W - WALL; x += sq, k++) {
@@ -415,7 +415,7 @@ export class Renderer {
       g.addColorStop(0, 'rgba(255,182,39,0)'); g.addColorStop(1, 'rgba(255,182,39,0.25)');
       ctx.fillStyle = g; ctx.fillRect(WALL, fy - 90, WORLD_W - 2 * WALL, 70);
       ctx.font = '900 34px Segoe UI'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffb627';
-      ctx.fillText('CÍL', WORLD_W / 2, fy - 36);
+      ctx.fillText(this.race?.qualEndY ? 'CÍL KVALIFIKACE' : 'CÍL', WORLD_W / 2, fy - 36);
     }
     // dráhy oběžnic
     ctx.setLineDash([4, 10]); ctx.lineWidth = 2;
@@ -778,6 +778,23 @@ export class Renderer {
       const px = m.holdPos.x + m.r + 6, py = ln.yf - (ln.xf - px) * ln.slope - 9;
       ctx.fillStyle = '#ffb627'; roundRect(ctx, px - 3, py - 22, 6, 22, 3); ctx.fill();
       ctx.fillStyle = '#fff3c4'; ctx.fillRect(px - 1.5, py - 20, 1.5, 16);
+    }
+    // box za koncem pole: odsud startuje, kdo ulil start
+    if (gr.pit && !race.qual) {
+      const ln = gr.lanes[gr.pit.lane];
+      const bx0 = gr.pit.x - 30, bx1 = gr.pit.x + 130;
+      const sy = (x) => ln.yf - (ln.xf - x) * ln.slope - 9;
+      const inPit = race.marbles.some((m) => m.pit);
+      ctx.save();
+      ctx.strokeStyle = inPit ? '#ff5a5a' : 'rgba(255,255,255,0.35)'; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+      ctx.beginPath(); ctx.moveTo(bx0, sy(bx0)); ctx.lineTo(bx0, sy(bx0) - 64); ctx.lineTo(bx1, sy(bx1) - 64); ctx.lineTo(bx1, sy(bx1)); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = inPit ? 'rgba(255,60,60,0.16)' : 'rgba(255,255,255,0.05)';
+      ctx.beginPath(); ctx.moveTo(bx0, sy(bx0)); ctx.lineTo(bx0, sy(bx0) - 64); ctx.lineTo(bx1, sy(bx1) - 64); ctx.lineTo(bx1, sy(bx1)); ctx.closePath(); ctx.fill();
+      ctx.font = '900 15px Segoe UI, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillStyle = inPit ? '#ff8a8a' : 'rgba(255,255,255,0.55)';
+      ctx.fillText('BOX', (bx0 + bx1) / 2, sy((bx0 + bx1) / 2) - 72);
+      ctx.restore();
     }
     // světelná rampa
     const n = race.lights.n, on = race.lightsOn(), t = race.time;
@@ -1579,6 +1596,21 @@ export class Renderer {
       hop = (m.risky ? 7 : 2.5) * Math.max(0, Math.sin(race.time * 9 + m.hopPh)) ** 2;
     }
     const x = b.position.x, y = b.position.y - hop;
+    if (m.air && m.air.gx != null) {
+      // skok: stín na zemi a kulička „blíž ke kameře" (větší) podle výšky letu
+      const f = m.air.f || 0, lift = Math.sin(Math.PI * f);
+      ctx.save();
+      ctx.globalAlpha = 0.35 * (1 - lift * 0.5);
+      ctx.fillStyle = '#000';
+      ctx.beginPath(); ctx.ellipse(m.air.gx, m.air.gy + r * 0.8, r * (1 - lift * 0.35), r * 0.3, 0, 0, TAU); ctx.fill();
+      ctx.restore();
+      if (Math.random() < 0.6) this.particles.push({ k: 'star', x: x + (Math.random() - 0.5) * r, y: y + r * 0.6, vx: (Math.random() - 0.5) * 40, vy: 20, life: 0.4, s: 2.2, color: m.team.color || '#fff', nog: true });
+      const sc = 1 + lift * 0.55;
+      ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc); ctx.translate(-x, -y);
+      this.drawMarbleBody(m, x, y, r, pos);
+      ctx.restore();
+      return;
+    }
     if (m.captured) {
       // v černé díře: zmenšená a roztočená
       ctx.save(); ctx.translate(x, y); ctx.scale(0.55, 0.55); ctx.translate(-x, -y);
@@ -1728,6 +1760,26 @@ export class Renderer {
         const col = this.theme?.c.accent || '#b9a4ff';
         this.ring(e.x, e.y, col, e.type === 'eject' ? 80 : 140);
         if (e.type === 'eject') this.shake = Math.max(this.shake, 4);
+      } else if (e.type === 'startShot') {
+        // výstřel startovní pistole: záblesk a kouř nad roštem
+        this.ring(e.x, e.y, '#ffffff', 120); this.ring(e.x, e.y, '#ffd24a', 200);
+        for (let i = 0; i < 26; i++) { const a = Math.random() * TAU, sp = 40 + Math.random() * 160; this.particles.push({ k: 'smoke', x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1 + Math.random() * 0.6, s: 8 + Math.random() * 10, color: 'rgba(230,230,240,0.5)' }); }
+        this.shake = Math.max(this.shake, 6);
+      } else if (e.type === 'leap') {
+        const p = e.marble.body.position, col = e.marble.team.color || '#ffe066';
+        this.ring(p.x, p.y, '#ffffff', 50); this.ring(p.x, p.y, col, 80);
+        for (let i = 0; i < 14; i++) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2, sp = 60 + Math.random() * 160; this.particles.push({ k: 'dot', x: p.x, y: p.y + e.marble.r, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.5, s: 3, color: '#d9d4c4' }); }
+      } else if (e.type === 'leapLand') {
+        this.ring(e.x, e.y, '#ffe066', 70); this.ring(e.x, e.y, '#ffffff', 110);
+        for (let i = 0; i < 18; i++) { const a = Math.random() * TAU, sp = 60 + Math.random() * 200; this.particles.push({ k: 'star', x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: 0.6, s: 3, color: i % 2 ? '#ffe066' : '#fff', nog: true }); }
+        this.shake = Math.max(this.shake, 3);
+      } else if (e.type === 'leapFail') {
+        this.ring(e.x, e.y, '#ff3b3b', 80);
+        for (let i = 0; i < 16; i++) { const a = Math.random() * TAU, sp = 80 + Math.random() * 220; this.particles.push({ k: 'spark', x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.5, s: 3, color: i % 2 ? '#ff6a3b' : '#ffd24a' }); }
+        this.shake = Math.max(this.shake, 3);
+      } else if (e.type === 'pitIn' || e.type === 'pitOut') {
+        this.ring(e.x, e.y, e.type === 'pitIn' ? '#ff5a5a' : '#5fe08a', 60);
+        for (let i = 0; i < 10; i++) { const a = Math.random() * TAU, sp = 20 + Math.random() * 60; this.particles.push({ k: 'smoke', x: e.x, y: e.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.9, s: 6 + Math.random() * 6, color: 'rgba(200,200,210,0.45)' }); }
       } else if (e.type === 'jump') {
         const p = e.marble.body.position;
         this.ring(p.x, p.y, '#ff3b3b', 90);

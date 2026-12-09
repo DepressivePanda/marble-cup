@@ -7,6 +7,7 @@ import { Renderer } from './render.js';
 import { randomSeed, makeRng } from './rng.js';
 import { pickTheme } from './themes.js';
 import { loadCustomMaps, importFromHash } from './custom-maps.js';
+import { Music } from './music.js';
 
 const $ = (id) => document.getElementById(id);
 const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
@@ -15,6 +16,29 @@ const SIM_RATE = 0.8;      // závod běží o něco pomaleji než realita
 const SLOWMO_RATE = 0.35;  // dramatické zpomalení před cílem
 
 const renderer = new Renderer($('game'), $('minimap'));
+// hudba: AudioContext se smí pustit až po kliknutí → zapne se při první interakci
+const music = new Music();
+document.addEventListener('pointerdown', () => music.ensure());
+document.addEventListener('keydown', () => music.ensure());
+const syncMusicBtn = () => { $('musicBtn').textContent = music.enabled ? '🎵 Hudba' : '🔇 Hudba'; $('musicBtn').classList.toggle('active', music.enabled); };
+$('musicBtn').onclick = () => { music.toggle(); syncMusicBtn(); };
+syncMusicBtn();
+let lastLightsOn = -1;
+function updateMusic() {
+  if (!race) return;
+  if (phase === 'qual') return music.setMode(Q.watch && !Q.skipping ? 'qual' : 'grid');
+  if (phase === 'grid') return music.setMode('grid');
+  if (race.state === 'finished') return music.setMode('win');
+  if (race.time < 0) {
+    const on = race.lightsOn();
+    if (race.state === 'running' && on !== lastLightsOn && on > 0) music.sfx('beep');
+    lastLightsOn = on;
+    return music.setMode('grid');
+  }
+  if (lastLightsOn > 0) { music.sfx('go'); lastLightsOn = 0; }
+  const lead = race.standings()[0];
+  music.setMode(race.isDramatic() || (lead && race.progress(lead) > 0.82) ? 'final' : 'race');
+}
 let race = null;
 let speed = 1;
 let countdown = 0;
@@ -83,6 +107,7 @@ $('minimap').addEventListener('click', (e) => {
 function setCamera(mode) {
   renderer.mode = mode;
   $('cameraSelect').value = mode;
+  if (typeof renderFavBar === 'function' && favBar) renderFavBar();
 }
 
 $('startBtn').onclick = startRace;
@@ -101,9 +126,10 @@ function startRace(opts = {}) {
   if (!seed) seed = randomSeed();
   const seq = resolveSequence(map, makeRng(seed));
   const theme = pickTheme(live ? live.theme : $('themeSelect').value || map.theme, seed);
-  const qi = seq.indexOf('queue');
-  const qseq = (qi > 0 ? seq.slice(0, qi) : seq).slice(0, 4);
-  Q = { map, seed, seq: qseq, trackSeed: seed + ':kval', order: makeRng(seed + ':poradi').shuffle(RACERS), idx: 0, times: new Map(), next: null, skipping: false, theme };
+  // kvalifikace jede po stejné trati jako závod (stejný seed a velikost pole); sledovat ji jde volitelně
+  const watch = $('watchQual').checked;
+  Q = { map, seed, order: makeRng(seed + ':poradi').shuffle(RACERS), idx: 0, times: new Map(), next: null, skipping: !watch, watch, theme };
+  void seq;
   $('seedLabel').textContent = `${theme.icon} ${map.name} · seed: ${seed}`;
   $('intro').classList.add('hidden');
   $('results').classList.add('hidden');
@@ -118,18 +144,27 @@ function startRace(opts = {}) {
   phase = 'qual';
   buildStandings(RACERS);
   qualBar.classList.remove('hidden');
-  startQualRun();
+  if (watch) startQualRun();
+  else startGhostQual(RACERS);
+}
+
+// rychlá (nesledovaná) kvalifikace: všechny zbylé kuličky jedou naráz jako „duchové" – navzájem se nedotknou
+function startGhostQual(teams) {
+  Q.skipping = true; Q.ghost = true; Q.next = null;
+  race = new Race({ map: Q.map, seed: `${Q.seed}:q`, teams, qual: true, ghost: true, trackSeed: Q.seed, fieldSize: RACERS.length, theme: Q.theme });
+  race.start();
+  updateQualBar();
 }
 
 function startQualRun() {
   const team = Q.order[Q.idx];
-  race = new Race({ map: Q.map, seed: `${Q.seed}:q:${team.id}`, teams: [team], qual: true, sequence: Q.seq, trackSeed: Q.trackSeed, theme: Q.theme });
+  race = new Race({ map: Q.map, seed: `${Q.seed}:q:${team.id}`, teams: [team], qual: true, trackSeed: Q.seed, fieldSize: RACERS.length, theme: Q.theme });
   race.start();
   resultsShown = false; acc = 0;
   if (!Q.skipping) {
     renderer.setRace(race);
     if (renderer.mode === 'free' || renderer.mode === 'team') setCamera('auto');
-    if (Q.idx === 0) $('mapInfo').innerHTML = `<b>Kvalifikace</b><br>Každá kulička jede sama krátký okruh: ${Q.seq.map((k) => esc(typeof k === 'string' ? k : k.type)).length} úseky z první etapy. Podle času se seřadí startovní rošt.`;
+    if (Q.idx === 0) $('mapInfo').innerHTML = `<b>Kvalifikace</b><br>Každá kulička jede sama po trati závodu: ${race.qualSections} ${race.qualSections === 1 ? 'úsek' : race.qualSections < 5 ? 'úseky' : 'úseků'} první etapy. Podle času se seřadí startovní rošt.`;
     say(`⏱ Kvalifikace ${Q.idx + 1}/${Q.order.length}: jede ${nm(race.marbles[0])}.`);
   }
   updateQualBar();
@@ -155,10 +190,8 @@ function qualDone() {
 
 function skipQual() {
   if (phase !== 'qual' || Q.skipping) return;
-  Q.skipping = true;
-  // mezi jízdami: poslední jízda už je zapsaná → rovnou další
-  if (Q.next) { Q.next = null; startQualRun(); }
-  updateQualBar();
+  // zbytek kvalifikace naráz (rozjetá jízda se zahodí a pojede znovu s ostatními)
+  startGhostQual(Q.order.filter((t) => !Q.times.has(t.id)));
 }
 
 function gridOrder() {
@@ -170,31 +203,46 @@ function gridOrder() {
 
 function finishQual() {
   phase = 'grid';
-  Q.skipping = false;
+  Q.skipping = false; Q.ghost = false;
   qualBar.classList.add('hidden');
   const list = gridOrder();
   const best = Q.times.get(list[0].id);
+  // hlavní závod se postaví hned – za tabulkou je vidět startovní rošt
+  race = new Race({ map: Q.map, seed: Q.seed, teams: RACERS, grid: list.map((t) => t.id), theme: Q.theme });
+  renderer.setRace(race);
+  if (renderer.mode === 'free') setCamera('auto');
   const rows = list.map((t, i) => {
     const v = Q.times.get(t.id);
-    return `<tr><td>${i + 1}.</td><td><img class="flag" style="vertical-align:middle" src="${flags[t.id]}"> ${esc(t.name)}</td><td>${v === null ? 'bez času' : i === 0 ? fmtTime(v) : '+' + (v - best).toFixed(2) + ' s'}</td></tr>`;
+    return `<tr class="${isFav(t.id) ? 'fav' : ''}"><td>${i + 1}.</td><td><img class="flag" src="${flags[t.id]}"> ${esc(t.name)}${isFav(t.id) ? ' ★' : ''}</td><td class="num">${v === null ? 'bez času' : i === 0 ? fmtTime(v) : '+' + (v - best).toFixed(2) + ' s'}</td></tr>`;
   }).join('');
-  $('results').innerHTML = `<div class="box"><h2>🚦 Startovní rošt</h2>
-    <div class="podium">Kvalifikace · pole position: <b>${esc(list[0].name)}</b></div>
-    <table>${rows}</table>
-    <div class="buttons"><button class="primary" id="goRace">🏁 Na start!</button></div></div>`;
-  $('results').classList.remove('hidden');
+  showBox(`<h2>🚦 Startovní rošt</h2>
+    <div class="podium">Kvalifikace${Q.watch ? '' : ' (simulovaná)'} · pole position: <b>${esc(list[0].name)}</b></div>
+    <div class="tbl${list.length > 10 ? ' cols' : ''}"><table>${rows}</table></div>`,
+    `<button class="primary" id="goRace">🏁 Na start!</button>`);
   $('goRace').onclick = startMain;
+  $('goRace').focus();
   say(`🅿 Pole position: ${'<b>' + esc(list[0].name) + '</b>'}.`, 'big');
+}
+
+// overlay s výsledky: obsah se posouvá uvnitř, tlačítka jsou vždy vidět dole
+function showBox(body, buttons) {
+  $('results').innerHTML = `<div class="box"><div class="body">${body}</div><div class="buttons">${buttons}</div></div>`;
+  $('results').classList.remove('hidden');
 }
 
 function startMain() {
   $('results').classList.add('hidden');
-  const grid = gridOrder().map((t) => t.id);
-  race = new Race({ map: Q.map, seed: Q.seed, teams: RACERS, grid, theme: Q.theme });
-  renderer.setRace(race);
+  if (!race || race.qual || race.state !== 'ready') {
+    race = new Race({ map: Q.map, seed: Q.seed, teams: RACERS, grid: gridOrder().map((t) => t.id), theme: Q.theme });
+    renderer.setRace(race);
+  }
   if (renderer.mode === 'free') setCamera('auto');
   race.start();
   phase = 'race';
+  // oblíbený jezdec od startu
+  const fav = favsInRace()[0];
+  if (fav && $('favFromStart').checked) { renderer.followTeam = fav.id; setCamera('team'); }
+  renderFavBar();
   $('mapInfo').innerHTML = `<b>${esc(Q.map.name)}</b><br>${Q.theme.icon} ${esc(Q.theme.name)}<br>${esc(Q.map.desc || '')}<br><br>Úseků: ${race.sequence.filter((s) => s !== 'queue').length}<br>Etap: ${race.track.pens.length + 1}`;
   buildStandings(race.marbles.map((m) => m.team));
   resultsShown = false;
@@ -205,11 +253,17 @@ function startMain() {
 const qualBar = document.createElement('div');
 qualBar.id = 'qualBar'; qualBar.className = 'hidden';
 $('stage').appendChild(qualBar);
+function qualPct() {
+  if (!Q.ghost || !race) return Math.round(100 * Q.idx / Q.order.length);
+  const done = Q.times.size + race.finishOrder.length;
+  const tp = Math.min(0.95, Math.max(0, race.time) / 30);
+  return Math.round(100 * Math.max(done / Q.order.length, (Q.times.size + tp * race.marbles.length) / Q.order.length));
+}
 function updateQualBar() {
   if (!Q) return;
   const t = Q.order[Q.idx];
   qualBar.innerHTML = Q.skipping
-    ? `⏱ Kvalifikace se dojíždí… ${Q.idx}/${Q.order.length}`
+    ? `⏱ ${Q.watch ? 'Kvalifikace se dojíždí' : 'Simuluje se kvalifikace'}… <span class="qprog"><i style="width:${qualPct()}%"></i></span>`
     : `⏱ KVALIFIKACE · jízda ${Q.idx + 1}/${Q.order.length}${t ? ` · <img class="flag" src="${flags[t.id]}"> <b>${esc(t.name)}</b>` : ''} <button id="skipQual">⏩ Přeskočit kvalifikaci</button>`;
   const b = document.getElementById('skipQual');
   if (b) b.onclick = skipQual;
@@ -244,7 +298,7 @@ function buildStandings(teams) {
     const el = document.createElement('div');
     el.className = 'row';
     el.dataset.team = team.id;
-    el.innerHTML = `<span class="pos"></span><img class="flag" src="${flags[team.id]}"><span class="name">${team.name}</span><span class="delta"></span><span class="info"></span>`;
+    el.innerHTML = `<span class="pos"></span><img class="flag" src="${flags[team.id]}"><span class="name">${team.name}</span><span class="delta"></span><span class="info"></span><button class="star${isFav(team.id) ? ' on' : ''}" title="Oblíbený jezdec">${isFav(team.id) ? '★' : '☆'}</button>`;
     box.appendChild(el);
     rows.set(team.id, { el, rank: null, flashUntil: 0, deltaUntil: 0, delta: 0 });
   });
@@ -301,6 +355,8 @@ function renderStandings(now) {
     else if (m.dnf) info = 'DNF';
     else if (m.trapped) info = `🪤 ${Math.max(0, m.trapped.until - race.time).toFixed(0)} s`;
     else if (m.waiting) info = '⏸ fronta';
+    else if (m.pit) info = '🔧 box';
+    else if (m.air) info = '🦘 skok';
     else if (m.onGrid && race.time < 0.5) info = `rošt ${m.slot + 1}.`;
     else info = `${Math.round(race.progress(m) * 100)} %`;
     el.querySelector('.info').textContent = info;
@@ -317,9 +373,54 @@ function renderStandings(now) {
 $('standings').addEventListener('click', (e) => {
   const row = e.target.closest('.row');
   if (!row) return;
+  if (e.target.closest('.star')) { toggleFav(row.dataset.team); return; }
   renderer.followTeam = row.dataset.team;
   setCamera('team');
 });
+
+// ---------------------------------------------------------------- oblíbení jezdci (vpravo dole, rychlé přepínání kamery)
+const FAV_KEY = 'marble-favs', FAV_AUTO_KEY = 'marble-fav-auto', WATCH_QUAL_KEY = 'marble-watch-qual';
+let favs = (() => { try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch { return []; } })();
+const isFav = (id) => favs.includes(id);
+const teamById = (id) => RACERS.find((t) => t.id === id);
+const favsInRace = () => favs.map(teamById).filter(Boolean);
+function toggleFav(id) {
+  favs = isFav(id) ? favs.filter((f) => f !== id) : favs.concat(id);
+  localStorage.setItem(FAV_KEY, JSON.stringify(favs));
+  const r = rows.get(id);
+  if (r) { const b = r.el.querySelector('.star'); b.classList.toggle('on', isFav(id)); b.textContent = isFav(id) ? '★' : '☆'; }
+  renderFavBar();
+}
+const favBar = document.createElement('div');
+favBar.id = 'favBar';
+$('stage').appendChild(favBar);
+function renderFavBar() {
+  const list = favsInRace();
+  const cur = renderer.mode === 'team' ? renderer.followTeam : null;
+  favBar.innerHTML = `<div class="fh">★ Oblíbení <label title="Na startu závodu kamera rovnou sleduje prvního oblíbeného"><input type="checkbox" id="favFromStart"${localStorage.getItem(FAV_AUTO_KEY) !== '0' ? ' checked' : ''}> od startu</label></div>` +
+    (list.length ? list.map((t, i) => `<button data-fav="${t.id}" class="${cur === t.id ? 'active' : ''}" title="Klávesa ${i + 1}"><kbd>${i + 1}</kbd><img class="flag" src="${flags[t.id]}"> ${esc(t.name)}</button>`).join('')
+      : '<div class="muted">Přidej si jezdce hvězdičkou ☆ v pořadí vlevo.</div>') +
+    `<button data-fav="" class="${renderer.mode === 'auto' ? 'active' : ''}" title="Klávesa 0"><kbd>0</kbd>🎥 Čelo závodu</button>`;
+  $('favFromStart').onchange = (e) => localStorage.setItem(FAV_AUTO_KEY, e.target.checked ? '1' : '0');
+}
+favBar.addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-fav]');
+  if (!b) return;
+  followFav(b.dataset.fav);
+});
+function followFav(id) {
+  if (id) { renderer.followTeam = id; setCamera('team'); } else setCamera('auto');
+  renderFavBar();
+}
+document.addEventListener('keydown', (e) => {
+  if (e.target.closest('input, select, textarea')) return;
+  if (e.key === '0') return followFav('');
+  const k = parseInt(e.key, 10);
+  if (k >= 1 && k <= 9) { const t = favsInRace()[k - 1]; if (t) followFav(t.id); }
+  if (e.key === 'Enter') { const b = document.querySelector('#results:not(.hidden) .buttons button.primary'); if (b) b.click(); }
+});
+$('watchQual').checked = localStorage.getItem(WATCH_QUAL_KEY) === '1';
+$('watchQual').onchange = (e) => localStorage.setItem(WATCH_QUAL_KEY, e.target.checked ? '1' : '0');
 
 // ---------------------------------------------------------------- komentář a bannery
 let bannerTimer = null, lastLeadMsg = -99, lastBanner = -99;
@@ -358,8 +459,24 @@ function processFeed() {
         say('🟢 Světla zhasla – závod odstartoval!', 'big');
         break;
       case 'jump':
-        say(`🚨 Předčasný start! ${nm(e.marble)} vyrazila ${e.early.toFixed(2)} s před zhasnutím – trest 3 s.`, 'hot');
-        banner(`🚨 PŘEDČASNÝ START!<small>${esc(e.marble.team.name)} · trest 3 s</small>`, 'hot', 2400);
+        say(`🚨 Předčasný start! ${nm(e.marble)} vyrazila ${e.early.toFixed(2)} s před zhasnutím – jde do boxu a startuje poslední.`, 'hot');
+        banner(`🚨 PŘEDČASNÝ START!<small>${esc(e.marble.team.name)} · start z boxu</small>`, 'hot', 2400);
+        break;
+      case 'leapGo':
+        music.sfx('leap');
+        say(`🦘 ${nm(e.marble)} riskuje SKOK přes startovní pole!`, 'hot');
+        break;
+      case 'leapLand':
+        say(`🚀 Skok vyšel! ${nm(e.marble)} přeskočila ${e.gained} ${e.gained === 1 ? 'soupeřku' : e.gained < 5 ? 'soupeřky' : 'soupeřek'}.`, 'big');
+        banner(`🦘 SKOK VYŠEL!<small>${esc(e.marble.team.name)} · +${e.gained} ${e.gained < 5 ? 'místa' : 'míst'}</small>`, 'gold', 2200);
+        break;
+      case 'leapFail':
+        music.sfx('fail');
+        say(`💥 Skok se nepovedl! ${nm(e.marble)} zakopla a startuje z boxu na konci pole.`, 'hot');
+        banner(`💥 ULITÝ START!<small>${esc(e.marble.team.name)} · start z boxu</small>`, 'hot', 2200);
+        break;
+      case 'pitOut':
+        say(`🔧 ${nm(e.marble)} vyjíždí z boxu – teď to bude dohánět.`);
         break;
       case 'bestStart':
         say(`⚡ Bleskový start: ${nm(e.marble)} – reakce ${Math.round(e.react * 1000)} ms.`);
@@ -475,16 +592,16 @@ function showResults() {
   const list = race.standings();
   const winnerT = race.finishOrder[0]?.finishTime;
   const medals = ['🥇', '🥈', '🥉'];
-  const rows = list.map((m, i) => `<tr><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" style="vertical-align:middle" src="${flags[m.team.id]}"> ${m.team.name}</td>
-    <td class="muted">z ${m.slot + 1}.${m.jumped ? ' 🚨' : ''}</td><td class="muted">🎯 ${m.score.toLocaleString('cs')}</td>
-    <td>${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td>
-    <td>${m.finished ? '+' + (POINTS[i] || 0) : '0'} b.</td></tr>`).join('');
+  const rows = list.map((m, i) => `<tr class="${isFav(m.team.id) ? 'fav' : ''}"><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
+    <td class="muted">z ${m.slot + 1}.${startTag(m)}</td><td class="muted">🎯 ${m.score.toLocaleString('cs')}</td>
+    <td class="num">${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td>
+    <td class="num">${m.finished ? '+' + (POINTS[i] || 0) : '0'} b.</td></tr>`).join('');
   const star = list.slice().sort((a, b) => b.score - a.score)[0];
-  $('results').innerHTML = `<div class="box"><h2>🏁 Vítěz: ${list[0].team.name}</h2>
-    <div class="podium">${esc(race.map.name)} · seed ${esc(race.seed)}${star && star.score ? `<br>🎯 Cena za styl (nejvíc pinballových bodů): <b>${esc(star.team.name)}</b> – ${star.score.toLocaleString('cs')} b.` : ''}</div>
-    <table>${rows}</table>
-    <div class="buttons"><button class="primary" id="nextRace">▶ Další závod</button><button id="replayRace">↻ Stejný seed znovu</button><button id="closeResults">Zavřít</button></div></div>`;
-  $('results').classList.remove('hidden');
+  showBox(`<h2>🏁 Vítěz: ${esc(list[0].team.name)}</h2>
+    <div class="podium">${esc(race.map.name)} · seed ${esc(race.seed)}${star && star.score ? `<br>🎯 Cena za styl: <b>${esc(star.team.name)}</b> – ${star.score.toLocaleString('cs')} b.` : ''}</div>
+    <div class="tbl"><table>${rows}</table></div>`,
+    `<button class="primary" id="nextRace">▶ Další závod</button><button id="replayRace">↻ Stejný seed znovu</button><button id="closeResults">Zavřít</button>`);
+  $('nextRace').focus();
   $('nextRace').onclick = () => { $('seedInput').value = ''; startRace(); };
   $('replayRace').onclick = () => startRace({ seed: Q.seed });
   $('closeResults').onclick = () => $('results').classList.add('hidden');
@@ -498,16 +615,22 @@ function showLiveResults() {
     raceId: live.raceId, day: live.day, order: list.map((m) => m.team.wid), times: list.map((m) => (m.finished ? +m.finishTime.toFixed(2) : null)),
   }));
   const medals = ['🥇', '🥈', '🥉'];
-  const rows = list.map((m, i) => `<tr><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" style="vertical-align:middle" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
-    <td>${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td><td>+${POINTS[i] || 0} b.</td></tr>`).join('');
-  $('results').innerHTML = `<div class="box"><h2>🏁 ${list[0].team.legs ? 'Štafetu vyhrává' : 'Vítězí'}: ${esc(list[0].team.name)}</h2>
+  const rows = list.map((m, i) => `<tr class="${isFav(m.team.id) ? 'fav' : ''}"><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
+    <td class="muted">z ${m.slot + 1}.${startTag(m)}</td>
+    <td class="num">${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td><td class="num">+${POINTS[i] || 0} b.</td></tr>`).join('');
+  showBox(`<h2>🏁 ${list[0].team.legs ? 'Štafetu vyhrává' : 'Vítězí'}: ${esc(list[0].team.name)}</h2>
     <div class="podium">${esc(live.title)} · 📍 ${esc(live.venue)}</div>
-    <table>${rows}</table>
-    <div class="buttons"><button class="primary" id="backWorld">🌍 Zapsat výsledek a zpět do světa</button><button id="closeResults">Zavřít</button></div></div>`;
-  $('results').classList.remove('hidden');
+    <div class="tbl"><table>${rows}</table></div>`,
+    `<button class="primary" id="backWorld">🌍 Zapsat výsledek a zpět do světa</button><button id="closeResults">Zavřít</button>`);
+  $('backWorld').focus();
   $('backWorld').onclick = () => { location.href = 'world.html'; };
   $('closeResults').onclick = () => $('results').classList.add('hidden');
 }
+
+// po konci závodu už se komentují jen nové události v cíli (žádné další)
+function processFeedDrop() { race.feed = race.feed.filter((e) => e.type === 'finish' || e.type === 'end'); }
+
+const startTag = (m) => (m.jumped ? ' 🚨' : m.leapFailed ? ' 💥' : m.leaped ? ' 🦘' : '');
 
 // ---------------------------------------------------------------- smyčka
 const slowTag = document.createElement('div');
@@ -522,19 +645,28 @@ function frame(now) {
     // přeskočená kvalifikace: dojet zbylé jízdy bez vykreslování (po kouscích, ať se UI nezasekne)
     const t0 = performance.now();
     while (phase === 'qual' && performance.now() - t0 < 28) {
-      if (race.state === 'finished') qualDone();
-      else for (let i = 0; i < 180 && race.state !== 'finished'; i++) race.step();
+      if (race.state === 'finished') {
+        if (Q.ghost) {
+          for (const m of race.marbles) Q.times.set(m.team.id, m.finished ? m.finishTime : null);
+          Q.idx = Q.order.length;
+          finishQual();
+        } else qualDone();
+      } else for (let i = 0; i < 180 && race.state !== 'finished'; i++) race.step();
     }
+    if (Q.ghost && race) race.feed.length = 0;
     updateQualBar();
   } else if (race) {
     if (phase === 'qual' && Q.next && now >= Q.next) { Q.next = null; startQualRun(); }
-    if (race.state === 'running') {
-      const slow = $('slowmo').checked && !race.qual && race.isDramatic();
+    // po skončení fyzika ještě chvíli běží – poslední kulička normálně dopadne do cílové jámy
+    const settling = race.state === 'finished' && race.time - (race.endT ?? race.time) < 8;
+    if (race.state === 'running' || settling) {
+      const slow = $('slowmo').checked && !race.qual && race.state === 'running' && race.isDramatic();
       slowTag.classList.toggle('hidden', !slow);
       acc += realDt * 1000 * speed * SIM_RATE * (slow ? SLOWMO_RATE : 1);
       let n = 0;
       while (acc >= STEP_MS && n < 200) { race.step(); acc -= STEP_MS; n++; }
       if (n >= 200) acc = 0;
+      if (settling) processFeedDrop();
     }
     if (race.state === 'finished') slowTag.classList.add('hidden');
     if (race.state === 'finished' && !resultsShown) {
@@ -547,6 +679,7 @@ function frame(now) {
   }
   if (race) renderStandings(now);
   updateLights();
+  updateMusic();
   renderer.draw(realDt);
   requestAnimationFrame(frame);
 }
@@ -559,8 +692,9 @@ if (live) {
   document.querySelector('aside.right h3:nth-of-type(2)').firstChild.textContent = 'Startovka ';
   startRace();
 } else renderChamp();
+renderFavBar();
 requestAnimationFrame(frame);
 if (!live && (params.get('seed') || params.get('autostart') || sharedId)) startRace();
 
 // pro ladění v konzoli
-window.marble = { get race() { return race; }, get phase() { return phase; }, get Q() { return Q; }, startRace, startMain, skipQual, renderer, showResults, tick: (ms) => frame(last + ms) };
+window.marble = { get race() { return race; }, get phase() { return phase; }, get Q() { return Q; }, startRace, startMain, skipQual, renderer, showResults, music, tick: (ms) => frame(last + ms) };

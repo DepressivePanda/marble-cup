@@ -29,11 +29,21 @@ Funguje to bez instalace a bez internetu.
   a **Váha** (plošina se propadne jen pod těžkou kuličkou – do zkratky, nebo do pasti), **Válce** (poháněné válce,
   mezerami propadnou malé kuličky), **Plácačky** (pinballové páky odpalují kuličky zpět), **Větrníky** (boční vítr,
   lehké a velké kuličky odfoukne do kapsy) a **Magnet** (elektromagnet v intervalech přitahuje a drží kuličky)
-- **Kvalifikace a startovní rošt**: před každým závodem jede každá kulička sama krátký okruh (první etapu).
-  Na jízdy se dá dívat, nebo je tlačítkem ⏩ Přeskočit dojet hned. Podle časů se kuličky seřadí na startovní rošt
-  (2 šikmé dráhy, pole position vpředu dole)
-- **Startovní světla** jako ve F1: 5 červených se rozsvítí a po náhodné pauze zhasnou. Kuličky na roštu nervózně
-  poskakují; odvážné riskují a vyrazí naslepo – trefí se a mají bleskový start, nebo vyrazí dřív a dostanou **trest 3 s**
+- **Kvalifikace a startovní rošt**: před každým závodem jede každá kulička po **stejné trati jako v závodě**
+  (první etapa, nejvýš 4 úseky, cíl kvalifikace před první frontou; bez tajných chodeb a pastí). Ve výchozím stavu se
+  kvalifikace jen rychle **nasimuluje** (všechny kuličky naráz jako „duchové", kteří se nedotknou) a ukáže se startovní
+  rošt. Zaškrtnutím **sledovat kvalifikaci** se dají jízdy sledovat jedna po druhé (⏩ zbytek přeskočit)
+- **Startovní světla a start**: 5 červených se rozsvítí a po náhodné pauze zhasnou – výstřel startovní pistole.
+  Kuličky stojí na roštu za sebou jako formule (2 šikmé dráhy, čísla pozic). Odvážné riskují: zezadu se po výstřelu
+  pokusí o **🦘 skok přes pole** – obloukem přeletí 3–8 soupeřek a přistanou před nimi. Když se skok **ulije** nebo
+  kulička vyrazí **před zhasnutím**, jde do **🔧 boxu** za koncem pole a startuje až poslední. Zkušenost (odjeté
+  závody ve Světě kuliček) chyby výrazně snižuje
+- **⭐ Oblíbení jezdci**: hvězdičkou v pořadí si přidáš oblíbené; panel vpravo dole je přepíná jedním klikem
+  nebo klávesami 1–9 (0 = čelo závodu). Volba **od startu** – kamera sleduje prvního oblíbeného hned od světel
+- **🎵 Hudba**: chytlavá generovaná smyčka (Web Audio, žádné soubory) – klidnější v kvalifikaci, napětí na roštu,
+  pípání světel, plná kapela v závodě, rychlejší finále a fanfára pro vítěze. Vypíná se tlačítkem v liště
+- Výsledky a startovní rošt jsou kompaktní – tlačítko **Pokračovat** je vždy vidět bez scrollování (Enter ho stiskne).
+  Poslední kulička v cíli dopadne normálně až dolů do jámy
 - **Plynulé úseky** mezi překážkami, aby kuličky déle zůstaly v záběru: **Serpentina** (skleněná trubka jen pro jednu
   kuličku – jede se za sebou jako vláček), **Spirálová věž** (úzká vysoká serpentina, kamera se přiblíží) a
   **Akvárium** (kuličky pomalu klesají vodou s bublinkami, těžké a malé rychleji). Trať je tak různě široká

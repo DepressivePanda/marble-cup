@@ -2,8 +2,8 @@
 html, body { margin: 0; height: 100%; background: #0d1018; color: #e8ecf4; font-family: "Segoe UI", system-ui, sans-serif; overflow: hidden; }
 
 header {
-  display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
-  padding: 8px 16px; background: #151a26; border-bottom: 1px solid #263046; height: 56px;
+  display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; flex-shrink: 0;
+  padding: 8px 14px; background: #151a26; border-bottom: 1px solid #263046; min-height: 50px;
 }
 .logo { font-weight: 800; letter-spacing: 2px; font-size: 20px; }
 .logo span { color: #ffb627; }
@@ -24,7 +24,8 @@ button.tiny { padding: 0 6px; font-size: 12px; margin-left: 6px; }
 .group { display: flex; align-items: center; gap: 4px; font-size: 13px; color: #9aa6bf; }
 .group span { margin-right: 4px; }
 
-main { display: flex; height: calc(100% - 56px); }
+body { display: flex; flex-direction: column; }
+main { display: flex; flex: 1; min-height: 0; }
 aside { width: 260px; padding: 12px; background: #121725; overflow-y: auto; }
 aside.left { width: 290px; border-right: 1px solid #263046; }
 aside.right { border-left: 1px solid #263046; }
@@ -54,11 +55,22 @@ aside h3 { margin: 6px 0 10px; font-size: 13px; text-transform: uppercase; lette
 #intro h1 { font-size: 64px; margin: 0 0 10px; letter-spacing: 4px; }
 #intro p { color: #b9c3d8; font-size: 17px; line-height: 1.5; margin-bottom: 26px; }
 
-#results .box { background: #151a26; border: 1px solid #2c3750; border-radius: 12px; padding: 24px 32px; min-width: 420px; }
-#results h2 { margin: 0 0 6px; }
-#results table { width: 100%; border-collapse: collapse; margin: 14px 0 18px; }
-#results td { padding: 6px 8px; border-bottom: 1px solid #222a3c; text-align: left; }
-#results .buttons { display: flex; gap: 10px; justify-content: center; }
+#results { padding: 14px; z-index: 10; }
+#intro { z-index: 10; }
+#results .box {
+  background: #151a26; border: 1px solid #2c3750; border-radius: 12px; padding: 18px 26px 14px; min-width: 420px; max-width: min(980px, 100%);
+  max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+}
+#results .box .body { overflow-y: auto; min-height: 0; flex: 1; }
+#results h2 { margin: 0 0 4px; }
+#results .tbl { margin: 10px 0 4px; }
+#results .tbl.cols table { column-count: 1; }
+#results table { width: 100%; border-collapse: collapse; font-size: 14px; }
+#results td { padding: 4px 8px; border-bottom: 1px solid #222a3c; text-align: left; white-space: nowrap; }
+#results td.num { text-align: right; font-variant-numeric: tabular-nums; }
+#results td .flag { width: 18px; height: 18px; vertical-align: -4px; }
+#results tr.fav td { background: rgba(255,182,39,0.12); }
+#results .buttons { display: flex; gap: 10px; justify-content: center; padding-top: 12px; border-top: 1px solid #222a3c; margin-top: 6px; flex-shrink: 0; }
 .podium { font-size: 15px; color: #ffb627; }
 
 #standings { position: relative; margin-bottom: 18px; }
@@ -128,3 +140,21 @@ body.live label:has(#mapSelect), body.live label:has(#seedInput), body.live #edi
 #lightsHud i.on { background: radial-gradient(circle at 40% 35%, #ffd0d0, #ff2a2a 45%, #9a0000); box-shadow: 0 0 18px #ff2a2a; }
 #lightsHud i.go { background: radial-gradient(circle at 40% 35%, #d8ffe4, #3dff7a 45%, #0a8a32); box-shadow: 0 0 18px #3dff7a; }
 #lightsHud b { color: #5fe08a; font-size: 20px; margin-left: 6px; letter-spacing: 1px; }
+
+/* oblíbení jezdci – rychlé přepínání kamery vpravo dole */
+#favBar {
+  position: absolute; right: 12px; bottom: 12px; z-index: 6; display: flex; flex-direction: column; gap: 4px; align-items: stretch;
+  background: rgba(10, 12, 20, 0.82); border: 1px solid #2c3750; border-radius: 12px; padding: 8px; max-width: 250px; max-height: 60%; overflow-y: auto;
+}
+#favBar .fh { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #ffb627; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; padding: 0 2px 2px; }
+#favBar .fh label { font-size: 11px; text-transform: none; letter-spacing: 0; font-weight: 400; gap: 3px; }
+#favBar button { text-align: left; display: flex; align-items: center; gap: 6px; padding: 4px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#favBar button .flag { width: 16px; height: 16px; }
+#favBar kbd { font: 700 10px Segoe UI, sans-serif; background: #0d1018; border: 1px solid #3a4660; border-radius: 4px; padding: 0 4px; color: #9aa6bf; }
+#favBar button.active kbd { color: #111; border-color: #111; background: transparent; }
+#favBar .muted { margin: 2px 4px; text-align: left; max-width: 200px; white-space: normal; }
+#standings .row .star { margin-left: 2px; padding: 0 4px; background: none; border: none; color: #56607a; font-size: 16px; line-height: 1; }
+#standings .row .star.on { color: #ffb627; }
+#standings .row .star:hover { color: #ffd77a; }
+.qprog { display: inline-block; width: 120px; height: 6px; background: #222a3c; border-radius: 3px; overflow: hidden; margin-left: 8px; vertical-align: middle; }
+.qprog i { display: block; height: 100%; background: #ffb627; }

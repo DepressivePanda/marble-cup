@@ -145,7 +145,7 @@ const PH = {
   yu: { a: ['No', 'Mi', 'Dra', 'Ste', 'Lu', 'Mar', 'Iva', 'Ni', 'Bo', 'Go', 'Pe', 'Je', 'Ve', 'Du', 'Sr'], mid: ['', '', 'ro', 'le'], m: ['vak', 'loš', 'gan', 'fan', 'ka', 'ko', 'n', 'kola', 'jan', 'ran', 'tar', 'ša', 'đan'], f: ['na', 'jana', 'lena', 'ica', 'ra', 'ja', 'sna', 'vana', 'ška'],
     ra: ['Jo', 'Petro', 'Niko', 'Mar', 'Iva', 'Đo', 'Kova', 'Ili', 'Pav', 'Babi', 'Modr', 'Popo', 'Ra', 'Sto', 'Tro', 'Kraji'], rs: ['vić', 'ković', 'lić', 'nović', 'čić', 'jević', 'šević', 'dić', 'kić', 'ić'] },
   es: { a: ['Al', 'Ca', 'Die', 'Ja', 'Ma', 'Ra', 'Pa', 'Lu', 'Se', 'Fer', 'Gon', 'Ro', 'Car', 'An', 'Ju', 'Ser', 'Pi'], mid: ['', '', 'ri'], m: ['ejandro', 'rlos', 'go', 'vier', 'teo', 'fael', 'blo', 'is', 'bastián', 'nando', 'zalo', 'drigo', 'drés', 'gio', 'an', 'rco'], f: ['rmen', 'ra', 'na', 'lena', 'ria', 'bel', 'cía', 'nela', 'ita', 'lia'],
-    ra: ['Gar', 'Rodrí', 'Mar', 'Fer', 'Ló', 'Gon', 'Pé', 'Sán', 'Ro', 'Mo', 'Al', 'Na', 'Ji', 'Ru', 'Vel', 'Cas', 'Or', 'Agui'], rs: ['cía', 'guez', 'tínez', 'nández', 'pez', 'zález', 'rez', 'chez', 'mero', 'reno', 'varez', 'varro', 'ménez', 'iz', 'asco', 'tillo', 'tega', 'rre'] },
+    ra: ['Gar', 'Rodrí', 'Mar', 'Fer', 'Ló', 'Gon', 'Pé', 'Sán', 'Ro', 'Mo', 'Al', 'Na', 'Ji', 'Ru', 'Vel', 'Cas', 'Or', 'Agui', 'Ben', 'Quin', 'Ser', 'Pa', 'Esco', 'Bal', 'Vi', 'Cue', 'Iba', 'Men', 'Sal', 'Tor'], rs: ['cía', 'guez', 'tínez', 'nández', 'pez', 'zález', 'rez', 'chez', 'mero', 'reno', 'varez', 'varro', 'ménez', 'iz', 'asco', 'tillo', 'tega', 'rre', 'ítez', 'tana', 'rano', 'dilla', 'bar', 'llejo', 'vas', 'rra', 'doza', 'gado', 'res', 'cedo'] },
   it: { a: ['Lu', 'Mar', 'Gio', 'Fran', 'An', 'Ste', 'Mat', 'Ales', 'Ri', 'Pa', 'Da', 'Si', 'Ro', 'Fe', 'Vit', 'Ja'], mid: ['', '', 'ri'], m: ['ca', 'co', 'vanni', 'cesco', 'drea', 'fano', 'teo', 'sandro', 'ccardo', 'olo', 'vide', 'mone', 'berto', 'derico', 'torio', 'nnik'], f: ['cia', 'tina', 'lia', 'na', 'ra', 'chiara', 'ssa', 'nna', 'ola', 'ella', 'ria'],
     ra: ['Ros', 'Bian', 'Ro', 'Fer', 'Espo', 'Co', 'Ric', 'Mo', 'Gal', 'Con', 'Bru', 'Mar', 'Gre', 'Sin', 'Bere', 'Mu'], rs: ['si', 'chi', 'mano', 'rari', 'sito', 'lombo', 'ci', 'retti', 'lo', 'ti', 'ca', 'no', 'tini', 'co', 'ner', 'setti'] },
   pt: { a: ['Jo', 'Pe', 'Lu', 'Ga', 'Ra', 'Fe', 'Ti', 'Ma', 'Gu', 'Ri', 'Ca', 'Bru', 'Be', 'Lar', 'Jú'], mid: ['', '', 'ri'], m: ['ão', 'dro', 'cas', 'briel', 'fael', 'lipe', 'ago', 'theus', 'ilherme', 'cardo', 'io', 'no'], f: ['lia', 'triz', 'na', 'ssa', 'ra', 'nda', 'ela', 'ita', 'liana'],
@@ -240,7 +240,11 @@ const LEGEND_FIRST = {
 function pickName(rng, nat, sex, budget, parentBase, used) {
   const first = genFirst(rng, nat, sex);
   const pEgg = budget > 80 ? 0.6 : budget > 77 ? 0.35 : budget > 73 ? 0.06 : 0.004;
+  // rozmanitost: jedno příjmení nesmí mít moc kuliček (dítě ho zdědí, jen když ještě není „obsazené")
+  const sk = (b) => 'S:' + nat + ':' + b;
+  if (parentBase && (used[sk(parentBase)] || 0) >= 3) parentBase = null;
   if (parentBase) {
+    used[sk(parentBase)] = (used[sk(parentBase)] || 0) + 1;
     // rodiče pojmenují velký talent po legendě
     if (rng.chance(pEgg)) return { first: rng.pick(LEGEND_FIRST[sex]), lastBase: parentBase, egg: 'legendFirst' };
     return { first, lastBase: parentBase, egg: null };
@@ -254,7 +258,14 @@ function pickName(rng, nat, sex, budget, parentBase, used) {
       if (free.length) { const p = rng.pick(free); used['P:' + p[2]] = 1; return { first: p[1], lastBase: p[2], egg: 'pun', fixed: true }; }
     }
   }
-  return { first, lastBase: genLastBase(rng, nat), egg: null };
+  // nové příjmení: z několika pokusů to nejméně používané
+  let best = null, bc = 1e9;
+  for (let k = 0; k < 14 && bc > 0; k++) {
+    const b = genLastBase(rng, nat), c = used[sk(b)] || 0;
+    if (c < bc) { best = b; bc = c; }
+  }
+  used[sk(best)] = bc + 1;
+  return { first, lastBase: best, egg: null };
 }
 
 const NICKS = ['Blesk', 'Raketa', 'Kometa', 'Drak', 'Tank', 'Myška', 'Šíp', 'Hurikán', 'Kámen', 'Pírko', 'Duch', 'Kladivo', 'Rarášek', 'Profesor', 'Vlk', 'Orel', 'Želva', 'Bouře', 'Jiskra', 'Turbo'];
@@ -1691,7 +1702,8 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
   }
   // svod pod roštem doleva do první sekce
   b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
-  const gridInfo = { lanes, slots, exitY: yA + 30, lightsY: lanes[nLanes - 1].y0 - 150, cy: (lanes[nLanes - 1].y0 + yA) / 2 };
+  // box: za koncem startovního pole na horní dráze – startuje odsud, kdo ulije start
+  const gridInfo = { lanes, slots, pit: { x: L + 46, lane: nLanes - 1 }, exitY: yA + 30, lightsY: lanes[nLanes - 1].y0 - 150, cy: (lanes[nLanes - 1].y0 + yA) / 2 };
   b.y = yA + 260;
 
   let stage = 1;
@@ -2853,6 +2865,8 @@ function toRacer(w, m) {
     perf: { speed: c.attrs.speed / 100, accel: c.attrs.accel / 100, stamina: c.attrs.stamina / 100 },
     // ochota riskovat start: raketa a showman víc, klidná méně
     risk: m.trait === 'rocket' || m.trait === 'showman' ? 0.45 : m.trait === 'calm' ? 0.05 : m.trait === 'nervous' ? 0.3 : 0.15,
+    // zkušenost: odjeté závody (i žákovské) – zkušená kulička méně často ulije start nebo skok
+    exp: Math.min(1, ((m.career?.races || 0) + 0.5 * (m.junior?.races || 0)) / 60 + (m.trait === 'rocket' ? 0.15 : 0)),
   };
 }
 

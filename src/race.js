@@ -3,7 +3,7 @@ import { makeRng } from './rng.js';
 import { buildTrack, tunnelAt, MARBLE_R, WALL, WORLD_W } from './track.js';
 import { resolveSequence } from './maps.js';
 
-const { Engine, Composite, Bodies, Body, Events } = Matter;
+const { Engine, Composite, Bodies, Body, Events, Query } = Matter;
 
 export const STEP_MS = 1000 / 180;     // 180 Hz fyzika
 const MAX_STEP_DIST = 6.5;             // ochrana proti protunelování stěnou
@@ -18,7 +18,10 @@ const gauss = (rng) => { let u = 0; for (let i = 0; i < 6; i++) u += rng.next();
 export class Race {
   // grid: pořadí id na startovním roštu (z kvalifikace); qual: sólo jízda kvalifikace;
   // sequence + trackSeed: pevná trať nezávislá na seedu jízdy (kvalifikace = stejná trať pro všechny)
-  constructor({ map, seed, teams, grid = null, qual = false, sequence = null, trackSeed = null, theme = null }) {
+  // fieldSize: kolik kuliček má trať (kvalifikace jede po stejné trati jako závod celého pole)
+  constructor({ map, seed, teams, grid = null, qual = false, sequence = null, trackSeed = null, theme = null, fieldSize = null, ghost = false }) {
+    this.fieldSize = fieldSize;
+    this.ghost = ghost; // kvalifikace všech naráz: kuličky se navzájem nevidí (každá jede jako sama)
     this.theme = theme;
     this.map = map;
     this.seed = seed;
@@ -41,9 +44,17 @@ export class Race {
     const rng = this.rng;
     const trng = this.trackSeed ? makeRng(this.trackSeed) : rng;
     this.sequence = this.seqOverride || resolveSequence(this.map, trng);
-    this.track = buildTrack(this.sequence, trng, this.teams.length, this.theme);
+    this.track = buildTrack(this.sequence, trng, this.fieldSize || this.teams.length, this.theme);
     // kvalifikace má být férová: bez tajných chodeb a pastí (zrychlovače zůstávají)
-    if (this.qual) this.track.zones = this.track.zones.filter((z) => z.kind === 'boost');
+    if (this.qual) {
+      this.track.zones = this.track.zones.filter((z) => z.kind === 'boost');
+      // měřený úsek: stejná trať jako závod, první etapa (nejvýš 4 úseky, končí před první frontou)
+      const secs = this.track.sections;
+      const qi = secs.findIndex((q) => q.key === 'queue');
+      const upto = Math.min(4, qi >= 0 ? qi : secs.length);
+      this.qualEndY = upto > 0 ? secs[upto - 1].y1 - 10 : this.track.finishY;
+      this.qualSections = upto;
+    }
     const engine = (this.engine = Engine.create({ gravity: { x: 0, y: 1, scale: 0.001 } }));
     engine.positionIterations = 10;
     engine.velocityIterations = 8;
@@ -60,7 +71,7 @@ export class Race {
     this.lights = { n, step: stepL, T: n * stepL + hold };
     this.time = -this.lights.T;
     this.marbles = order.map((team, i) => {
-      const slot = t.grid.slots[i];
+      const slot = t.grid.slots[this.ghost ? 0 : i];
       // vlastnosti kuličky (světový režim); národní týmy mají výchozí hodnoty. Štafeta: první úsek.
       const leg = team.legs ? team.legs[0] : null;
       const src = leg || team;
@@ -73,6 +84,7 @@ export class Race {
         restitution: src.bounce ?? 0.4, friction: 0, frictionStatic: 0,
         frictionAir: perf ? 0.0012 * (1.35 - 0.7 * perf.speed) : 0.0012,
         density: 0.004 * weight * (MARBLE_R / r) ** 2, label: 'marble',
+        ...(this.ghost ? { collisionFilter: { group: -7 } } : {}),
       });
       body.kind = 'marble';
       const m = {
@@ -81,11 +93,16 @@ export class Race {
         leg, legIdx: 0, slot: i, lane: slot.lane, holdPos: { x: s.x, y: s.y }, held: true, onGrid: true, pv: s.y,
         hopPh: rng.range(0, 6.28), score: 0,
       };
-      // reakce na zhasnutí světel; odvážné kuličky riskují – kdo vyrazí před zhasnutím, dostane trest
+      // reakce na zhasnutí světel; odvážné kuličky riskují – kdo vyrazí před zhasnutím, startuje z boxu.
+      // Zkušenost (0–1, počet odjetých závodů) chyby zmenšuje.
       const risk = team.risk ?? src.risk ?? 0.2;
+      const exp = team.exp ?? src.exp ?? 0.5;
+      m.exp = exp; m.kslot = i;
       m.risky = !this.qual && rng.chance(risk);
       const base = perf ? 0.34 - 0.2 * perf.accel : 0.24;
-      m.react = this.qual ? 0.15 : m.risky ? 0.035 + gauss(rng) * 0.055 : base + rng.range(0, 0.14);
+      m.react = this.qual ? 0.15 : m.risky ? 0.05 + gauss(rng) * 0.05 * (1.15 - 0.6 * exp) : base + rng.range(0, 0.14);
+      // skok po výstřelu: riskující kulička zezadu se pokusí přeskočit kus pole (zisk 3–8 míst), může se ale ulít
+      if (m.risky && i >= 2 && m.react >= 0) m.leapPlan = { gain: Math.min(i, rng.int(3, 8)), ok: rng.chance(0.42 + 0.45 * exp), h: rng.range(105, 150) };
       body.marble = m;
       return m;
     });
@@ -311,29 +328,156 @@ export class Race {
     return Math.max(0, Math.min(this.lights.n, Math.floor((this.time + this.lights.T) / this.lights.step)));
   }
 
-  // držení na roštu, reakce, předčasné starty
+  // držení na roštu, reakce, předčasné starty, skoky a start z boxu
   updateGrid() {
     for (const m of this.marbles) {
+      if (m.air) { this.updateLeap(m); continue; }
       if (!m.held) continue;
       const b = m.body;
+      if (m.pit) {
+        // box: pustí se, až celé pole opustí rošt
+        const others = this.marbles.filter((o) => o !== m && !o.pit);
+        const clear = others.every((o) => !o.held && !o.air && (!o.onGrid || o.body.position.x > m.holdPos.x + 160));
+        if (this.time > 0.6 && clear) { m.pitClearT ??= this.time; }
+        if (m.pitClearT != null && this.time >= m.pitClearT + 0.5 + m.pitIdx * 0.35) {
+          m.held = false; m.pit = false;
+          b.collisionFilter.mask = m.maskSave ?? -1;
+          const ln = this.track.grid.lanes[m.lane];
+          const k = 0.5 / Math.hypot(1, ln.slope);
+          b.positionPrev.x = b.position.x - k; b.positionPrev.y = b.position.y - k * ln.slope;
+          this.events.push({ type: 'pitOut', marble: m, x: b.position.x, y: b.position.y });
+          this.feed.push({ type: 'pitOut', marble: m });
+          continue;
+        }
+        Body.setPosition(b, m.holdPos); Body.setVelocity(b, { x: 0, y: 0 });
+        m.lastProgress = this.time;
+        continue;
+      }
       if (this.time >= m.react) {
         m.held = false;
         const ln = this.track.grid.lanes[m.lane];
         const k = 0.35 / Math.hypot(1, ln.slope);
         b.positionPrev.x = b.position.x - k; b.positionPrev.y = b.position.y - k * ln.slope;
         if (m.react < 0 && !this.qual) {
-          // předčasný start: čidlo zaznamená pohyb před zhasnutím → stojí PENALTY s (ostatní projedou)
+          // předčasný start: čidlo zaznamená pohyb před zhasnutím → kulička jde do boxu a startuje poslední
           m.jumped = true;
-          b.collisionFilter.mask = 0;
-          m.trapped = { until: this.time + PENALTY, zone: null, pos: { x: b.position.x + 4, y: b.position.y + 0.5 }, hold: PENALTY, penalty: true };
           this.events.push({ type: 'jump', marble: m });
           this.feed.push({ type: 'jump', marble: m, early: -m.react });
-        }
+          this.toPit(m);
+        } else if (m.leapPlan && this.time >= 0) this.startLeap(m);
         continue;
       }
       Body.setPosition(b, m.holdPos); Body.setVelocity(b, { x: 0, y: 0 });
       m.lastProgress = this.time;
     }
+  }
+
+  // přesun do boxu za koncem startovního pole
+  toPit(m) {
+    const gr = this.track.grid, b = m.body;
+    const k = this.marbles.filter((o) => o.pitIdx != null).length;
+    const ln = gr.lanes[gr.pit.lane];
+    const x = gr.pit.x + k * (m.r * 2 + 6);
+    m.pit = true; m.pitIdx = k; m.held = true; m.lane = gr.pit.lane; m.air = null;
+    m.holdPos = { x, y: ln.yf - (ln.xf - x) * ln.slope - 9 - m.r - 0.5 };
+    m.maskSave ??= b.collisionFilter.mask;
+    b.collisionFilter.mask = 0;
+    m.kslot = 900 + k;
+    Body.setPosition(b, m.holdPos); Body.setVelocity(b, { x: 0, y: 0 });
+    this.events.push({ type: 'pitIn', marble: m, x: m.holdPos.x, y: m.holdPos.y });
+  }
+
+  // skok po výstřelu: let obloukem nad ostatními (bez kolizí), přistání před kuličkou o několik míst vpředu
+  startLeap(m) {
+    const b = m.body;
+    m.maskSave = b.collisionFilter.mask;
+    b.collisionFilter.mask = 0;
+    const p = m.leapPlan;
+    m.air = { t0: this.time, dur: 0.95 + p.gain * 0.06, from: { x: b.position.x, y: b.position.y }, to: null, gain: p.gain, ok: p.ok, h: p.h, tries: 0 };
+    m.air.tgt = this.pickLeapTarget(m, p.gain);
+    m.leaped = true;
+    this.events.push({ type: 'leap', marble: m, x: b.position.x, y: b.position.y });
+    this.feed.push({ type: 'leapGo', marble: m });
+  }
+
+  // cílová kulička skoku: o `gain` míst vpředu (počítá se jen s kuličkami na dráze)
+  pickLeapTarget(m, gain) {
+    let ahead = 0;
+    const ord = [];
+    for (const o of this.order) {
+      if (o === m) break;
+      if (o.air || o.pit || o.finished) continue;
+      ord.push(o); ahead++;
+    }
+    return ord[Math.max(0, ahead - gain)] || null;
+  }
+
+  leapTarget(m) {
+    const a = m.air;
+    const t = a.tgt;
+    if (!t || t.finished || t.pit) return null;
+    const tb = t.body;
+    let dx = tb.position.x - tb.positionPrev.x, dy = tb.position.y - tb.positionPrev.y;
+    const v = Math.hypot(dx, dy);
+    if (v < 0.4) { const ln = this.track.grid.lanes[t.lane] || this.track.grid.lanes[0]; dx = 1; dy = ln.slope; }
+    const d = Math.hypot(dx, dy) || 1;
+    const off = m.r + t.r + 8;
+    return { t, x: tb.position.x + (dx / d) * off, y: tb.position.y + (dy / d) * off - 2 - Math.max(0, m.r - t.r), vx: dx, vy: dy };
+  }
+
+  updateLeap(m) {
+    const a = m.air, b = m.body;
+    const f = Math.min(1, (this.time - a.t0) / a.dur);
+    if (!a.ok) {
+      // ulitý skok: zakopne o kuličku před sebou, odskočí stranou a jde do boxu
+      if (!a.to) a.to = { x: a.from.x + 90, y: a.from.y - 10 };
+      if (f >= 0.5) {
+        m.air = null;
+        this.events.push({ type: 'leapFail', marble: m, x: b.position.x, y: b.position.y });
+        this.feed.push({ type: 'leapFail', marble: m });
+        m.leapFailed = true;
+        this.toPit(m);
+        return;
+      }
+    } else {
+      const tg = this.leapTarget(m);
+      if (tg) a.to = tg;
+    }
+    const to = a.to || a.from;
+    const x = a.from.x + (to.x - a.from.x) * f;
+    const y = a.from.y + (to.y - a.from.y) * f - 4 * a.h * f * (1 - f);
+    a.f = f; a.gx = x; a.gy = a.from.y + (to.y - a.from.y) * f;
+    const px = b.position.x, py = b.position.y;
+    Body.setPosition(b, { x, y });
+    Body.setVelocity(b, { x: x - px, y: y - py });
+    m.lastProgress = this.time;
+    if (f < 1) return;
+    // přistání: místo musí být volné, jinak skok o kousek prodloužit (zkusí dalšího před sebou)
+    const hit = Query.collides(b, this.track.bodies.concat(this.marbles.filter((o) => o !== m && !o.pit).map((o) => o.body))).length;
+    if (hit && a.tries < 4) {
+      a.tries++; a.dur += 0.12;
+      const nt = a.tgt ? this.pickLeapTarget(a.tgt, 1) : null;
+      if (nt) a.tgt = nt;
+      return;
+    }
+    m.air = null;
+    b.collisionFilter.mask = m.maskSave ?? -1;
+    const tv = a.to && a.to.vx != null ? a.to : { vx: 0.8, vy: 0.1 };
+    Body.setVelocity(b, { x: tv.vx, y: tv.vy });
+    if (a.to?.t) {
+      const t = a.to.t;
+      m.kslot = t.kslot - 0.5;
+      m.pv = (t.pv ?? t.body.position.y) + 2;
+      m.onGrid = t.onGrid;
+    }
+    const before = this.order.indexOf(m);
+    // srovnat pořadí hned (skok má být vidět i v tabulce)
+    this.order = this.order.filter((o) => o !== m);
+    const ti = a.to?.t ? this.order.indexOf(a.to.t) : 0;
+    this.order.splice(Math.max(0, ti), 0, m);
+    const gained = before - this.order.indexOf(m);
+    this.events.push({ type: 'leapLand', marble: m, x, y });
+    this.feed.push({ type: 'leapLand', marble: m, gained: Math.max(0, gained) });
   }
 
   racing() { return this.marbles.filter((m) => !m.finished); }
@@ -353,6 +497,8 @@ export class Race {
     this.steps++;
     if (before < 0 && this.time >= 0) {
       this.feed.push({ type: 'start' });
+      const l0 = this.track.grid.lanes[0];
+      if (!this.qual) this.events.push({ type: 'startShot', x: l0.xf - 40, y: this.track.grid.lightsY + 40 });
       if (!this.qual) {
         const ok = this.marbles.filter((m) => !m.jumped).sort((a, b) => a.react - b.react)[0];
         if (ok && ok.react < 0.12) this.feed.push({ type: 'bestStart', marble: ok, react: ok.react });
@@ -396,7 +542,7 @@ export class Race {
         this.events.push({ type: 'nudge', x: b.position.x, y: b.position.y });
       }
 
-      if (b.position.y > this.track.finishY) {
+      if (!m.dnf && b.position.y > (this.qualEndY ?? this.track.finishY)) {
         m.finished = true;
         m.finishTime = this.time;
         this.finishOrder.push(m);
@@ -420,6 +566,7 @@ export class Race {
     if (allDone || (winner && this.time - winner.finishTime > DNF_AFTER_WINNER) || this.time > MAX_RACE_TIME) {
       if (this.state !== 'finished') {
         this.state = 'finished';
+        this.endT = this.time;
         this.updateOrder();
         for (const m of this.marbles) if (!m.finished) m.dnf = true;
         this.feed.push({ type: 'end' });
@@ -743,7 +890,7 @@ export class Race {
       m.pv = m.pv == null ? y : m.pv + (y - m.pv) * 0.12;
     }
     const gx = this.track.grid.exitY;
-    const key = (m) => (m.onGrid ? gx - 1e5 - m.slot * 1e3 + (m.body.position.x - m.holdPos.x) : m.pv);
+    const key = (m) => (m.pit ? gx - 3e6 - m.kslot : m.air ? (m.onGrid ? gx - 1e5 - m.kslot * 1e3 : m.pv) : m.onGrid ? gx - 1e5 - m.kslot * 1e3 + (m.body.position.x - m.holdPos.x) : m.pv);
     for (let pass = 0; pass < rest.length; pass++) {
       let swapped = false;
       for (let i = 0; i < rest.length - 1; i++) {
@@ -766,7 +913,7 @@ export class Race {
   progress(m) {
     if (m.finished) return 1;
     const t = this.track;
-    return Math.max(0, Math.min(1, (m.body.position.y - t.grid.exitY) / (t.finishY - t.grid.exitY)));
+    return Math.max(0, Math.min(1, (m.body.position.y - t.grid.exitY) / ((this.qualEndY ?? t.finishY) - t.grid.exitY)));
   }
 
   // Dramatické zpomalení: souboj o vedení těsně před cílem

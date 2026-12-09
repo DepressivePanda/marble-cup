@@ -831,5 +831,7 @@ export function toRacer(w, m) {
     perf: { speed: c.attrs.speed / 100, accel: c.attrs.accel / 100, stamina: c.attrs.stamina / 100 },
     // ochota riskovat start: raketa a showman víc, klidná méně
     risk: m.trait === 'rocket' || m.trait === 'showman' ? 0.45 : m.trait === 'calm' ? 0.05 : m.trait === 'nervous' ? 0.3 : 0.15,
+    // zkušenost: odjeté závody (i žákovské) – zkušená kulička méně často ulije start nebo skok
+    exp: Math.min(1, ((m.career?.races || 0) + 0.5 * (m.junior?.races || 0)) / 60 + (m.trait === 'rocket' ? 0.15 : 0)),
   };
 }

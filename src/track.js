@@ -1245,7 +1245,8 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
   }
   // svod pod roštem doleva do první sekce
   b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
-  const gridInfo = { lanes, slots, exitY: yA + 30, lightsY: lanes[nLanes - 1].y0 - 150, cy: (lanes[nLanes - 1].y0 + yA) / 2 };
+  // box: za koncem startovního pole na horní dráze – startuje odsud, kdo ulije start
+  const gridInfo = { lanes, slots, pit: { x: L + 46, lane: nLanes - 1 }, exitY: yA + 30, lightsY: lanes[nLanes - 1].y0 - 150, cy: (lanes[nLanes - 1].y0 + yA) / 2 };
   b.y = yA + 260;
 
   let stage = 1;
