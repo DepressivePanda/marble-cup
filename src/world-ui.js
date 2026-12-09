@@ -94,7 +94,7 @@ function showWelcome() {
   $('content').innerHTML = `<div class="welcome">
     <h1>🌍 Svět kuliček</h1>
     <p>Kuličky se tu rodí, vyrůstají, závodí od žáků přes dorost až mezi profesionály, stárnou a umírají.
-    Kulička žije zhruba desetinu lidského života (~8 let), jeden její rok má 3 sezóny po 100 dnech.</p>
+    Kulička žije zhruba desetinu lidského života (~8 let); <b>jedna sezóna (100 dní) odpovídá zhruba jednomu lidskému roku</b>, takže kariéra trvá desítky sezón. Talenty smějí do kvalifikace už ve 14 letech.</p>
     <p>Profesionálové jezdí <b>ligy jako jednotlivci</b>: <b>1. až 5. liga</b> po 16 kuličkách, pod nimi otevřená <b>kvalifikace</b>.
     Sezóna má 20 kol, na konci <b>3 nejlepší postupují a 3 nejhorší sestupují</b> – a kdo spadne, jezdí příští sezónu opravdu níž.
     Z 5. ligy padá celá spodní polovina do amatérské kvalifikace: <b>okresní přebor → krajský přebor → republikové finále</b>, odkud 8 nejlepších postoupí do 5. ligy. Žádné přeskakování. Uprostřed sezóny se jede <b>Světový pohár</b> pro všechny ligy.
@@ -102,7 +102,7 @@ function showWelcome() {
     Ve světě je ${NATION_IDS.length} zemí – kolik mají kuliček a jak dobře je trénují, záleží na počtu obyvatel a sportovní kultuře.</p>
     <p>Kterýkoli závod si můžeš pustit <b>naživo ve fyzice</b> – třeba jen kola 1. ligy.</p>
     <label>Seed světa <input id="worldSeed" placeholder="náhodný" size="16"></label>
-    <label>Historie před startem <select id="preYears"><option value="0">žádná</option><option value="5">5 let</option><option value="15">15 let</option><option value="30" selected>30 let</option><option value="50">50 let</option><option value="100">100 let</option></select></label>
+    <label>Historie před startem <select id="preYears"><option value="0">žádná</option><option value="1">10 sezón</option><option value="2.5" selected>25 sezón</option><option value="5">50 sezón</option><option value="10">100 sezón</option></select></label>
     <button class="primary big" id="createBtn">🌱 Stvořit svět</button>
     <div id="progress" class="muted"></div></div>`;
   $('createBtn').onclick = async () => {
@@ -111,12 +111,12 @@ function showWelcome() {
     const years = +$('preYears').value;
     if (years) {
       $('createBtn').disabled = true;
-      const target = years * YEAR_DAYS, t0 = performance.now();
+      const target = Math.round(years * YEAR_DAYS), t0 = performance.now();
       while (w.day < target) {
         const until = performance.now() + 120;
         while (w.day < target && performance.now() < until) runDay(w);
         const done = w.day / target, el = (performance.now() - t0) / 1000;
-        $('progress').innerHTML = `Plyne čas… rok <b>${Math.floor(w.day / YEAR_DAYS) + 1}</b> z ${years} · ${dateStr(w.day)} · ${Math.round(done * 100)} %<br>žije ${alive(w).length} kuliček, v archivu ${w.dead.length} · zbývá asi ${Math.round(el / done - el)} s`;
+        $('progress').innerHTML = `Plyne čas… sezóna <b>${seasonOf(w.day)}</b> z ${Math.round(years * 10)} · ${dateStr(w.day)} · ${Math.round(done * 100)} %<br>žije ${alive(w).length} kuliček, v archivu ${w.dead.length} · zbývá asi ${Math.round(el / done - el)} s`;
         await new Promise((r) => setTimeout(r, 0));
       }
     }
@@ -157,7 +157,7 @@ function render() {
   if (!w) return;
   const d = dayInSeason(w.day);
   const rnd = isLeagueDay(d) ? `<b class="hot">${roundOfDay(d) + 1}. kolo lig</b>` : `další kolo za ${nextLeagueDay() ? nextLeagueDay() - d : '–'} d.`;
-  $('date').innerHTML = `Sezóna <b>${seasonOf(w.day)}</b> · den <b>${d}</b>/${SEASON_DAYS} <span class="muted">· ${rnd} · rok ${Math.floor(w.day / YEAR_DAYS) + 1}</span>`;
+  $('date').innerHTML = `Sezóna <b>${seasonOf(w.day)}</b> · den <b>${d}</b>/${SEASON_DAYS} <span class="muted">· ${rnd} </span>`;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   const fn = { home, today, leagues, season, nations, marbles, history, records }[tab] || home;
   const sc = $('content').scrollTop;
@@ -423,7 +423,7 @@ function season() {
     <table class="t cal"><tr><th class="n">Kolo</th><th></th><th>Místo</th><th>♂ Vítěz</th><th>♀ Vítězka</th></tr>${rows}</table></section>
     <section><h3>Poháry a reprezentace</h3><table class="t">
       ${evRow('CUP', CUP_DAY, 'Světový pohár')}
-      ${isOlyS(s) ? evRow('OG', OLY_DAY, 'Olympijské hry') : `<tr><td colspan="3" class="muted">🏅 Olympiáda je jednou za rok kuliček – příště v sezóně ${[1, 2, 3].map((q) => s + q).find(isOlyS)}.</td></tr>`}
+      ${isOlyS(s) ? evRow('OG', OLY_DAY, 'Olympijské hry') : `<tr><td colspan="3" class="muted">🏅 Olympiáda je jednou za 4 sezóny – příště v sezóně ${[1, 2, 3, 4].map((q) => s + q).find(isOlyS)}.</td></tr>`}
       <tr><td>🏃 <b>Smíšená štafeta národů</b><br><span class="muted small">${RELAY_DAY}. den · 8 nejlepších zemí, 2 muži + 2 ženy</span></td><td colspan="2">${w.cur.relay ? `🥇 ${flag(w.cur.relay)} ${NATIONS[w.cur.relay].name}` : ''}</td></tr></table>
       <p class="muted">Světový pohár: všech 80 kuliček z lig + ${CUP_QUAL} nejlepších z kvalifikace, vyřazovací rozjížďky po 8, postupují první čtyři. Tady se rodí senzace – kulička z nižší ligy může vyřadit mistra.
       Olympiáda: nejlepší podle lig, nejvýš 2 kuličky za zemi.</p>

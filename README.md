@@ -41,6 +41,9 @@ Funguje to bez instalace a bez internetu.
   poslední. Zkušenost (odjeté závody ve Světě kuliček) chyby výrazně snižuje
 - **⭐ Oblíbení jezdci**: hvězdičkou v pořadí si přidáš oblíbené (v pořadí vlevo je celé jméno, pod ním procenta a posun); panel vpravo nahoře (spolu s kamerou) je přepíná jedním klikem. Oblíbení mají zlatý řádek v pořadí i ve výsledcích (s hvězdičkou a souhrnem „Tvoji oblíbení"), na trati zlatou jmenovku a prstenec
 - **Bodování ve výsledcích** odpovídá tomu, co se opravdu zapíše: v Marble Cupu šampionát 10-8-6-5-4-3-2-1 (🎯 pinballové body jsou jen Cena za styl), v živém přenosu ze Světa kuliček liga 25-20-16…, žáci a dorost 10-8-6…, v poháru „✅ postup / vypadává" a ve finále medaile
+- **🦘 Skoky s boostem**: zhruba jednou za 5 s se kulička valící se po rampě odrazí a vystřelí dopředu (obláček, jiskry a zářivá stopa; silnější zrychlení = silnější a častější boost)
+- **Vyrovnané velikosti**: velká kulička má menší odpor, silnější tah a vyšší strop rychlosti (setrvačnost), malá zase projede zkratkami – měřeno na desítkách závodů
+- **Plynulé výjezdy**: z loopingu a stočené tuby kulička dosedne na výjezdovou lávku (chromové hrdlo / konce kolejnic se šipkami) a kutálí se dál; looping má chromovou nálevku na vjezdu, podsvícenou desku se vzpěrami a tlusté kolejnice s hloubkou
 - **Realistická jízda v tubách**: plynulý vjezd i výjezd s hybností, kulička se kutálí po směru, je tónovaná za sklem a při rychlé jízdě za ní zůstávají šmouhy; ve stočené tubě jede vzadu za předními závity (menší a ztlumená), na loopingu jiskří o kolejnice
 - **Hezčí klasické překážky**: mlýnky s rozmazáním pohybu, LED na koncích a náboji se šroubem, mlýnské kolo s obručí a loukotěmi, lávky na stojanu s ukazatelem náklonu, kyvadla jako ocelové demoliční koule na řetězu se závěsem a stopou, plácačky jako skutečné pinballové páky (zúžené, červená guma, zlatý čep, při úderu svítí)
   nebo klávesami 1–9 (0 = čelo závodu). Volba **od startu** – kamera sleduje prvního oblíbeného hned od světel
@@ -88,7 +91,9 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
 - každá má jméno, národnost, vzhled, **velikost, váhu, pružnost**, 6 vlastností (rychlost, zrychlení, výdrž, technika,
   souboje, psychika), povahu a oblíbenou překážku; vlastnosti jsou vyvážené (velká/těžká = rychlejší a silnější v soubojích,
   ale horší zrychlení a technika, a neprojede Sítem),
-- kulička žije ~8 let (desetina lidského života), 1 její rok = 3 sezóny po 100 dnech; každý den se rodí a umírají,
+- kulička žije ~8 let (desetina lidského života), 1 její rok = 10 sezón po 100 dnech, takže **1 sezóna ≈ 1 lidský rok**; každý den se rodí a umírají,
+- talentovaný dorost smí do kvalifikace **už od 14 let** (když má výkonnost aspoň jako lepší polovina kvalifikace) – zázračné dítě může být v 15 v 5. lize a kolem 19–20 v 1. lize; v ligách jsou proto hodně rozházené věky (zhruba 19–42),
+- **konce kariér** jsou v ligách vzácné: z jedné ligy za sezónu většinou nikdo nebo jedna kulička, výjimečně dvě; po vrcholu (~30 let) forma znatelně klesá, takže stárnoucí hvězdy postupně sestupují,
   potomci dědí geny i vzhled rodičů,
 - v dětství jsou obrovské rozdíly (kdo dřív dozraje, vyhrává), v dospělosti se vlastnosti srovnají; občas se narodí zázračné dítě,
 - **43 zemí** s počtem obyvatel a sportovní kulturou: kolik kuliček v zemi závodí, závisí na obou, a kultura navíc
@@ -112,7 +117,7 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
   (senzace z nižších lig jsou možné),
 - **ženy mají vlastní ligy**; jako u lidí jsou v průměru menší, lehčí a ve fyzických vlastnostech
   pomalejší; žáci jezdí společně, od dorostu zvlášť,
-- za zemi se jezdí jen **olympiáda** (jednou za rok kuliček, max. 2 za zemi) a **smíšená štafeta národů**
+- za zemi se jezdí jen **olympiáda** (jednou za 4 sezóny, max. 2 za zemi) a **smíšená štafeta národů**
   (2 muži + 2 ženy, předávka ve frontách – i naživo ve fyzice),
 - **sledovat můžeš jen to, co tě zajímá**: záložka Dnešní závody má výběr 1. liga / 2. liga / … / Poháry / Mládež
   a muži / ženy; tlačítko **⏩ Další kolo** přeskočí rovnou na další ligové kolo,

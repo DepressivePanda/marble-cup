@@ -68,10 +68,10 @@ return { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight };
 
 __m['people'] = (function () {
 // Kuličky jako lidé: jména, pohlaví, geny, vzhled, vlastnosti, vývoj s věkem.
-// Kulička žije zhruba desetinu lidského života (~8 let). 1 rok kuličky = 3 sezóny po 100 dnech.
+// Kulička žije zhruba desetinu lidského života (~8 let). 1 rok kuličky = 10 sezón po 100 dnech → 1 sezóna ≈ 1 lidský rok.
 
 const SEASON_DAYS = 100;
-const YEAR_DAYS = 300;
+const YEAR_DAYS = 1000;
 
 const { NATIONS, natDev } = __m['nations'];
 // ---------------------------------------------------------------- náhodná jména ze slabik podle země
@@ -254,7 +254,7 @@ const g = (m, male, female) => (m.sex === 'm' ? male : female);
 // Každý gen: průměr populace, rozptyl, dědivost. Dítě = mezi průměrem rodičů a průměrem populace + mutace.
 const GENES = {
   budget: [66, 5.5, 0.6, 45, 95], r: [20, 1.9, 0.7, 16, 24], w: [1, 0.14, 0.65, 0.7, 1.35], b: [0.4, 0.08, 0.5, 0.22, 0.62],
-  bloom: [1.25, 0.25, 0.5, 0.75, 1.9], peakEnd: [3.2, 0.25, 0.5, 2.6, 4.2], decline: [0.16, 0.04, 0.4, 0.06, 0.3],
+  bloom: [1.25, 0.25, 0.5, 0.75, 1.9], peakEnd: [3.0, 0.25, 0.5, 2.4, 3.9], decline: [0.2, 0.05, 0.4, 0.08, 0.36],
   consistency: [55, 15, 0.5, 15, 95], life: [8, 1.1, 0.45, 4.5, 11.5],
 };
 function inherit(rng, key, pa, pb) {
@@ -336,7 +336,7 @@ function maturity(m, age) {
   const ge = m.genes;
   const grow = 1 / (1 + Math.exp(-(age - ge.bloom) / 0.28));
   let d = 0.33 + 0.67 * grow;
-  if (age > ge.peakEnd) d *= Math.max(0.35, 1 - ge.decline * (age - ge.peakEnd) - 0.05 * (age - ge.peakEnd) ** 2);
+  if (age > ge.peakEnd) d *= Math.max(0.35, 1 - ge.decline * (age - ge.peakEnd) - 0.12 * (age - ge.peakEnd) ** 2);
   return d;
 }
 
@@ -1677,6 +1677,16 @@ function makeWire(A, dir, yLb) {
   return { kind: 'wire', hue: 200, ax: A.x, ay: A.y, bx: B.x, by: B.y, odx: -dir, ody: 0.4, pts, len, noEntry: true, loopC: { x: lx + dir * shift / 2, y: cy, r } };
 }
 
+// výjezdová lávka: kulička z trubky / kolejnic dosedne na krátkou rampu a plynule se kutálí dál (ne pád do prázdna)
+function exitApron(b, tn) {
+  const d = Math.sign(tn.odx) || 1;
+  const clampX = (x) => Math.max(L + 80, Math.min(R - 80, x)); // u stěny mezera širší než kulička – žádná kapsa
+  const x0 = clampX(tn.bx - d * 34), x1 = clampX(tn.bx + d * 150);
+  const y0 = tn.by + 34, y1 = tn.by + 34 + Math.abs(x1 - x0) * 0.3;
+  b.line(x0, y0, x1, y1, 16, 'ramp');
+  tn.apron = { x0, y0, x1, y1 };
+}
+
 // ---------------------------------------------------------------- 29. Drátěná rampa (looping)
 function wireRamp(b, rng) {
   const dir = rng.sign();
@@ -1689,8 +1699,9 @@ function wireRamp(b, rng) {
   // čidlo zasahuje i nad hrdlo – kulička čekající v hrdle (zácpa) taky vjede
   tn.sensor = { x0: ax - 46, x1: ax + 46, y0: neckY - 46, y1: neckY + 80 };
   b.wires.push(tn);
+  exitApron(b, tn);
   b.text('🎢 LOOPING', WORLD_W / 2 + dir * 40, neckY - 40, '#9fe3ff');
-  return tn.by + 120;
+  return tn.by + 200;
 }
 
 // ---------------------------------------------------------------- 30. Pinballové jamky (kick-out)
@@ -1796,7 +1807,8 @@ function queue(b, rng) {
   // za bránou: stočená skleněná tuba (šroubovice) – kuličky jí sjedou jedna za druhou a vyjedou do trati
   pen.coil = makeCoil({ x: xb + s * 22, y: pen.gy }, xb - s * 58, yb + 70, s, rng.int(2, 3));
   pen.coil.pen = pen;
-  return pen.coil.by + 110;
+  exitApron(b, pen.coil);
+  return pen.coil.by + 200; // pod lávkou volné místo, ať se nevytvoří kapsa s další sekcí
 }
 
 // ---------------------------------------------------------------- vlastní sekce z editoru
@@ -2371,7 +2383,13 @@ const STUCK_TIME = 7;                  // s bez pokroku = šťouchnutí
 const DNF_AFTER_WINNER = 60;
 const MAX_RACE_TIME = 900;
 const SWAP_MARGIN = 40;                // px – hystereze, ať pořadí nebliká
-const V_SOFT = 3.2;                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
+// vyrovnání velikosti: velká kulička se v překážkách častěji zasekne a nevejde do zkratek,
+// takže má menší odpor a silnější tah (setrvačnost), malá naopak
+const sizeDrag = (r) => (MARBLE_R / r) ** 1.6;
+const sizePush = (r) => (r / MARBLE_R) ** 1.8;
+const sizeCap = (r) => (r / MARBLE_R) ** 0.7 * (1 + Math.max(0, r - 21) * 0.035);
+const V_SOFT = 3.2;
+const NO_HOP = new Set(['queue', 'relay', 'tank', 'tower', 'serpentine', 'sieve', 'scale', 'switcher', 'threeWay', 'split', 'drum', 'blackhole', 'portals', 'saucers']);                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
 const PENALTY = 3;                     // s – trest za předčasný start
 const gauss = (rng) => { let u = 0; for (let i = 0; i < 6; i++) u += rng.next(); return (u - 3) / 1.22; };
 
@@ -2442,7 +2460,7 @@ class Race {
       const body = Bodies.circle(s.x, s.y, r, {
         // tření 0: Matter.js jinak valení kuliček nesmyslně brzdí (rotace se dopočítává vizuálně)
         restitution: src.bounce ?? 0.4, friction: 0, frictionStatic: 0,
-        frictionAir: perf ? 0.0012 * (1.35 - 0.7 * perf.speed) : 0.0012,
+        frictionAir: (perf ? 0.0012 * (1.35 - 0.7 * perf.speed) : 0.0012) * sizeDrag(r),
         density: 0.004 * weight * (MARBLE_R / r) ** 2, label: 'marble',
         ...(this.ghost ? { collisionFilter: { group: -7 } } : {}),
       });
@@ -2451,7 +2469,7 @@ class Race {
         team, body, r, weight, perf, roll: rng.range(0, Math.PI * 2), best: s.y, lastProgress: 0,
         finished: false, finishTime: null, rank: null, trail: [], nudges: 0, pens: new Set(), waiting: false,
         leg, legIdx: 0, slot: i, lane: slot.lane, holdPos: { x: s.x, y: s.y }, held: true, onGrid: true, pv: s.y,
-        hopPh: rng.range(0, 6.28), score: 0,
+        hopPh: rng.range(0, 6.28), score: 0, hopAt: rng.range(2.5, 6), hops: 0,
       };
       // reakce na zhasnutí světel; odvážné kuličky riskují – kdo vyrazí před zhasnutím, startuje z boxu.
       // Zkušenost (0–1, počet odjetých závodů) chyby zmenšuje.
@@ -2961,10 +2979,12 @@ class Race {
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
       if (m.perf && !m.finished && !m.waiting && !m.trapped && !m.held && !m.captured && !m.tunnel && !m.penHold) this.propel(m, vx, vy, v);
+      if (!this.qual && this.time >= m.hopAt) this.hop(m, vx, vy, v);
       if (m.onGrid && b.position.y > this.track.grid.exitY) m.onGrid = false;
-      if (v > V_SOFT && !(m.kickUntil > this.time)) {
-        // měkký strop rychlosti: kuličky nepadají střemhlav, déle zůstanou v záběru
-        const nv = V_SOFT + (v - V_SOFT) * 0.94, k = nv / v;
+      const vs = V_SOFT * sizeCap(m.r);
+      if (v > vs && !(m.kickUntil > this.time)) {
+        // měkký strop rychlosti: kuličky nepadají střemhlav, déle zůstanou v záběru (velká kulička má větší setrvačnost)
+        const nv = vs + (v - vs) * 0.94, k = nv / v;
         b.positionPrev.x = b.position.x - vx * k;
         b.positionPrev.y = b.position.y - vy * k;
       } else if (v > MAX_STEP_DIST) {
@@ -3033,16 +3053,38 @@ class Race {
     m.r = r; m.weight = leg.weight ?? 1; m.perf = leg.perf || null;
     Body.setDensity(m.body, 0.004 * m.weight * (MARBLE_R / r) ** 2);
     m.body.restitution = leg.bounce ?? 0.4;
-    m.body.frictionAir = m.perf ? 0.0012 * (1.35 - 0.7 * m.perf.speed) : 0.0012;
+    m.body.frictionAir = (m.perf ? 0.0012 * (1.35 - 0.7 * m.perf.speed) : 0.0012) * sizeDrag(r);
     m.legStart = this.time;
     this.feed.push({ type: 'handoff', marble: m, from: prev, to: leg, leg: m.legIdx + 1, of: legs.length });
+  }
+
+  // Skok s boostem: zhruba jednou za 5 s se kulička, která se valí po rampě, odrazí a vystřelí dopředu
+  hop(m, vx, vy, v) {
+    const b = m.body;
+    if (m.finished || m.dnf || m.waiting || m.trapped || m.held || m.captured || m.tunnel || m.penHold || m.onGrid || m.pit || m.air || m.saucer) { m.hopAt = this.time + 0.5; return; }
+    // jen na zemi: valí se a skoro nepadá
+    if (Math.abs(vy) > 0.55 || v < 0.45) { m.hopAt = this.time + 0.1; return; }
+    // ne ve frontách, úzkých trubkách, akváriu a sítech (skok by kuličku vyhodil mimo dráhu)
+    const y = b.position.y;
+    const sec = this.track.sections.find((q) => y >= q.y0 && y < q.y1);
+    if (!sec || NO_HOP.has(sec.key) || sec.narrow || this.track.pens.some((p) => y > p.y0 - 120 && y < p.y1 + 260)) { m.hopAt = this.time + 0.4; return; }
+    const acc = m.perf ? m.perf.accel : 0.6;
+    const dir = Math.abs(vx) > 0.05 ? Math.sign(vx) : this.rng.chance(0.5) ? 1 : -1;
+    const boost = 0.9 + 0.9 * acc + this.rng.range(0, 0.4);
+    const jump = 1.45 + this.rng.range(0, 0.55);
+    b.positionPrev.x = b.position.x - (vx + dir * boost);
+    b.positionPrev.y = b.position.y - (vy - jump);
+    m.kickUntil = this.time + 0.45;
+    m.hopFx = this.time; m.hopDir = dir; m.hops++;
+    m.hopAt = this.time + this.rng.range(4, 6) - 0.8 * acc;
+    this.events.push({ type: 'hop', x: b.position.x, y: b.position.y + m.r, dir, color: m.team.color });
   }
 
   // Výkon kuličky: zrychlení (tah ve směru pohybu) slábne s únavou podle výdrže
   propel(m, vx, vy, v) {
     const p = m.perf;
     const fatigue = Math.max(0, Math.min(1, (this.time - (m.legStart || 0)) / (70 + 140 * p.stamina)));
-    const k = 0.05 * p.accel * (1 - 0.55 * fatigue) * (v < 2.5 ? 1 : 0.35);
+    const k = 0.05 * p.accel * (1 - 0.55 * fatigue) * (v < 2.5 ? 1 : 0.35) * sizePush(m.r);
     if (k <= 0 || v < 0.05) return;
     const f = m.body.mass * 0.001 * k;
     Body.applyForce(m.body, m.body.position, { x: (vx / v) * f, y: (vy / v) * f });
@@ -4582,11 +4624,57 @@ class Renderer {
           ctx.fillStyle = col; ctx.beginPath(); ctx.arc(bd.x + bd.nx * (e - 2), bd.y + bd.ny * (e - 2), 2.4, 0, TAU); ctx.fill();
           ctx.lineCap = 'round';
         }
-        this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
+        if (tn.apron) this.drawMouth(tn, col, t, tn.flash || 0);
+        else this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
         tn.flash = Math.max(0, (tn.flash || 0) - realDt * 2.5);
       }
     }
     ctx.restore();
+  }
+
+  // hrdlo trubky nad výjezdovou lávkou: rozšířený chromový zvon ve směru jízdy, kulička plynule sjede na rampu
+  drawMouth(tn, col, t, flash) {
+    const ctx = this.ctx, R = TUNNEL_R, P = tn.pts, n = P.length;
+    const a = P[Math.max(0, n - 4)], b = P[n - 1];
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ang);
+    const wire = tn.kind === 'wire';
+    if (!wire) {
+      // zvon: od průměru trubky k širšímu ústí
+      const g = ctx.createLinearGradient(0, -R - 10, 0, R + 10);
+      g.addColorStop(0, '#f4f7ff'); g.addColorStop(0.3, '#8f9ab3'); g.addColorStop(0.55, '#3b4358'); g.addColorStop(1, '#a7b1c8');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(-26, -R - 3); ctx.quadraticCurveTo(-4, -R - 3, 10, -R - 11); ctx.lineTo(10, R + 11); ctx.quadraticCurveTo(-4, R + 3, -26, R + 3); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+      // tmavé nitro + barevný lem
+      ctx.fillStyle = '#05070f'; ctx.beginPath(); ctx.ellipse(10, 0, 6, R + 8, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.shadowColor = col; ctx.shadowBlur = 8 + 14 * flash;
+      ctx.beginPath(); ctx.ellipse(10, 0, 6, R + 9, 0, 0, TAU); ctx.stroke(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-24, -R + 1); ctx.quadraticCurveTo(-4, -R + 1, 8, -R - 7); ctx.stroke();
+    } else {
+      // konce kolejnic: zahnuté chromové špičky s gumovými dorazy
+      for (const o of [-1, 1]) {
+        const y = o * R * 0.78;
+        ctx.strokeStyle = '#2a3046'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-14, y); ctx.quadraticCurveTo(6, y, 12, y + o * 8); ctx.stroke();
+        ctx.strokeStyle = '#e8eefa'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 6 + 10 * flash;
+        ctx.beginPath(); ctx.arc(12, y + o * 8, 4.5, 0, TAU); ctx.fill(); ctx.shadowBlur = 0;
+      }
+    }
+    ctx.restore();
+    // šipky na lávce ve směru jízdy
+    const ap = tn.apron;
+    if (ap) {
+      const d = Math.sign(ap.x1 - ap.x0), k = (t * 1.6) % 1;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = col;
+      for (let i = 0; i < 3; i++) {
+        const f = (i + k) / 3, x = ap.x0 + (ap.x1 - ap.x0) * (0.2 + f * 0.7), y = ap.y0 + (ap.y1 - ap.y0) * (0.2 + f * 0.7) - 15;
+        ctx.globalAlpha = 0.55 * Math.sin(Math.PI * f);
+        ctx.beginPath(); ctx.moveTo(x + d * 7, y); ctx.lineTo(x - d * 5, y - 6); ctx.lineTo(x - d * 5, y + 6); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   // přední závity šroubovice přes kuličky na zadní straně (skutečná hloubka stočené tuby)
@@ -4634,41 +4722,64 @@ class Renderer {
     const line = (pts) => { ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); };
     if (!front) {
       ctx.save(); ctx.translate(8, 13); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 5; line(tn.ra); ctx.stroke(); line(tn.rb); ctx.stroke(); ctx.restore();
-      // zadní kolejnice + příčky
-      ctx.strokeStyle = '#59647f'; ctx.lineWidth = 3; line(tn.rb); ctx.stroke();
-      ctx.lineCap = 'round';
-      for (const q of tn.ties) {
-        if (q.y < viewTop - 30 || q.y > viewBot + 30) continue;
-        const e = TUNNEL_R * 0.82;
-        ctx.strokeStyle = '#3c4458'; ctx.lineWidth = 2.2;
-        ctx.beginPath(); ctx.moveTo(q.x - q.nx * e, q.y - q.ny * e); ctx.lineTo(q.x + q.nx * e, q.y + q.ny * e); ctx.stroke();
-      }
-      // vstupní kroužek s nápisem
-      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
-      ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.shadowColor = col; ctx.shadowBlur = 10 + 10 * (tn.flash || pulse);
-      ctx.beginPath(); ctx.ellipse(tn.ax, tn.ay - 6, 30, 9, 0, 0, TAU); ctx.stroke(); ctx.shadowBlur = 0;
-      // sloupek loopingu
+      // podsvícená deska uvnitř loopingu + sloupek s patkou
       if (tn.loopC) {
         const c = tn.loopC;
-        const g = ctx.createLinearGradient(c.x - 8, 0, c.x + 8, 0); g.addColorStop(0, '#4e5872'); g.addColorStop(0.5, '#e8ecf5'); g.addColorStop(1, '#4e5872');
-        ctx.fillStyle = g; ctx.fillRect(c.x - 6, c.y, 12, c.r + 6);
-        ctx.fillStyle = '#2a3046'; roundRect(ctx, c.x - 26, c.y + c.r + 4, 52, 12, 5); ctx.fill();
+        const bg = ctx.createRadialGradient(c.x, c.y, 10, c.x, c.y, c.r + 10);
+        bg.addColorStop(0, 'rgba(255,255,255,0.03)'); bg.addColorStop(0.75, col + '22'); bg.addColorStop(1, col + '55');
+        ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(c.x, c.y, c.r - 4, 0, TAU); ctx.fill();
+        // paprsky z náboje k obruči (vzpěry)
+        ctx.strokeStyle = 'rgba(160,175,205,0.35)'; ctx.lineWidth = 3;
+        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + 0.2; ctx.beginPath(); ctx.moveTo(c.x + Math.cos(a) * 14, c.y + Math.sin(a) * 14); ctx.lineTo(c.x + Math.cos(a) * (c.r - 6), c.y + Math.sin(a) * (c.r - 6)); ctx.stroke(); }
+        const g = ctx.createLinearGradient(c.x - 9, 0, c.x + 9, 0); g.addColorStop(0, '#3e475e'); g.addColorStop(0.45, '#f0f3fa'); g.addColorStop(1, '#3e475e');
+        ctx.fillStyle = g; ctx.fillRect(c.x - 7, c.y, 14, c.r + 8);
+        const hub = ctx.createRadialGradient(c.x - 4, c.y - 4, 2, c.x, c.y, 16); hub.addColorStop(0, '#ffffff'); hub.addColorStop(1, '#4b5570');
+        ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(c.x, c.y, 15, 0, TAU); ctx.fill();
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(c.x, c.y, 5, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#2a3046'; roundRect(ctx, c.x - 30, c.y + c.r + 4, 60, 14, 6); ctx.fill();
+        ctx.fillStyle = '#ffb627'; for (let k = -1; k <= 1; k += 2) { ctx.beginPath(); ctx.arc(c.x + k * 20, c.y + c.r + 11, 2.5, 0, TAU); ctx.fill(); }
       }
+      // zadní kolejnice (ve stínu) + příčky se šrouby
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1c2132'; ctx.lineWidth = 6; line(tn.rb); ctx.stroke();
+      ctx.strokeStyle = '#7d89a6'; ctx.lineWidth = 3; line(tn.rb); ctx.stroke();
+      for (const q of tn.ties) {
+        if (q.y < viewTop - 30 || q.y > viewBot + 30) continue;
+        const e = TUNNEL_R * 0.8;
+        ctx.strokeStyle = '#2a3042'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(q.x - q.nx * e, q.y - q.ny * e); ctx.lineTo(q.x + q.nx * e, q.y + q.ny * e); ctx.stroke();
+        ctx.strokeStyle = '#6f7a95'; ctx.lineWidth = 1.6; ctx.stroke();
+      }
+      // vjezd: chromová nálevka z hrdla trychtýře přímo do kolejnic
+      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+      const ax = tn.ax, ay = tn.ay, top = ay - 34, e = TUNNEL_R * 0.78;
+      const hg = ctx.createLinearGradient(ax - 50, 0, ax + 50, 0);
+      hg.addColorStop(0, '#59647f'); hg.addColorStop(0.25, '#eef2fb'); hg.addColorStop(0.5, '#7d89a6'); hg.addColorStop(0.8, '#e3e8f4'); hg.addColorStop(1, '#4b556e');
+      ctx.fillStyle = 'rgba(6,8,16,0.85)';
+      ctx.beginPath(); ctx.moveTo(ax - 46, top); ctx.lineTo(ax + 46, top); ctx.quadraticCurveTo(ax + e + 4, top + 16, ax + e, ay + 10); ctx.lineTo(ax - e, ay + 10); ctx.quadraticCurveTo(ax - e - 4, top + 16, ax - 46, top); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = hg; ctx.lineWidth = 6;
+      for (const sg of [-1, 1]) { ctx.beginPath(); ctx.moveTo(ax + sg * 46, top); ctx.quadraticCurveTo(ax + sg * (e + 4), top + 16, ax + sg * e, ay + 12); ctx.stroke(); }
+      ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.shadowColor = col; ctx.shadowBlur = 8 + 12 * (tn.flash || pulse);
+      ctx.beginPath(); ctx.ellipse(ax, top, 46, 7, 0, 0, TAU); ctx.stroke(); ctx.shadowBlur = 0;
       return;
     }
     // přední kolejnice (chrom) a běžící světélka
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#2a3046'; ctx.lineWidth = 5.5; line(tn.ra); ctx.stroke();
-    ctx.strokeStyle = '#dfe6f5'; ctx.lineWidth = 3; line(tn.ra); ctx.stroke();
-    ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.7; ctx.lineWidth = 1.2; line(tn.ra); ctx.stroke(); ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = col;
-    for (let sv = (t * 420) % 60; sv < tn.len; sv += 60) {
+    ctx.save(); ctx.translate(3, 5); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 6; line(tn.ra); ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = '#1e2333'; ctx.lineWidth = 8; line(tn.ra); ctx.stroke();
+    ctx.strokeStyle = '#aab4ca'; ctx.lineWidth = 5; line(tn.ra); ctx.stroke();
+    ctx.strokeStyle = '#f3f6fd'; ctx.lineWidth = 2.4; line(tn.ra); ctx.stroke();
+    ctx.save(); ctx.translate(-0.8, -1.4); ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.85; ctx.lineWidth = 1; line(tn.ra); ctx.stroke(); ctx.restore();
+    // běžící světla po kolejnici (v loopingu hustěji)
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 8;
+    for (let sv = (t * 420) % 44; sv < tn.len; sv += 44) {
       const q = tunnelAt(tn, sv);
       if (q.y < viewTop || q.y > viewBot) continue;
-      ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(q.x, q.y, 3.4, 0, TAU); ctx.fill();
     }
+    ctx.shadowBlur = 0;
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
+    if (tn.apron) this.drawMouth(tn, col, t, tn.flash || 0); else this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
     tn.flash = Math.max(0, (tn.flash || 0) - realDt * 2.5);
   }
 
@@ -5499,6 +5610,18 @@ class Renderer {
       ctx.restore();
       return;
     }
+    const hf = m.hopFx != null ? race.time - m.hopFx : 9;
+    if (hf >= 0 && hf < 0.55) {
+      // boost po odrazu: zářivá stopa za kuličkou
+      const vx = b.position.x - b.positionPrev.x, vy = b.position.y - b.positionPrev.y, vl = Math.hypot(vx, vy) || 1;
+      const k = 1 - hf / 0.55;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+      for (let i = 1; i <= 3; i++) {
+        ctx.globalAlpha = 0.32 * k / i; ctx.strokeStyle = i === 1 ? '#ffffff' : m.team.color; ctx.lineWidth = r * (1.3 - i * 0.28);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - (vx / vl) * (18 + vl * 9) * i, y - (vy / vl) * (18 + vl * 9) * i); ctx.stroke();
+      }
+      ctx.restore();
+    }
     this.drawMarbleBody(m, x, y, r, pos);
   }
 
@@ -5612,6 +5735,16 @@ class Renderer {
           });
         }
         if (e.rank === 1) { this.ring(p.x, p.y, '#ffb627', 220); this.shake = 10; }
+      } else if (e.type === 'hop') {
+        // odraz: obláček pod kuličkou a jiskry dozadu
+        for (let i = 0; i < 9; i++) {
+          const a = Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+          this.particles.push({ k: 'smoke', x: e.x - e.dir * 6, y: e.y - 4, vx: Math.cos(a) * 90 - e.dir * 60, vy: -Math.abs(Math.sin(a)) * 50, life: 0.35 + Math.random() * 0.25, s: 4 + Math.random() * 5, color: 'rgba(220,230,255,0.75)' });
+        }
+        for (let i = 0; i < 6; i++) {
+          const a = (e.dir > 0 ? Math.PI : 0) + (Math.random() - 0.5) * 0.9, sp = 180 + Math.random() * 220;
+          this.particles.push({ k: 'spark', x: e.x, y: e.y - 14, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.2 + Math.random() * 0.2, s: 2, color: i % 2 ? '#ffffff' : e.color });
+        }
       } else if (e.type === 'nudge') {
         for (let i = 0; i < 8; i++) {
           const a = Math.random() * TAU;

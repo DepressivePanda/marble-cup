@@ -12,7 +12,8 @@ export const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
 const DB_NAME = 'marble-world', DB_STORE = 'world';
 export const LIVE_KEY = 'marble-live-race';
 export const LIVE_RESULT_KEY = 'marble-live-result';
-export const WORLD_V = 5;
+export const WORLD_V = 6;
+const TS = 300 / YEAR_DAYS; // denní pravděpodobnosti byly laděné na rok o 300 dnech
 export const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 export const SEXES = ['m', 'f'];
 const AGE = { kid: 0.6, dorost: 1.2, pro: 1.7 };
@@ -52,7 +53,7 @@ export const roundOfDay = (d) => (d - 3) / WEEK_DAYS;
 export const CUP_DAY = 41;
 export const OLY_DAY = 66;
 export const CUP_QUAL = 16;
-export const isOlyS = (s) => s % 3 === 2; // olympiáda jednou za rok kuliček
+export const isOlyS = (s) => s % 4 === 2; // olympiáda jednou za 4 sezóny (≈ 4 lidské roky)
 export const TIERS = {
   CUP: { name: 'Světový pohár', icon: '🏆', imp: 1.6, len: 6, fin: 8 },
   OG: { name: 'Olympijské hry', icon: '🏅', imp: 1.9, len: 6, fin: 9 },
@@ -163,6 +164,7 @@ export function createWorld(seed = 'svet-' + Math.floor(Math.random() * 1e6)) {
 
 function newSeasonState(w) {
   w.cur = { s: seasonOf(w.day), junior: { kid: {}, dorost: {} }, done: [], events: [], relay: null, relayOrder: null, tab: { m: {}, f: {} }, venues: {} };
+  earlyPros(w);
   for (const sx of SEXES) fillLeagues(w, sx);
   updateRanks(w, false);
 }
@@ -479,7 +481,7 @@ export function simulateRace(w, race, rng) {
     if (race.home && m.nat === race.home) sc += 1.2; // domácí publikum
     for (const it of seq) {
       if (typeof it !== 'object') continue;
-      if (it.type === 'sieve') sc += P.r * 2 < it.thr * 2 ? 5 : -2;
+      if (it.type === 'sieve') sc += P.r * 2 < it.thr * 2 ? 3 : -1; // malé zkratkou, velké oklikou – ale s větší setrvačností
       if (it.type === 'scale') { const heavy = P.w >= it.thr; sc += it.trap ? (heavy ? -6 : 3) : (heavy ? 5 : -1); }
     }
     // akvárium: hustá (těžká a malá) kulička klesá vodou rychleji
@@ -550,7 +552,7 @@ function life(w, rng) {
   // úmrtí
   for (const m of alive(w)) {
     const age = ageOf(m, day);
-    if (age >= m.genes.life || rng.chance(0.000012)) {
+    if (age >= m.genes.life || rng.chance(0.000012 * TS)) {
       m.died = day;
       const notable = m.titles.length || titleCount(m) >= 5;
       event(m, w, `✝ ${g(m, 'Zemřel', 'Zemřela')} ve věku ${age.toFixed(1)} let.`);
@@ -565,7 +567,7 @@ function life(w, rng) {
   const singles = all.filter((m) => !m.spouse && (() => { const a = ageOf(m, day); return a >= 1.9 && a <= 4.6; })());
   const men = singles.filter((m) => m.sex === 'm'), women = singles.filter((m) => m.sex === 'f');
   for (const a of men) {
-    if (!rng.chance(1 / 140) || !women.length) continue;
+    if (!rng.chance(TS / 140) || !women.length) continue;
     let best = null, bs = -1e9;
     for (let k = 0; k < 10; k++) {
       const b = rng.pick(women);
@@ -595,7 +597,7 @@ function life(w, rng) {
     const father = w.marbles[mother.spouse];
     if (!father) continue;
     const loc = clamp((target(mother.nat) / Math.max(1, cnt[mother.nat] || 0)) ** 1.2, 0.3, 3);
-    if (!rng.chance(0.0042 * glob * loc)) continue;
+    if (!rng.chance(0.0042 * TS * glob * loc)) continue;
     const twins = rng.chance(0.03) ? 2 : 1;
     for (let t = 0; t < twins; t++) {
       const nat = father.nat === mother.nat ? father.nat : rng.pick([father.nat, mother.nat]);
@@ -612,7 +614,7 @@ function life(w, rng) {
   // noví sportovci bez sportovních rodičů (hlavně země, kde jich je málo) – občas i exotické země
   for (const n of NATION_IDS) {
     const T = target(n), c = cnt[n] || 0;
-    const p = c < T * 0.6 ? 0.004 * (T * 0.6 - c) : T < 3 ? 0.0006 : 0;
+    const p = (c < T * 0.6 ? 0.004 * (T * 0.6 - c) : T < 3 ? 0.0006 : 0) * TS;
     if (p && rng.chance(Math.min(0.5, p))) {
       const kid = makeMarble(rng, { id: w.nextId++, born: day, nat: n, used: w.used });
       w.marbles[kid.id] = kid;
@@ -643,6 +645,23 @@ function academy(w, m, rng) {
   event(m, w, `✈ ${g(m, 'Odešel', 'Odešla')} trénovat do akademie v zemi ${natName(host)}.`);
   if (potOvr(m) >= 74) news(w, `✈ Velký talent z exotické země: ${link(m)} (${natName(m.nat)}) ${g(m, 'odešel', 'odešla')} do akademie v zemi ${natName(host)}.`, 'talent', [m.id]);
 }
+
+// talentovaný dorost může do kvalifikace už od 14 let (věk 1,4), když na to má výkonnost
+function earlyPros(w) {
+  const day = w.day, s = seasonOf(day);
+  for (const sx of SEXES) {
+    const q = alive(w).filter((m) => m.status === 'pro' && m.sex === sx && m.lg === QUAL).map((m) => ovr(m, day)).sort((a, b) => b - a);
+    if (q.length < 8) continue;
+    const thr = q[Math.floor(q.length * 0.5)]; // aspoň jako lepší polovina kvalifikace
+    for (const m of alive(w)) {
+      if (m.status !== 'dorost' || m.sex !== sx || ageOf(m, day) < 1.4) continue;
+      if (ovr(m, day) < thr) continue;
+      turnPro(w, m, s);
+      if (potOvr(m) >= 72) news(w, `🌠 Zázračné dítě: ${link(m)} (${natName(m.nat)}) jde mezi profesionály už ve ${humanYears(m, day)} letech.`, 'talent', [m.id]);
+    }
+  }
+}
+const humanYears = (m, day) => Math.round(ageOf(m, day) * 10);
 
 function turnPro(w, m, s) {
   m.status = 'pro'; m.proSince = s; m.lg = QUAL;
@@ -843,18 +862,33 @@ function endSeason(w, rng) {
 
   // sezónní záznamy, konce kariér – ještě před postupy, aby se uvolněná místa obsadila poctivě
   let quiet = 0;
+  const lgCand = {};
   for (const m of alive(w)) {
     const age = ageOf(m, day);
     const o = ovr(m, day);
     m.ovrHist.push([s, o]);
-    if (m.ovrHist.length > 16) m.ovrHist.shift();
+    if (m.ovrHist.length > 40) m.ovrHist.shift();
     if (m.status !== 'pro') continue;
     (m.rankHist ||= []).push([s, m.rank]);
-    if (m.rankHist.length > 16) m.rankHist.shift();
+    if (m.rankHist.length > 40) m.rankHist.shift();
+    const over = age - m.genes.peakEnd;
+    if (m.lg && m.lg <= LEAGUES) {
+      // ligová kulička končí jen výjimečně – z jedné ligy za sezónu většinou nikdo nebo jedna, nanejvýš dvě
+      const p = over > 1.1 || age > 4.6 ? 0.9 : 0.01 + Math.max(0, over - 0.3) * 0.3;
+      (lgCand[m.sex + m.lg] ||= []).push([m, p]);
+      continue;
+    }
+    // kvalifikace: konec hlavně po vrcholu kariéry, slabší občas skončí i dřív
     const r = m.rank || 9999;
-    // kdo jezdí profesionální ligu, končí méně často (má smlouvu a důvod pokračovat)
-    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.2 : 0) : 0.06 + (age - 3) * 0.28 + (r > 120 ? 0.18 : 0) - (r <= 16 ? 0.1 : 0) - (m.lg && m.lg <= LEAGUES ? 0.1 : 0);
-    if (age > m.genes.peakEnd + 1.1 || age > 4.7 || rng.chance(clamp(p, 0, 1))) { if (!retire(w, m)) quiet++; }
+    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.06 : 0.004) : 0.02 + Math.max(0, over + 0.2) * 0.12 + (r > 120 ? 0.05 : 0);
+    if (over > 0.8 || age > 4.4 || rng.chance(clamp(p, 0, 1))) { if (!retire(w, m)) quiet++; }
+  }
+  for (const list of Object.values(lgCand)) {
+    let n = 0;
+    for (const [m, p] of list.sort((a, b) => b[1] - a[1])) {
+      if (n >= 2) break;
+      if (rng.chance(n === 0 ? p : p * 0.3)) { n++; if (!retire(w, m)) quiet++; }
+    }
   }
   if (quiet) news(w, `👋 Kariéru ukončilo dalších ${quiet} kuliček.`);
 
@@ -952,8 +986,24 @@ export async function loadWorld() {
     const db = await openDb();
     const w = await new Promise((res, rej) => { const rq = db.transaction(DB_STORE).objectStore(DB_STORE).get('main'); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
     db.close();
+    if (w && w.v === 5) migrate5(w);
     return w && w.v === WORLD_V ? w : null;
   } catch (e) { console.warn('load failed', e); return null; }
+}
+// v5 → v6: rok kuličky má 10 sezón místo 3 – věky se zachovají, dny narození se přepočítají
+function migrate5(w) {
+  const k = YEAR_DAYS / 300, day = w.day;
+  for (const m of Object.values(w.marbles)) {
+    const nb = Math.round(day - (day - m.born) * k);
+    if (m.firstWin != null) m.firstWin = Math.round(nb + (m.firstWin - m.born) * k);
+    m.born = nb;
+  }
+  for (const m of w.dead) {
+    const nb = Math.round(m.died - (m.died - m.born) * k);
+    if (m.firstWin != null) m.firstWin = Math.round(nb + (m.firstWin - m.born) * k);
+    m.born = nb;
+  }
+  w.v = 6;
 }
 export async function deleteWorld() {
   try { const db = await openDb(); await new Promise((res) => { const tx = db.transaction(DB_STORE, 'readwrite'); tx.objectStore(DB_STORE).delete('main'); tx.oncomplete = res; }); db.close(); } catch { /* nic */ }

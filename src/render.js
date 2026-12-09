@@ -1191,11 +1191,57 @@ export class Renderer {
           ctx.fillStyle = col; ctx.beginPath(); ctx.arc(bd.x + bd.nx * (e - 2), bd.y + bd.ny * (e - 2), 2.4, 0, TAU); ctx.fill();
           ctx.lineCap = 'round';
         }
-        this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
+        if (tn.apron) this.drawMouth(tn, col, t, tn.flash || 0);
+        else this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
         tn.flash = Math.max(0, (tn.flash || 0) - realDt * 2.5);
       }
     }
     ctx.restore();
+  }
+
+  // hrdlo trubky nad výjezdovou lávkou: rozšířený chromový zvon ve směru jízdy, kulička plynule sjede na rampu
+  drawMouth(tn, col, t, flash) {
+    const ctx = this.ctx, R = TUNNEL_R, P = tn.pts, n = P.length;
+    const a = P[Math.max(0, n - 4)], b = P[n - 1];
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ang);
+    const wire = tn.kind === 'wire';
+    if (!wire) {
+      // zvon: od průměru trubky k širšímu ústí
+      const g = ctx.createLinearGradient(0, -R - 10, 0, R + 10);
+      g.addColorStop(0, '#f4f7ff'); g.addColorStop(0.3, '#8f9ab3'); g.addColorStop(0.55, '#3b4358'); g.addColorStop(1, '#a7b1c8');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.moveTo(-26, -R - 3); ctx.quadraticCurveTo(-4, -R - 3, 10, -R - 11); ctx.lineTo(10, R + 11); ctx.quadraticCurveTo(-4, R + 3, -26, R + 3); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 1.5; ctx.stroke();
+      // tmavé nitro + barevný lem
+      ctx.fillStyle = '#05070f'; ctx.beginPath(); ctx.ellipse(10, 0, 6, R + 8, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.shadowColor = col; ctx.shadowBlur = 8 + 14 * flash;
+      ctx.beginPath(); ctx.ellipse(10, 0, 6, R + 9, 0, 0, TAU); ctx.stroke(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(-24, -R + 1); ctx.quadraticCurveTo(-4, -R + 1, 8, -R - 7); ctx.stroke();
+    } else {
+      // konce kolejnic: zahnuté chromové špičky s gumovými dorazy
+      for (const o of [-1, 1]) {
+        const y = o * R * 0.78;
+        ctx.strokeStyle = '#2a3046'; ctx.lineWidth = 6; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-14, y); ctx.quadraticCurveTo(6, y, 12, y + o * 8); ctx.stroke();
+        ctx.strokeStyle = '#e8eefa'; ctx.lineWidth = 3; ctx.stroke();
+        ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 6 + 10 * flash;
+        ctx.beginPath(); ctx.arc(12, y + o * 8, 4.5, 0, TAU); ctx.fill(); ctx.shadowBlur = 0;
+      }
+    }
+    ctx.restore();
+    // šipky na lávce ve směru jízdy
+    const ap = tn.apron;
+    if (ap) {
+      const d = Math.sign(ap.x1 - ap.x0), k = (t * 1.6) % 1;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = col;
+      for (let i = 0; i < 3; i++) {
+        const f = (i + k) / 3, x = ap.x0 + (ap.x1 - ap.x0) * (0.2 + f * 0.7), y = ap.y0 + (ap.y1 - ap.y0) * (0.2 + f * 0.7) - 15;
+        ctx.globalAlpha = 0.55 * Math.sin(Math.PI * f);
+        ctx.beginPath(); ctx.moveTo(x + d * 7, y); ctx.lineTo(x - d * 5, y - 6); ctx.lineTo(x - d * 5, y + 6); ctx.closePath(); ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 
   // přední závity šroubovice přes kuličky na zadní straně (skutečná hloubka stočené tuby)
@@ -1243,41 +1289,64 @@ export class Renderer {
     const line = (pts) => { ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y); };
     if (!front) {
       ctx.save(); ctx.translate(8, 13); ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 5; line(tn.ra); ctx.stroke(); line(tn.rb); ctx.stroke(); ctx.restore();
-      // zadní kolejnice + příčky
-      ctx.strokeStyle = '#59647f'; ctx.lineWidth = 3; line(tn.rb); ctx.stroke();
-      ctx.lineCap = 'round';
-      for (const q of tn.ties) {
-        if (q.y < viewTop - 30 || q.y > viewBot + 30) continue;
-        const e = TUNNEL_R * 0.82;
-        ctx.strokeStyle = '#3c4458'; ctx.lineWidth = 2.2;
-        ctx.beginPath(); ctx.moveTo(q.x - q.nx * e, q.y - q.ny * e); ctx.lineTo(q.x + q.nx * e, q.y + q.ny * e); ctx.stroke();
-      }
-      // vstupní kroužek s nápisem
-      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
-      ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.shadowColor = col; ctx.shadowBlur = 10 + 10 * (tn.flash || pulse);
-      ctx.beginPath(); ctx.ellipse(tn.ax, tn.ay - 6, 30, 9, 0, 0, TAU); ctx.stroke(); ctx.shadowBlur = 0;
-      // sloupek loopingu
+      // podsvícená deska uvnitř loopingu + sloupek s patkou
       if (tn.loopC) {
         const c = tn.loopC;
-        const g = ctx.createLinearGradient(c.x - 8, 0, c.x + 8, 0); g.addColorStop(0, '#4e5872'); g.addColorStop(0.5, '#e8ecf5'); g.addColorStop(1, '#4e5872');
-        ctx.fillStyle = g; ctx.fillRect(c.x - 6, c.y, 12, c.r + 6);
-        ctx.fillStyle = '#2a3046'; roundRect(ctx, c.x - 26, c.y + c.r + 4, 52, 12, 5); ctx.fill();
+        const bg = ctx.createRadialGradient(c.x, c.y, 10, c.x, c.y, c.r + 10);
+        bg.addColorStop(0, 'rgba(255,255,255,0.03)'); bg.addColorStop(0.75, col + '22'); bg.addColorStop(1, col + '55');
+        ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(c.x, c.y, c.r - 4, 0, TAU); ctx.fill();
+        // paprsky z náboje k obruči (vzpěry)
+        ctx.strokeStyle = 'rgba(160,175,205,0.35)'; ctx.lineWidth = 3;
+        for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + 0.2; ctx.beginPath(); ctx.moveTo(c.x + Math.cos(a) * 14, c.y + Math.sin(a) * 14); ctx.lineTo(c.x + Math.cos(a) * (c.r - 6), c.y + Math.sin(a) * (c.r - 6)); ctx.stroke(); }
+        const g = ctx.createLinearGradient(c.x - 9, 0, c.x + 9, 0); g.addColorStop(0, '#3e475e'); g.addColorStop(0.45, '#f0f3fa'); g.addColorStop(1, '#3e475e');
+        ctx.fillStyle = g; ctx.fillRect(c.x - 7, c.y, 14, c.r + 8);
+        const hub = ctx.createRadialGradient(c.x - 4, c.y - 4, 2, c.x, c.y, 16); hub.addColorStop(0, '#ffffff'); hub.addColorStop(1, '#4b5570');
+        ctx.fillStyle = hub; ctx.beginPath(); ctx.arc(c.x, c.y, 15, 0, TAU); ctx.fill();
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(c.x, c.y, 5, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#2a3046'; roundRect(ctx, c.x - 30, c.y + c.r + 4, 60, 14, 6); ctx.fill();
+        ctx.fillStyle = '#ffb627'; for (let k = -1; k <= 1; k += 2) { ctx.beginPath(); ctx.arc(c.x + k * 20, c.y + c.r + 11, 2.5, 0, TAU); ctx.fill(); }
       }
+      // zadní kolejnice (ve stínu) + příčky se šrouby
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#1c2132'; ctx.lineWidth = 6; line(tn.rb); ctx.stroke();
+      ctx.strokeStyle = '#7d89a6'; ctx.lineWidth = 3; line(tn.rb); ctx.stroke();
+      for (const q of tn.ties) {
+        if (q.y < viewTop - 30 || q.y > viewBot + 30) continue;
+        const e = TUNNEL_R * 0.8;
+        ctx.strokeStyle = '#2a3042'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(q.x - q.nx * e, q.y - q.ny * e); ctx.lineTo(q.x + q.nx * e, q.y + q.ny * e); ctx.stroke();
+        ctx.strokeStyle = '#6f7a95'; ctx.lineWidth = 1.6; ctx.stroke();
+      }
+      // vjezd: chromová nálevka z hrdla trychtýře přímo do kolejnic
+      const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+      const ax = tn.ax, ay = tn.ay, top = ay - 34, e = TUNNEL_R * 0.78;
+      const hg = ctx.createLinearGradient(ax - 50, 0, ax + 50, 0);
+      hg.addColorStop(0, '#59647f'); hg.addColorStop(0.25, '#eef2fb'); hg.addColorStop(0.5, '#7d89a6'); hg.addColorStop(0.8, '#e3e8f4'); hg.addColorStop(1, '#4b556e');
+      ctx.fillStyle = 'rgba(6,8,16,0.85)';
+      ctx.beginPath(); ctx.moveTo(ax - 46, top); ctx.lineTo(ax + 46, top); ctx.quadraticCurveTo(ax + e + 4, top + 16, ax + e, ay + 10); ctx.lineTo(ax - e, ay + 10); ctx.quadraticCurveTo(ax - e - 4, top + 16, ax - 46, top); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = hg; ctx.lineWidth = 6;
+      for (const sg of [-1, 1]) { ctx.beginPath(); ctx.moveTo(ax + sg * 46, top); ctx.quadraticCurveTo(ax + sg * (e + 4), top + 16, ax + sg * e, ay + 12); ctx.stroke(); }
+      ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.shadowColor = col; ctx.shadowBlur = 8 + 12 * (tn.flash || pulse);
+      ctx.beginPath(); ctx.ellipse(ax, top, 46, 7, 0, 0, TAU); ctx.stroke(); ctx.shadowBlur = 0;
       return;
     }
     // přední kolejnice (chrom) a běžící světélka
     ctx.lineCap = 'round';
-    ctx.strokeStyle = '#2a3046'; ctx.lineWidth = 5.5; line(tn.ra); ctx.stroke();
-    ctx.strokeStyle = '#dfe6f5'; ctx.lineWidth = 3; line(tn.ra); ctx.stroke();
-    ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.7; ctx.lineWidth = 1.2; line(tn.ra); ctx.stroke(); ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = col;
-    for (let sv = (t * 420) % 60; sv < tn.len; sv += 60) {
+    ctx.save(); ctx.translate(3, 5); ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 6; line(tn.ra); ctx.stroke(); ctx.restore();
+    ctx.strokeStyle = '#1e2333'; ctx.lineWidth = 8; line(tn.ra); ctx.stroke();
+    ctx.strokeStyle = '#aab4ca'; ctx.lineWidth = 5; line(tn.ra); ctx.stroke();
+    ctx.strokeStyle = '#f3f6fd'; ctx.lineWidth = 2.4; line(tn.ra); ctx.stroke();
+    ctx.save(); ctx.translate(-0.8, -1.4); ctx.strokeStyle = '#ffffff'; ctx.globalAlpha = 0.85; ctx.lineWidth = 1; line(tn.ra); ctx.stroke(); ctx.restore();
+    // běžící světla po kolejnici (v loopingu hustěji)
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 8;
+    for (let sv = (t * 420) % 44; sv < tn.len; sv += 44) {
       const q = tunnelAt(tn, sv);
       if (q.y < viewTop || q.y > viewBot) continue;
-      ctx.globalAlpha = 0.8; ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 0.85; ctx.beginPath(); ctx.arc(q.x, q.y, 3.4, 0, TAU); ctx.fill();
     }
+    ctx.shadowBlur = 0;
     ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
-    this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
+    if (tn.apron) this.drawMouth(tn, col, t, tn.flash || 0); else this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
     tn.flash = Math.max(0, (tn.flash || 0) - realDt * 2.5);
   }
 
@@ -2108,6 +2177,18 @@ export class Renderer {
       ctx.restore();
       return;
     }
+    const hf = m.hopFx != null ? race.time - m.hopFx : 9;
+    if (hf >= 0 && hf < 0.55) {
+      // boost po odrazu: zářivá stopa za kuličkou
+      const vx = b.position.x - b.positionPrev.x, vy = b.position.y - b.positionPrev.y, vl = Math.hypot(vx, vy) || 1;
+      const k = 1 - hf / 0.55;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+      for (let i = 1; i <= 3; i++) {
+        ctx.globalAlpha = 0.32 * k / i; ctx.strokeStyle = i === 1 ? '#ffffff' : m.team.color; ctx.lineWidth = r * (1.3 - i * 0.28);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - (vx / vl) * (18 + vl * 9) * i, y - (vy / vl) * (18 + vl * 9) * i); ctx.stroke();
+      }
+      ctx.restore();
+    }
     this.drawMarbleBody(m, x, y, r, pos);
   }
 
@@ -2221,6 +2302,16 @@ export class Renderer {
           });
         }
         if (e.rank === 1) { this.ring(p.x, p.y, '#ffb627', 220); this.shake = 10; }
+      } else if (e.type === 'hop') {
+        // odraz: obláček pod kuličkou a jiskry dozadu
+        for (let i = 0; i < 9; i++) {
+          const a = Math.PI / 2 + (Math.random() - 0.5) * 2.4;
+          this.particles.push({ k: 'smoke', x: e.x - e.dir * 6, y: e.y - 4, vx: Math.cos(a) * 90 - e.dir * 60, vy: -Math.abs(Math.sin(a)) * 50, life: 0.35 + Math.random() * 0.25, s: 4 + Math.random() * 5, color: 'rgba(220,230,255,0.75)' });
+        }
+        for (let i = 0; i < 6; i++) {
+          const a = (e.dir > 0 ? Math.PI : 0) + (Math.random() - 0.5) * 0.9, sp = 180 + Math.random() * 220;
+          this.particles.push({ k: 'spark', x: e.x, y: e.y - 14, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.2 + Math.random() * 0.2, s: 2, color: i % 2 ? '#ffffff' : e.color });
+        }
       } else if (e.type === 'nudge') {
         for (let i = 0; i < 8; i++) {
           const a = Math.random() * TAU;

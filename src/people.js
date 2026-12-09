@@ -1,8 +1,8 @@
 // Kuličky jako lidé: jména, pohlaví, geny, vzhled, vlastnosti, vývoj s věkem.
-// Kulička žije zhruba desetinu lidského života (~8 let). 1 rok kuličky = 3 sezóny po 100 dnech.
+// Kulička žije zhruba desetinu lidského života (~8 let). 1 rok kuličky = 10 sezón po 100 dnech → 1 sezóna ≈ 1 lidský rok.
 
 export const SEASON_DAYS = 100;
-export const YEAR_DAYS = 300;
+export const YEAR_DAYS = 1000;
 
 import { NATIONS, natDev } from './nations.js';
 
@@ -186,7 +186,7 @@ export const g = (m, male, female) => (m.sex === 'm' ? male : female);
 // Každý gen: průměr populace, rozptyl, dědivost. Dítě = mezi průměrem rodičů a průměrem populace + mutace.
 const GENES = {
   budget: [66, 5.5, 0.6, 45, 95], r: [20, 1.9, 0.7, 16, 24], w: [1, 0.14, 0.65, 0.7, 1.35], b: [0.4, 0.08, 0.5, 0.22, 0.62],
-  bloom: [1.25, 0.25, 0.5, 0.75, 1.9], peakEnd: [3.2, 0.25, 0.5, 2.6, 4.2], decline: [0.16, 0.04, 0.4, 0.06, 0.3],
+  bloom: [1.25, 0.25, 0.5, 0.75, 1.9], peakEnd: [3.0, 0.25, 0.5, 2.4, 3.9], decline: [0.2, 0.05, 0.4, 0.08, 0.36],
   consistency: [55, 15, 0.5, 15, 95], life: [8, 1.1, 0.45, 4.5, 11.5],
 };
 function inherit(rng, key, pa, pb) {
@@ -268,7 +268,7 @@ export function maturity(m, age) {
   const ge = m.genes;
   const grow = 1 / (1 + Math.exp(-(age - ge.bloom) / 0.28));
   let d = 0.33 + 0.67 * grow;
-  if (age > ge.peakEnd) d *= Math.max(0.35, 1 - ge.decline * (age - ge.peakEnd) - 0.05 * (age - ge.peakEnd) ** 2);
+  if (age > ge.peakEnd) d *= Math.max(0.35, 1 - ge.decline * (age - ge.peakEnd) - 0.12 * (age - ge.peakEnd) ** 2);
   return d;
 }
 

@@ -115,10 +115,10 @@ return { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight };
 
 __m['people'] = (function () {
 // Kuličky jako lidé: jména, pohlaví, geny, vzhled, vlastnosti, vývoj s věkem.
-// Kulička žije zhruba desetinu lidského života (~8 let). 1 rok kuličky = 3 sezóny po 100 dnech.
+// Kulička žije zhruba desetinu lidského života (~8 let). 1 rok kuličky = 10 sezón po 100 dnech → 1 sezóna ≈ 1 lidský rok.
 
 const SEASON_DAYS = 100;
-const YEAR_DAYS = 300;
+const YEAR_DAYS = 1000;
 
 const { NATIONS, natDev } = __m['nations'];
 // ---------------------------------------------------------------- náhodná jména ze slabik podle země
@@ -301,7 +301,7 @@ const g = (m, male, female) => (m.sex === 'm' ? male : female);
 // Každý gen: průměr populace, rozptyl, dědivost. Dítě = mezi průměrem rodičů a průměrem populace + mutace.
 const GENES = {
   budget: [66, 5.5, 0.6, 45, 95], r: [20, 1.9, 0.7, 16, 24], w: [1, 0.14, 0.65, 0.7, 1.35], b: [0.4, 0.08, 0.5, 0.22, 0.62],
-  bloom: [1.25, 0.25, 0.5, 0.75, 1.9], peakEnd: [3.2, 0.25, 0.5, 2.6, 4.2], decline: [0.16, 0.04, 0.4, 0.06, 0.3],
+  bloom: [1.25, 0.25, 0.5, 0.75, 1.9], peakEnd: [3.0, 0.25, 0.5, 2.4, 3.9], decline: [0.2, 0.05, 0.4, 0.08, 0.36],
   consistency: [55, 15, 0.5, 15, 95], life: [8, 1.1, 0.45, 4.5, 11.5],
 };
 function inherit(rng, key, pa, pb) {
@@ -383,7 +383,7 @@ function maturity(m, age) {
   const ge = m.genes;
   const grow = 1 / (1 + Math.exp(-(age - ge.bloom) / 0.28));
   let d = 0.33 + 0.67 * grow;
-  if (age > ge.peakEnd) d *= Math.max(0.35, 1 - ge.decline * (age - ge.peakEnd) - 0.05 * (age - ge.peakEnd) ** 2);
+  if (age > ge.peakEnd) d *= Math.max(0.35, 1 - ge.decline * (age - ge.peakEnd) - 0.12 * (age - ge.peakEnd) ** 2);
   return d;
 }
 
@@ -1545,6 +1545,16 @@ function makeWire(A, dir, yLb) {
   return { kind: 'wire', hue: 200, ax: A.x, ay: A.y, bx: B.x, by: B.y, odx: -dir, ody: 0.4, pts, len, noEntry: true, loopC: { x: lx + dir * shift / 2, y: cy, r } };
 }
 
+// výjezdová lávka: kulička z trubky / kolejnic dosedne na krátkou rampu a plynule se kutálí dál (ne pád do prázdna)
+function exitApron(b, tn) {
+  const d = Math.sign(tn.odx) || 1;
+  const clampX = (x) => Math.max(L + 80, Math.min(R - 80, x)); // u stěny mezera širší než kulička – žádná kapsa
+  const x0 = clampX(tn.bx - d * 34), x1 = clampX(tn.bx + d * 150);
+  const y0 = tn.by + 34, y1 = tn.by + 34 + Math.abs(x1 - x0) * 0.3;
+  b.line(x0, y0, x1, y1, 16, 'ramp');
+  tn.apron = { x0, y0, x1, y1 };
+}
+
 // ---------------------------------------------------------------- 29. Drátěná rampa (looping)
 function wireRamp(b, rng) {
   const dir = rng.sign();
@@ -1557,8 +1567,9 @@ function wireRamp(b, rng) {
   // čidlo zasahuje i nad hrdlo – kulička čekající v hrdle (zácpa) taky vjede
   tn.sensor = { x0: ax - 46, x1: ax + 46, y0: neckY - 46, y1: neckY + 80 };
   b.wires.push(tn);
+  exitApron(b, tn);
   b.text('🎢 LOOPING', WORLD_W / 2 + dir * 40, neckY - 40, '#9fe3ff');
-  return tn.by + 120;
+  return tn.by + 200;
 }
 
 // ---------------------------------------------------------------- 30. Pinballové jamky (kick-out)
@@ -1664,7 +1675,8 @@ function queue(b, rng) {
   // za bránou: stočená skleněná tuba (šroubovice) – kuličky jí sjedou jedna za druhou a vyjedou do trati
   pen.coil = makeCoil({ x: xb + s * 22, y: pen.gy }, xb - s * 58, yb + 70, s, rng.int(2, 3));
   pen.coil.pen = pen;
-  return pen.coil.by + 110;
+  exitApron(b, pen.coil);
+  return pen.coil.by + 200; // pod lávkou volné místo, ať se nevytvoří kapsa s další sekcí
 }
 
 // ---------------------------------------------------------------- vlastní sekce z editoru
@@ -2193,7 +2205,8 @@ const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
 const DB_NAME = 'marble-world', DB_STORE = 'world';
 const LIVE_KEY = 'marble-live-race';
 const LIVE_RESULT_KEY = 'marble-live-result';
-const WORLD_V = 5;
+const WORLD_V = 6;
+const TS = 300 / YEAR_DAYS; // denní pravděpodobnosti byly laděné na rok o 300 dnech
 const POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 const SEXES = ['m', 'f'];
 const AGE = { kid: 0.6, dorost: 1.2, pro: 1.7 };
@@ -2233,7 +2246,7 @@ const roundOfDay = (d) => (d - 3) / WEEK_DAYS;
 const CUP_DAY = 41;
 const OLY_DAY = 66;
 const CUP_QUAL = 16;
-const isOlyS = (s) => s % 3 === 2; // olympiáda jednou za rok kuliček
+const isOlyS = (s) => s % 4 === 2; // olympiáda jednou za 4 sezóny (≈ 4 lidské roky)
 const TIERS = {
   CUP: { name: 'Světový pohár', icon: '🏆', imp: 1.6, len: 6, fin: 8 },
   OG: { name: 'Olympijské hry', icon: '🏅', imp: 1.9, len: 6, fin: 9 },
@@ -2344,6 +2357,7 @@ function createWorld(seed = 'svet-' + Math.floor(Math.random() * 1e6)) {
 
 function newSeasonState(w) {
   w.cur = { s: seasonOf(w.day), junior: { kid: {}, dorost: {} }, done: [], events: [], relay: null, relayOrder: null, tab: { m: {}, f: {} }, venues: {} };
+  earlyPros(w);
   for (const sx of SEXES) fillLeagues(w, sx);
   updateRanks(w, false);
 }
@@ -2660,7 +2674,7 @@ function simulateRace(w, race, rng) {
     if (race.home && m.nat === race.home) sc += 1.2; // domácí publikum
     for (const it of seq) {
       if (typeof it !== 'object') continue;
-      if (it.type === 'sieve') sc += P.r * 2 < it.thr * 2 ? 5 : -2;
+      if (it.type === 'sieve') sc += P.r * 2 < it.thr * 2 ? 3 : -1; // malé zkratkou, velké oklikou – ale s větší setrvačností
       if (it.type === 'scale') { const heavy = P.w >= it.thr; sc += it.trap ? (heavy ? -6 : 3) : (heavy ? 5 : -1); }
     }
     // akvárium: hustá (těžká a malá) kulička klesá vodou rychleji
@@ -2731,7 +2745,7 @@ function life(w, rng) {
   // úmrtí
   for (const m of alive(w)) {
     const age = ageOf(m, day);
-    if (age >= m.genes.life || rng.chance(0.000012)) {
+    if (age >= m.genes.life || rng.chance(0.000012 * TS)) {
       m.died = day;
       const notable = m.titles.length || titleCount(m) >= 5;
       event(m, w, `✝ ${g(m, 'Zemřel', 'Zemřela')} ve věku ${age.toFixed(1)} let.`);
@@ -2746,7 +2760,7 @@ function life(w, rng) {
   const singles = all.filter((m) => !m.spouse && (() => { const a = ageOf(m, day); return a >= 1.9 && a <= 4.6; })());
   const men = singles.filter((m) => m.sex === 'm'), women = singles.filter((m) => m.sex === 'f');
   for (const a of men) {
-    if (!rng.chance(1 / 140) || !women.length) continue;
+    if (!rng.chance(TS / 140) || !women.length) continue;
     let best = null, bs = -1e9;
     for (let k = 0; k < 10; k++) {
       const b = rng.pick(women);
@@ -2776,7 +2790,7 @@ function life(w, rng) {
     const father = w.marbles[mother.spouse];
     if (!father) continue;
     const loc = clamp((target(mother.nat) / Math.max(1, cnt[mother.nat] || 0)) ** 1.2, 0.3, 3);
-    if (!rng.chance(0.0042 * glob * loc)) continue;
+    if (!rng.chance(0.0042 * TS * glob * loc)) continue;
     const twins = rng.chance(0.03) ? 2 : 1;
     for (let t = 0; t < twins; t++) {
       const nat = father.nat === mother.nat ? father.nat : rng.pick([father.nat, mother.nat]);
@@ -2793,7 +2807,7 @@ function life(w, rng) {
   // noví sportovci bez sportovních rodičů (hlavně země, kde jich je málo) – občas i exotické země
   for (const n of NATION_IDS) {
     const T = target(n), c = cnt[n] || 0;
-    const p = c < T * 0.6 ? 0.004 * (T * 0.6 - c) : T < 3 ? 0.0006 : 0;
+    const p = (c < T * 0.6 ? 0.004 * (T * 0.6 - c) : T < 3 ? 0.0006 : 0) * TS;
     if (p && rng.chance(Math.min(0.5, p))) {
       const kid = makeMarble(rng, { id: w.nextId++, born: day, nat: n, used: w.used });
       w.marbles[kid.id] = kid;
@@ -2824,6 +2838,23 @@ function academy(w, m, rng) {
   event(m, w, `✈ ${g(m, 'Odešel', 'Odešla')} trénovat do akademie v zemi ${natName(host)}.`);
   if (potOvr(m) >= 74) news(w, `✈ Velký talent z exotické země: ${link(m)} (${natName(m.nat)}) ${g(m, 'odešel', 'odešla')} do akademie v zemi ${natName(host)}.`, 'talent', [m.id]);
 }
+
+// talentovaný dorost může do kvalifikace už od 14 let (věk 1,4), když na to má výkonnost
+function earlyPros(w) {
+  const day = w.day, s = seasonOf(day);
+  for (const sx of SEXES) {
+    const q = alive(w).filter((m) => m.status === 'pro' && m.sex === sx && m.lg === QUAL).map((m) => ovr(m, day)).sort((a, b) => b - a);
+    if (q.length < 8) continue;
+    const thr = q[Math.floor(q.length * 0.5)]; // aspoň jako lepší polovina kvalifikace
+    for (const m of alive(w)) {
+      if (m.status !== 'dorost' || m.sex !== sx || ageOf(m, day) < 1.4) continue;
+      if (ovr(m, day) < thr) continue;
+      turnPro(w, m, s);
+      if (potOvr(m) >= 72) news(w, `🌠 Zázračné dítě: ${link(m)} (${natName(m.nat)}) jde mezi profesionály už ve ${humanYears(m, day)} letech.`, 'talent', [m.id]);
+    }
+  }
+}
+const humanYears = (m, day) => Math.round(ageOf(m, day) * 10);
 
 function turnPro(w, m, s) {
   m.status = 'pro'; m.proSince = s; m.lg = QUAL;
@@ -3024,18 +3055,33 @@ function endSeason(w, rng) {
 
   // sezónní záznamy, konce kariér – ještě před postupy, aby se uvolněná místa obsadila poctivě
   let quiet = 0;
+  const lgCand = {};
   for (const m of alive(w)) {
     const age = ageOf(m, day);
     const o = ovr(m, day);
     m.ovrHist.push([s, o]);
-    if (m.ovrHist.length > 16) m.ovrHist.shift();
+    if (m.ovrHist.length > 40) m.ovrHist.shift();
     if (m.status !== 'pro') continue;
     (m.rankHist ||= []).push([s, m.rank]);
-    if (m.rankHist.length > 16) m.rankHist.shift();
+    if (m.rankHist.length > 40) m.rankHist.shift();
+    const over = age - m.genes.peakEnd;
+    if (m.lg && m.lg <= LEAGUES) {
+      // ligová kulička končí jen výjimečně – z jedné ligy za sezónu většinou nikdo nebo jedna, nanejvýš dvě
+      const p = over > 1.1 || age > 4.6 ? 0.9 : 0.01 + Math.max(0, over - 0.3) * 0.3;
+      (lgCand[m.sex + m.lg] ||= []).push([m, p]);
+      continue;
+    }
+    // kvalifikace: konec hlavně po vrcholu kariéry, slabší občas skončí i dřív
     const r = m.rank || 9999;
-    // kdo jezdí profesionální ligu, končí méně často (má smlouvu a důvod pokračovat)
-    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.2 : 0) : 0.06 + (age - 3) * 0.28 + (r > 120 ? 0.18 : 0) - (r <= 16 ? 0.1 : 0) - (m.lg && m.lg <= LEAGUES ? 0.1 : 0);
-    if (age > m.genes.peakEnd + 1.1 || age > 4.7 || rng.chance(clamp(p, 0, 1))) { if (!retire(w, m)) quiet++; }
+    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.06 : 0.004) : 0.02 + Math.max(0, over + 0.2) * 0.12 + (r > 120 ? 0.05 : 0);
+    if (over > 0.8 || age > 4.4 || rng.chance(clamp(p, 0, 1))) { if (!retire(w, m)) quiet++; }
+  }
+  for (const list of Object.values(lgCand)) {
+    let n = 0;
+    for (const [m, p] of list.sort((a, b) => b[1] - a[1])) {
+      if (n >= 2) break;
+      if (rng.chance(n === 0 ? p : p * 0.3)) { n++; if (!retire(w, m)) quiet++; }
+    }
   }
   if (quiet) news(w, `👋 Kariéru ukončilo dalších ${quiet} kuliček.`);
 
@@ -3133,8 +3179,24 @@ async function loadWorld() {
     const db = await openDb();
     const w = await new Promise((res, rej) => { const rq = db.transaction(DB_STORE).objectStore(DB_STORE).get('main'); rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error); });
     db.close();
+    if (w && w.v === 5) migrate5(w);
     return w && w.v === WORLD_V ? w : null;
   } catch (e) { console.warn('load failed', e); return null; }
+}
+// v5 → v6: rok kuličky má 10 sezón místo 3 – věky se zachovají, dny narození se přepočítají
+function migrate5(w) {
+  const k = YEAR_DAYS / 300, day = w.day;
+  for (const m of Object.values(w.marbles)) {
+    const nb = Math.round(day - (day - m.born) * k);
+    if (m.firstWin != null) m.firstWin = Math.round(nb + (m.firstWin - m.born) * k);
+    m.born = nb;
+  }
+  for (const m of w.dead) {
+    const nb = Math.round(m.died - (m.died - m.born) * k);
+    if (m.firstWin != null) m.firstWin = Math.round(nb + (m.firstWin - m.born) * k);
+    m.born = nb;
+  }
+  w.v = 6;
 }
 async function deleteWorld() {
   try { const db = await openDb(); await new Promise((res) => { const tx = db.transaction(DB_STORE, 'readwrite'); tx.objectStore(DB_STORE).delete('main'); tx.oncomplete = res; }); db.close(); } catch { /* nic */ }
@@ -3434,7 +3496,7 @@ function showWelcome() {
   $('content').innerHTML = `<div class="welcome">
     <h1>🌍 Svět kuliček</h1>
     <p>Kuličky se tu rodí, vyrůstají, závodí od žáků přes dorost až mezi profesionály, stárnou a umírají.
-    Kulička žije zhruba desetinu lidského života (~8 let), jeden její rok má 3 sezóny po 100 dnech.</p>
+    Kulička žije zhruba desetinu lidského života (~8 let); <b>jedna sezóna (100 dní) odpovídá zhruba jednomu lidskému roku</b>, takže kariéra trvá desítky sezón. Talenty smějí do kvalifikace už ve 14 letech.</p>
     <p>Profesionálové jezdí <b>ligy jako jednotlivci</b>: <b>1. až 5. liga</b> po 16 kuličkách, pod nimi otevřená <b>kvalifikace</b>.
     Sezóna má 20 kol, na konci <b>3 nejlepší postupují a 3 nejhorší sestupují</b> – a kdo spadne, jezdí příští sezónu opravdu níž.
     Z 5. ligy padá celá spodní polovina do amatérské kvalifikace: <b>okresní přebor → krajský přebor → republikové finále</b>, odkud 8 nejlepších postoupí do 5. ligy. Žádné přeskakování. Uprostřed sezóny se jede <b>Světový pohár</b> pro všechny ligy.
@@ -3442,7 +3504,7 @@ function showWelcome() {
     Ve světě je ${NATION_IDS.length} zemí – kolik mají kuliček a jak dobře je trénují, záleží na počtu obyvatel a sportovní kultuře.</p>
     <p>Kterýkoli závod si můžeš pustit <b>naživo ve fyzice</b> – třeba jen kola 1. ligy.</p>
     <label>Seed světa <input id="worldSeed" placeholder="náhodný" size="16"></label>
-    <label>Historie před startem <select id="preYears"><option value="0">žádná</option><option value="5">5 let</option><option value="15">15 let</option><option value="30" selected>30 let</option><option value="50">50 let</option><option value="100">100 let</option></select></label>
+    <label>Historie před startem <select id="preYears"><option value="0">žádná</option><option value="1">10 sezón</option><option value="2.5" selected>25 sezón</option><option value="5">50 sezón</option><option value="10">100 sezón</option></select></label>
     <button class="primary big" id="createBtn">🌱 Stvořit svět</button>
     <div id="progress" class="muted"></div></div>`;
   $('createBtn').onclick = async () => {
@@ -3451,12 +3513,12 @@ function showWelcome() {
     const years = +$('preYears').value;
     if (years) {
       $('createBtn').disabled = true;
-      const target = years * YEAR_DAYS, t0 = performance.now();
+      const target = Math.round(years * YEAR_DAYS), t0 = performance.now();
       while (w.day < target) {
         const until = performance.now() + 120;
         while (w.day < target && performance.now() < until) runDay(w);
         const done = w.day / target, el = (performance.now() - t0) / 1000;
-        $('progress').innerHTML = `Plyne čas… rok <b>${Math.floor(w.day / YEAR_DAYS) + 1}</b> z ${years} · ${dateStr(w.day)} · ${Math.round(done * 100)} %<br>žije ${alive(w).length} kuliček, v archivu ${w.dead.length} · zbývá asi ${Math.round(el / done - el)} s`;
+        $('progress').innerHTML = `Plyne čas… sezóna <b>${seasonOf(w.day)}</b> z ${Math.round(years * 10)} · ${dateStr(w.day)} · ${Math.round(done * 100)} %<br>žije ${alive(w).length} kuliček, v archivu ${w.dead.length} · zbývá asi ${Math.round(el / done - el)} s`;
         await new Promise((r) => setTimeout(r, 0));
       }
     }
@@ -3497,7 +3559,7 @@ function render() {
   if (!w) return;
   const d = dayInSeason(w.day);
   const rnd = isLeagueDay(d) ? `<b class="hot">${roundOfDay(d) + 1}. kolo lig</b>` : `další kolo za ${nextLeagueDay() ? nextLeagueDay() - d : '–'} d.`;
-  $('date').innerHTML = `Sezóna <b>${seasonOf(w.day)}</b> · den <b>${d}</b>/${SEASON_DAYS} <span class="muted">· ${rnd} · rok ${Math.floor(w.day / YEAR_DAYS) + 1}</span>`;
+  $('date').innerHTML = `Sezóna <b>${seasonOf(w.day)}</b> · den <b>${d}</b>/${SEASON_DAYS} <span class="muted">· ${rnd} </span>`;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   const fn = { home, today, leagues, season, nations, marbles, history, records }[tab] || home;
   const sc = $('content').scrollTop;
@@ -3763,7 +3825,7 @@ function season() {
     <table class="t cal"><tr><th class="n">Kolo</th><th></th><th>Místo</th><th>♂ Vítěz</th><th>♀ Vítězka</th></tr>${rows}</table></section>
     <section><h3>Poháry a reprezentace</h3><table class="t">
       ${evRow('CUP', CUP_DAY, 'Světový pohár')}
-      ${isOlyS(s) ? evRow('OG', OLY_DAY, 'Olympijské hry') : `<tr><td colspan="3" class="muted">🏅 Olympiáda je jednou za rok kuliček – příště v sezóně ${[1, 2, 3].map((q) => s + q).find(isOlyS)}.</td></tr>`}
+      ${isOlyS(s) ? evRow('OG', OLY_DAY, 'Olympijské hry') : `<tr><td colspan="3" class="muted">🏅 Olympiáda je jednou za 4 sezóny – příště v sezóně ${[1, 2, 3, 4].map((q) => s + q).find(isOlyS)}.</td></tr>`}
       <tr><td>🏃 <b>Smíšená štafeta národů</b><br><span class="muted small">${RELAY_DAY}. den · 8 nejlepších zemí, 2 muži + 2 ženy</span></td><td colspan="2">${w.cur.relay ? `🥇 ${flag(w.cur.relay)} ${NATIONS[w.cur.relay].name}` : ''}</td></tr></table>
       <p class="muted">Světový pohár: všech 80 kuliček z lig + ${CUP_QUAL} nejlepších z kvalifikace, vyřazovací rozjížďky po 8, postupují první čtyři. Tady se rodí senzace – kulička z nižší ligy může vyřadit mistra.
       Olympiáda: nejlepší podle lig, nejvýš 2 kuličky za zemi.</p>

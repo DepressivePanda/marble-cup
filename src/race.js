@@ -11,7 +11,13 @@ const STUCK_TIME = 7;                  // s bez pokroku = šťouchnutí
 const DNF_AFTER_WINNER = 60;
 const MAX_RACE_TIME = 900;
 const SWAP_MARGIN = 40;                // px – hystereze, ať pořadí nebliká
-const V_SOFT = 3.2;                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
+// vyrovnání velikosti: velká kulička se v překážkách častěji zasekne a nevejde do zkratek,
+// takže má menší odpor a silnější tah (setrvačnost), malá naopak
+const sizeDrag = (r) => (MARBLE_R / r) ** 1.6;
+const sizePush = (r) => (r / MARBLE_R) ** 1.8;
+const sizeCap = (r) => (r / MARBLE_R) ** 0.7 * (1 + Math.max(0, r - 21) * 0.035);
+const V_SOFT = 3.2;
+const NO_HOP = new Set(['queue', 'relay', 'tank', 'tower', 'serpentine', 'sieve', 'scale', 'switcher', 'threeWay', 'split', 'drum', 'blackhole', 'portals', 'saucers']);                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
 const PENALTY = 3;                     // s – trest za předčasný start
 const gauss = (rng) => { let u = 0; for (let i = 0; i < 6; i++) u += rng.next(); return (u - 3) / 1.22; };
 
@@ -82,7 +88,7 @@ export class Race {
       const body = Bodies.circle(s.x, s.y, r, {
         // tření 0: Matter.js jinak valení kuliček nesmyslně brzdí (rotace se dopočítává vizuálně)
         restitution: src.bounce ?? 0.4, friction: 0, frictionStatic: 0,
-        frictionAir: perf ? 0.0012 * (1.35 - 0.7 * perf.speed) : 0.0012,
+        frictionAir: (perf ? 0.0012 * (1.35 - 0.7 * perf.speed) : 0.0012) * sizeDrag(r),
         density: 0.004 * weight * (MARBLE_R / r) ** 2, label: 'marble',
         ...(this.ghost ? { collisionFilter: { group: -7 } } : {}),
       });
@@ -91,7 +97,7 @@ export class Race {
         team, body, r, weight, perf, roll: rng.range(0, Math.PI * 2), best: s.y, lastProgress: 0,
         finished: false, finishTime: null, rank: null, trail: [], nudges: 0, pens: new Set(), waiting: false,
         leg, legIdx: 0, slot: i, lane: slot.lane, holdPos: { x: s.x, y: s.y }, held: true, onGrid: true, pv: s.y,
-        hopPh: rng.range(0, 6.28), score: 0,
+        hopPh: rng.range(0, 6.28), score: 0, hopAt: rng.range(2.5, 6), hops: 0,
       };
       // reakce na zhasnutí světel; odvážné kuličky riskují – kdo vyrazí před zhasnutím, startuje z boxu.
       // Zkušenost (0–1, počet odjetých závodů) chyby zmenšuje.
@@ -601,10 +607,12 @@ export class Race {
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
       if (m.perf && !m.finished && !m.waiting && !m.trapped && !m.held && !m.captured && !m.tunnel && !m.penHold) this.propel(m, vx, vy, v);
+      if (!this.qual && this.time >= m.hopAt) this.hop(m, vx, vy, v);
       if (m.onGrid && b.position.y > this.track.grid.exitY) m.onGrid = false;
-      if (v > V_SOFT && !(m.kickUntil > this.time)) {
-        // měkký strop rychlosti: kuličky nepadají střemhlav, déle zůstanou v záběru
-        const nv = V_SOFT + (v - V_SOFT) * 0.94, k = nv / v;
+      const vs = V_SOFT * sizeCap(m.r);
+      if (v > vs && !(m.kickUntil > this.time)) {
+        // měkký strop rychlosti: kuličky nepadají střemhlav, déle zůstanou v záběru (velká kulička má větší setrvačnost)
+        const nv = vs + (v - vs) * 0.94, k = nv / v;
         b.positionPrev.x = b.position.x - vx * k;
         b.positionPrev.y = b.position.y - vy * k;
       } else if (v > MAX_STEP_DIST) {
@@ -673,16 +681,38 @@ export class Race {
     m.r = r; m.weight = leg.weight ?? 1; m.perf = leg.perf || null;
     Body.setDensity(m.body, 0.004 * m.weight * (MARBLE_R / r) ** 2);
     m.body.restitution = leg.bounce ?? 0.4;
-    m.body.frictionAir = m.perf ? 0.0012 * (1.35 - 0.7 * m.perf.speed) : 0.0012;
+    m.body.frictionAir = (m.perf ? 0.0012 * (1.35 - 0.7 * m.perf.speed) : 0.0012) * sizeDrag(r);
     m.legStart = this.time;
     this.feed.push({ type: 'handoff', marble: m, from: prev, to: leg, leg: m.legIdx + 1, of: legs.length });
+  }
+
+  // Skok s boostem: zhruba jednou za 5 s se kulička, která se valí po rampě, odrazí a vystřelí dopředu
+  hop(m, vx, vy, v) {
+    const b = m.body;
+    if (m.finished || m.dnf || m.waiting || m.trapped || m.held || m.captured || m.tunnel || m.penHold || m.onGrid || m.pit || m.air || m.saucer) { m.hopAt = this.time + 0.5; return; }
+    // jen na zemi: valí se a skoro nepadá
+    if (Math.abs(vy) > 0.55 || v < 0.45) { m.hopAt = this.time + 0.1; return; }
+    // ne ve frontách, úzkých trubkách, akváriu a sítech (skok by kuličku vyhodil mimo dráhu)
+    const y = b.position.y;
+    const sec = this.track.sections.find((q) => y >= q.y0 && y < q.y1);
+    if (!sec || NO_HOP.has(sec.key) || sec.narrow || this.track.pens.some((p) => y > p.y0 - 120 && y < p.y1 + 260)) { m.hopAt = this.time + 0.4; return; }
+    const acc = m.perf ? m.perf.accel : 0.6;
+    const dir = Math.abs(vx) > 0.05 ? Math.sign(vx) : this.rng.chance(0.5) ? 1 : -1;
+    const boost = 0.9 + 0.9 * acc + this.rng.range(0, 0.4);
+    const jump = 1.45 + this.rng.range(0, 0.55);
+    b.positionPrev.x = b.position.x - (vx + dir * boost);
+    b.positionPrev.y = b.position.y - (vy - jump);
+    m.kickUntil = this.time + 0.45;
+    m.hopFx = this.time; m.hopDir = dir; m.hops++;
+    m.hopAt = this.time + this.rng.range(4, 6) - 0.8 * acc;
+    this.events.push({ type: 'hop', x: b.position.x, y: b.position.y + m.r, dir, color: m.team.color });
   }
 
   // Výkon kuličky: zrychlení (tah ve směru pohybu) slábne s únavou podle výdrže
   propel(m, vx, vy, v) {
     const p = m.perf;
     const fatigue = Math.max(0, Math.min(1, (this.time - (m.legStart || 0)) / (70 + 140 * p.stamina)));
-    const k = 0.05 * p.accel * (1 - 0.55 * fatigue) * (v < 2.5 ? 1 : 0.35);
+    const k = 0.05 * p.accel * (1 - 0.55 * fatigue) * (v < 2.5 ? 1 : 0.35) * sizePush(m.r);
     if (k <= 0 || v < 0.05) return;
     const f = m.body.mass * 0.001 * k;
     Body.applyForce(m.body, m.body.position, { x: (vx / v) * f, y: (vy / v) * f });

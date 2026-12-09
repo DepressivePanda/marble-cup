@@ -1088,6 +1088,16 @@ function makeWire(A, dir, yLb) {
   return { kind: 'wire', hue: 200, ax: A.x, ay: A.y, bx: B.x, by: B.y, odx: -dir, ody: 0.4, pts, len, noEntry: true, loopC: { x: lx + dir * shift / 2, y: cy, r } };
 }
 
+// výjezdová lávka: kulička z trubky / kolejnic dosedne na krátkou rampu a plynule se kutálí dál (ne pád do prázdna)
+function exitApron(b, tn) {
+  const d = Math.sign(tn.odx) || 1;
+  const clampX = (x) => Math.max(L + 80, Math.min(R - 80, x)); // u stěny mezera širší než kulička – žádná kapsa
+  const x0 = clampX(tn.bx - d * 34), x1 = clampX(tn.bx + d * 150);
+  const y0 = tn.by + 34, y1 = tn.by + 34 + Math.abs(x1 - x0) * 0.3;
+  b.line(x0, y0, x1, y1, 16, 'ramp');
+  tn.apron = { x0, y0, x1, y1 };
+}
+
 // ---------------------------------------------------------------- 29. Drátěná rampa (looping)
 function wireRamp(b, rng) {
   const dir = rng.sign();
@@ -1100,8 +1110,9 @@ function wireRamp(b, rng) {
   // čidlo zasahuje i nad hrdlo – kulička čekající v hrdle (zácpa) taky vjede
   tn.sensor = { x0: ax - 46, x1: ax + 46, y0: neckY - 46, y1: neckY + 80 };
   b.wires.push(tn);
+  exitApron(b, tn);
   b.text('🎢 LOOPING', WORLD_W / 2 + dir * 40, neckY - 40, '#9fe3ff');
-  return tn.by + 120;
+  return tn.by + 200;
 }
 
 // ---------------------------------------------------------------- 30. Pinballové jamky (kick-out)
@@ -1207,7 +1218,8 @@ function queue(b, rng) {
   // za bránou: stočená skleněná tuba (šroubovice) – kuličky jí sjedou jedna za druhou a vyjedou do trati
   pen.coil = makeCoil({ x: xb + s * 22, y: pen.gy }, xb - s * 58, yb + 70, s, rng.int(2, 3));
   pen.coil.pen = pen;
-  return pen.coil.by + 110;
+  exitApron(b, pen.coil);
+  return pen.coil.by + 200; // pod lávkou volné místo, ať se nevytvoří kapsa s další sekcí
 }
 
 // ---------------------------------------------------------------- vlastní sekce z editoru
