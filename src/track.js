@@ -109,6 +109,7 @@ function addSpinner(b, rng, cx, y, radius, cross, w) {
   const parts = [Bodies.rectangle(cx, y, radius * 2, t, { chamfer: { radius: 7 } })];
   if (cross) parts.push(Bodies.rectangle(cx, y, t, radius * 2, { chamfer: { radius: 7 } }));
   const body = b.compound(parts, 'spinner');
+  body.deco = { type: 'spinner', r: radius, cross, w };
   b.circle(cx, y, 15, 'hub');
   const a0 = rng.range(0, Math.PI);
   b.kinematic.push({ body, update: (tt) => Body.setAngle(body, a0 + w * tt, true) });
@@ -120,6 +121,7 @@ function addSeesaw(b, rng, cx, cy, len) {
     chamfer: { radius: 7 }, density: 0.006, frictionAir: 0.03, friction: 0.08, angle: rng.range(-0.2, 0.2),
   });
   plank.kind = 'seesaw';
+  plank.deco = { type: 'seesaw', cx, cy, len };
   b.dynamic.push(plank);
   b.constraints.push(Constraint.create({ pointA: { x: cx, y: cy }, bodyB: plank, pointB: { x: 0, y: 0 }, stiffness: 1, length: 0 }));
   b.circle(cx, cy, 9, 'hub', { collisionFilter: { mask: 0 } });
@@ -287,6 +289,7 @@ function paddleWheel(b, rng) {
   parts.push(Bodies.circle(cx, cy, 26));
   const wheel = b.compound(parts, 'spinner');
   const w = rng.sign() * rng.range(0.8, 1.4);
+  wheel.deco = { type: 'wheel', r: rw, n, w };
   b.kinematic.push({ body: wheel, update: (tt) => Body.setAngle(wheel, w * tt, true) });
   return cy + rw + 130;
 }
@@ -347,6 +350,7 @@ function pendulums(b, rng) {
       Bodies.circle(px, headY, headR),
     ], 'pendulum');
     body.restitution = 0.6;
+    body.deco = { type: 'pendulum', px, py, Lp, headR };
     // amplituda > 1 rad: v krajních polohách se kladivo zvedne nad kuličky a pustí je dál
     const A = rng.range(1.05, 1.3), w = rng.range(1.5, 2.1), ph = rng.range(0, Math.PI * 2);
     b.pivot(body, px, py, (t) => A * Math.sin(w * t + ph));
@@ -657,6 +661,7 @@ function flippers(b, rng) {
       const px = s < 0 ? pxL : pxR;
       const body = Bodies.rectangle(px - (s * len) / 2, py, len, 18, { isStatic: true, chamfer: { radius: 8 }, restitution: 0.35 });
       b.add(body, 'flipper');
+      body.deco = { type: 'flipper', px, py, len, s };
       const P = rng.range(1.4, 2.8), off = rng.range(0, P);
       // levá páka: klid = špička dolů ke středu, úder = nahoru
       b.pivot(body, px, py, (tt) => -s * (rest - swing * timedOpen(tt, P, 0.22, off, 0.06)));
@@ -879,7 +884,9 @@ export function tunnelAt(tn, s) {
   for (let i = 1; i < p.length; i++) {
     if (p[i].s >= s) {
       const f = (s - p[i - 1].s) / Math.max(1e-6, p[i].s - p[i - 1].s);
-      return { x: p[i - 1].x + (p[i].x - p[i - 1].x) * f, y: p[i - 1].y + (p[i].y - p[i - 1].y) * f };
+      const q = { x: p[i - 1].x + (p[i].x - p[i - 1].x) * f, y: p[i - 1].y + (p[i].y - p[i - 1].y) * f };
+      if (p[i].dep != null) q.dep = (p[i - 1].dep ?? p[i].dep) + (p[i].dep - (p[i - 1].dep ?? p[i].dep)) * f;
+      return q;
     }
   }
   const l = p[p.length - 1];
@@ -1043,7 +1050,7 @@ function cubicInto(pts, p0, c1, c2, p1, n) {
 }
 // šroubovice za frontou: elipsy klesající dolů (jako stočená trubka viděná z boku), výjezd směrem do trati
 export function makeCoil(A, hx, hy, s, turns = 2) {
-  const rx = 58, ry = 24, drop = 46;
+  const rx = 62, ry = 30, drop = 66;
   const pts = [{ x: A.x, y: A.y }];
   const a0 = s > 0 ? 0 : Math.PI;                       // začátek na vnější straně (u brány)
   const start = { x: hx + rx * Math.cos(a0), y: hy };
@@ -1051,7 +1058,7 @@ export function makeCoil(A, hx, hy, s, turns = 2) {
   const N = Math.round(turns * 28), dir = s > 0 ? 1 : -1;  // vnější strana → dolů pod osu → vnitřní…
   for (let i = 1; i <= N; i++) {
     const f = i / N, a = a0 + dir * f * turns * Math.PI * 2;
-    pts.push({ x: hx + rx * Math.cos(a), y: hy + ry * Math.sin(a) + drop * turns * f, front: Math.sin(a) > 0 });
+    pts.push({ x: hx + rx * Math.cos(a), y: hy + ry * Math.sin(a) + drop * turns * f, front: Math.sin(a) > 0, dep: Math.sin(a) });
   }
   const e = pts[pts.length - 1];
   const B = { x: hx - s * 190, y: e.y + 120 };

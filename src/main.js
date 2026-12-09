@@ -296,7 +296,7 @@ function buildStandings(teams) {
   rows = new Map();
   teams.forEach((team) => {
     const el = document.createElement('div');
-    el.className = 'row';
+    el.className = 'row' + (isFav(team.id) ? ' fav' : '');
     el.dataset.team = team.id;
     el.innerHTML = `<span class="pos"></span><img class="flag" src="${flags[team.id]}"><span class="name">${team.name}</span><span class="delta"></span><span class="info"></span><button class="star${isFav(team.id) ? ' on' : ''}" title="Oblíbený jezdec">${isFav(team.id) ? '★' : '☆'}</button>`;
     box.appendChild(el);
@@ -382,13 +382,15 @@ $('standings').addEventListener('click', (e) => {
 const FAV_KEY = 'marble-favs', FAV_AUTO_KEY = 'marble-fav-auto', WATCH_QUAL_KEY = 'marble-watch-qual';
 let favs = (() => { try { return JSON.parse(localStorage.getItem(FAV_KEY)) || []; } catch { return []; } })();
 const isFav = (id) => favs.includes(id);
+renderer.favs = new Set(favs);
 const teamById = (id) => RACERS.find((t) => t.id === id);
 const favsInRace = () => favs.map(teamById).filter(Boolean);
 function toggleFav(id) {
   favs = isFav(id) ? favs.filter((f) => f !== id) : favs.concat(id);
   localStorage.setItem(FAV_KEY, JSON.stringify(favs));
   const r = rows.get(id);
-  if (r) { const b = r.el.querySelector('.star'); b.classList.toggle('on', isFav(id)); b.textContent = isFav(id) ? '★' : '☆'; }
+  if (r) { const b = r.el.querySelector('.star'); b.classList.toggle('on', isFav(id)); b.textContent = isFav(id) ? '★' : '☆'; r.el.classList.toggle('fav', isFav(id)); }
+  renderer.favs = new Set(favs);
   renderFavBar();
 }
 // vpravo nahoře (nad tratí a startovkou): kamera + oblíbení
@@ -598,13 +600,13 @@ function showResults() {
   const list = race.standings();
   const winnerT = race.finishOrder[0]?.finishTime;
   const medals = ['🥇', '🥈', '🥉'];
-  const rows = list.map((m, i) => `<tr class="${isFav(m.team.id) ? 'fav' : ''}"><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
-    <td class="muted">z ${m.slot + 1}.${startTag(m)}</td><td class="muted">🎯 ${m.score.toLocaleString('cs')}</td>
+  const rows = list.map((m, i) => `<tr class="${isFav(m.team.id) ? 'fav' : ''}"><td>${medals[i] || i + 1 + '.'}</td><td>${favMark(m)}<img class="flag" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
+    <td class="muted">z ${m.slot + 1}.${startTag(m)}</td><td class="muted" title="Pinballové body za styl – do šampionátu se nepočítají">🎯 ${m.score.toLocaleString('cs')}</td>
     <td class="num">${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td>
     <td class="num">${m.finished ? '+' + (POINTS[i] || 0) : '0'} b.</td></tr>`).join('');
   const star = list.slice().sort((a, b) => b.score - a.score)[0];
   showBox(`<h2>🏁 Vítěz: ${esc(list[0].team.name)}</h2>
-    <div class="podium">${esc(race.map.name)} · seed ${esc(race.seed)}${star && star.score ? `<br>🎯 Cena za styl: <b>${esc(star.team.name)}</b> – ${star.score.toLocaleString('cs')} b.` : ''}</div>
+    <div class="podium">${esc(race.map.name)} · seed ${esc(race.seed)} · <span class="muted">do šampionátu ${POINTS.join('-')}</span>${star && star.score ? `<br>🎯 Cena za styl: <b>${esc(star.team.name)}</b> – ${star.score.toLocaleString('cs')} 🎯` : ''}${favSummary(list)}</div>
     <div class="tbl"><table>${rows}</table></div>`,
     `<button class="primary" id="nextRace">▶ Další závod</button><button id="replayRace">↻ Stejný seed znovu</button><button id="closeResults">Zavřít</button>`);
   $('nextRace').focus();
@@ -621,11 +623,16 @@ function showLiveResults() {
     raceId: live.raceId, day: live.day, order: list.map((m) => m.team.wid), times: list.map((m) => (m.finished ? +m.finishTime.toFixed(2) : null)),
   }));
   const medals = ['🥇', '🥈', '🥉'];
-  const rows = list.map((m, i) => `<tr class="${isFav(m.team.id) ? 'fav' : ''}"><td>${medals[i] || i + 1 + '.'}</td><td><img class="flag" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
+  const sc = live.scoring || { kind: 'pts', pts: POINTS };
+  // svět zapisuje pořadí včetně DNF (dojeté seřazené časem, pak ostatní) – body tedy patří i neodjetým pozicím
+  const award = (i) => sc.kind === 'pts' ? `+${sc.pts[i] ?? 0} b.`
+    : sc.kind === 'advance' ? (i < sc.n ? '<span class="adv">✅ postup</span>' : '<span class="out">vypadává</span>')
+      : (medals[i] || '–');
+  const rows = list.map((m, i) => `<tr class="${isFav(m.team.id) ? 'fav' : ''}"><td>${medals[i] || i + 1 + '.'}</td><td>${favMark(m)}<img class="flag" src="${flags[m.team.id]}"> ${esc(m.team.name)}</td>
     <td class="muted">z ${m.slot + 1}.${startTag(m)}</td>
-    <td class="num">${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td><td class="num">+${POINTS[i] || 0} b.</td></tr>`).join('');
+    <td class="num">${m.finished ? (i === 0 ? fmtTime(m.finishTime) : '+' + (m.finishTime - winnerT).toFixed(2) + ' s') : 'DNF'}</td><td class="num">${award(i)}</td></tr>`).join('');
   showBox(`<h2>🏁 ${list[0].team.legs ? 'Štafetu vyhrává' : 'Vítězí'}: ${esc(list[0].team.name)}</h2>
-    <div class="podium">${esc(live.title)} · 📍 ${esc(live.venue)}</div>
+    <div class="podium">${esc(live.title)} · 📍 ${esc(live.venue)}${sc.label ? ` · <span class="muted">${esc(sc.label)}</span>` : ''}${favSummary(list)}</div>
     <div class="tbl"><table>${rows}</table></div>`,
     `<button class="primary" id="backWorld">🌍 Zapsat výsledek a zpět do světa</button><button id="closeResults">Zavřít</button>`);
   $('backWorld').focus();
@@ -636,6 +643,11 @@ function showLiveResults() {
 // po konci závodu už se komentují jen nové události v cíli (žádné další)
 function processFeedDrop() { race.feed = race.feed.filter((e) => e.type === 'finish' || e.type === 'end'); }
 
+const favMark = (m) => (isFav(m.team.id) ? '<span class="favstar">★</span>' : '');
+const favSummary = (list) => {
+  const f = list.map((m, i) => [m, i]).filter(([m]) => isFav(m.team.id));
+  return f.length ? `<div class="favsum">★ Tvoji oblíbení: ${f.map(([m, i]) => `<b>${i + 1}. ${esc(m.team.name)}</b>`).join(' · ')}</div>` : '';
+};
 const startTag = (m) => (m.jumped ? ' 🚨' : m.leapFailed ? ' 💥' : m.leaped ? ' 🦘' : '');
 
 // ---------------------------------------------------------------- smyčka

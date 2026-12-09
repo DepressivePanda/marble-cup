@@ -238,6 +238,11 @@ async function goLive(raceId) {
   await saveWorld(w);
   localStorage.setItem(LIVE_KEY, JSON.stringify({
     raceId: r.id, day: w.day, title: r.title, venue: r.track.venue, seq: r.track.seq, seed: r.track.seed, theme: r.track.theme,
+    // bodování přesně podle toho, jak výsledek zapíše svět (liga 25-20-16…, žáci/dorost 10-8-6…, pohár postup/medaile)
+    scoring: r.comp === 'league' ? { kind: 'pts', pts: LG_PTS, label: 'body do ligy' }
+      : r.comp === 'relay' ? { kind: 'medals', label: 'štafeta – medaile' }
+        : r.comp === 'cup' ? (r.final ? { kind: 'medals', label: 'finále – medaile' } : { kind: 'advance', n: 4, label: 'první 4 postupují' })
+          : { kind: 'pts', pts: [10, 8, 6, 5, 4, 3, 2, 1], label: 'body do juniorské tabulky' },
     racers: r.comp === 'relay' ? r.teams.map((t) => toRelayRacer(w, t)) : r.entrants.map((id) => toRacer(w, w.marbles[id])),
   }));
   location.href = 'index.html?live=1';

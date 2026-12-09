@@ -39,7 +39,10 @@ Funguje to bez instalace a bez internetu.
   a přistanou před nimi. Když se skok **ulije** nebo kulička vyrazí **před zhasnutím**, putuje do **🔧 boxu** –
   garáže s markýzou nad začátkem plošiny – a až celé pole odjede, pružinová rampa ji vyhodí na plošinu jako
   poslední. Zkušenost (odjeté závody ve Světě kuliček) chyby výrazně snižuje
-- **⭐ Oblíbení jezdci**: hvězdičkou v pořadí si přidáš oblíbené; panel vpravo nahoře (spolu s kamerou) je přepíná jedním klikem
+- **⭐ Oblíbení jezdci**: hvězdičkou v pořadí si přidáš oblíbené; panel vpravo nahoře (spolu s kamerou) je přepíná jedním klikem. Oblíbení mají zlatý řádek v pořadí i ve výsledcích (s hvězdičkou a souhrnem „Tvoji oblíbení"), na trati zlatou jmenovku a prstenec
+- **Bodování ve výsledcích** odpovídá tomu, co se opravdu zapíše: v Marble Cupu šampionát 10-8-6-5-4-3-2-1 (🎯 pinballové body jsou jen Cena za styl), v živém přenosu ze Světa kuliček liga 25-20-16…, žáci a dorost 10-8-6…, v poháru „✅ postup / vypadává" a ve finále medaile
+- **Realistická jízda v tubách**: plynulý vjezd i výjezd s hybností, kulička se kutálí po směru, je tónovaná za sklem a při rychlé jízdě za ní zůstávají šmouhy; ve stočené tubě jede vzadu za předními závity (menší a ztlumená), na loopingu jiskří o kolejnice
+- **Hezčí klasické překážky**: mlýnky s rozmazáním pohybu, LED na koncích a náboji se šroubem, mlýnské kolo s obručí a loukotěmi, lávky na stojanu s ukazatelem náklonu, kyvadla jako ocelové demoliční koule na řetězu se závěsem a stopou, plácačky jako skutečné pinballové páky (zúžené, červená guma, zlatý čep, při úderu svítí)
   nebo klávesami 1–9 (0 = čelo závodu). Volba **od startu** – kamera sleduje prvního oblíbeného hned od světel
 - **🎵 Hudba**: chytlavá generovaná smyčka (Web Audio, žádné soubory) – klidnější v kvalifikaci, napětí na roštu,
   pípání světel, plná kapela v závodě, rychlejší finále a fanfára pro vítěze. Vypíná se tlačítkem v liště

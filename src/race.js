@@ -337,7 +337,9 @@ export class Race {
   enterTunnel(m, tn) {
     const b = m.body;
     const v = Math.hypot(b.position.x - b.positionPrev.x, b.position.y - b.positionPrev.y);
-    m.tunnel = { tn, s: 0, v: Math.max(1.6, Math.min(3, v)) };
+    // plynulý vjezd: odchylka od ústí tuby se během pár kroků vyrovná (žádné cuknutí)
+    const p0 = tunnelAt(tn, 0);
+    m.tunnel = { tn, s: 0, v: Math.max(1.6, Math.min(3, v)), ox: b.position.x - p0.x, oy: b.position.y - p0.y };
     b.collisionFilter.mask = 0;
     m.trail = [];
     this.events.push({ type: 'tunnelIn', x: tn.ax, y: tn.ay, tn, marble: m });
@@ -372,15 +374,23 @@ export class Race {
       if (ahead) s = Math.min(s, ahead.tunnel.s - (ahead.r + m.r + 2));
       c.s = Math.max(c.s, s);
       const p = tunnelAt(tn, Math.min(c.s, tn.len));
-      Body.setPosition(b, p); Body.setVelocity(b, { x: 0, y: 0 });
-      m.lastProgress = t; if (tn.kind !== 'launch') m.best = Math.max(m.best, p.y); m.roll += c.v / m.r;
+      const pn = tunnelAt(tn, Math.min(c.s + 4, tn.len));
+      c.dx = pn.x - p.x; c.dy = pn.y - p.y;
+      if (c.ox || c.oy) { c.ox *= 0.88; c.oy *= 0.88; if (Math.abs(c.ox) + Math.abs(c.oy) < 0.3) c.ox = c.oy = 0; }
+      Body.setPosition(b, { x: p.x + (c.ox || 0), y: p.y + (c.oy || 0) }); Body.setVelocity(b, { x: 0, y: 0 });
+      c.dep = p.dep ?? 0;
+      // kulička se v trubce kutálí po směru jízdy
+      m.lastProgress = t; if (tn.kind !== 'launch') m.best = Math.max(m.best, p.y); m.roll += (c.dx >= 0 ? 1 : -1) * c.v / m.r;
       if (c.s < tn.len) continue;
       // výstup z chrliče – až bude volno
       if (this.marbles.some((o) => o !== m && !o.tunnel && Math.hypot(o.body.position.x - tn.bx, o.body.position.y - tn.by) < o.r + m.r + 4)) continue;
       m.tunnel = null;
       b.collisionFilter.mask = 0xFFFFFFFF;
       Body.setPosition(b, { x: tn.bx, y: tn.by + 4 });
-      Body.setVelocity(b, { x: tn.odx * 1.3, y: 1.4 });
+      // výjezd s hybností z trubky (směr chrliče + kus rychlosti, kterou kulička v trubce měla)
+      const ev = Math.min(c.v, 4) * 0.35;
+      const dl = Math.hypot(c.dx || 0, c.dy || 0) || 1;
+      Body.setVelocity(b, { x: tn.odx * 1.3 + ((c.dx || 0) / dl) * ev, y: 1.4 + Math.max(0, ((c.dy || 0) / dl) * ev) });
       m.kickUntil = t + 0.3; m.trail = [];
       tn.flash = 1;
       this.events.push({ type: 'tunnelOut', x: tn.bx, y: tn.by, tn, marble: m });

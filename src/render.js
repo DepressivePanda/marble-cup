@@ -543,6 +543,7 @@ export class Renderer {
       if (body.kind === 'roller') continue;
       if (body.kind === 'droptarget') { this.drawDropTarget(body); continue; }
       if (body.mach) { drawBody(ctx, body, 'cheap', 1, this.style, this.theme); this.drawMachinery(body, false); continue; }
+      if (body.deco) { this.drawDeco(body, true); if (body.deco.type !== 'flipper') drawBody(ctx, body, 'cheap', 1, this.style, this.theme); this.drawDeco(body, false); continue; }
       if (body.kind === 'planet') { this.drawPlanet(body); continue; }
       if (body.kind === 'crystal') { if (!body.broken) this.drawCrystal(body); continue; }
       drawBody(ctx, body, 'cheap', 1, this.style, this.theme);
@@ -576,7 +577,11 @@ export class Renderer {
 
     // kuličky
     const standings = race.standings();
-    for (const m of race.marbles) this.drawMarble(m, standings.indexOf(m) + 1);
+    // kuličky na zadní straně šroubovice jedou ZA předními závity
+    const behind = (m) => m.tunnel && m.tunnel.tn.kind === 'coil' && (m.tunnel.dep ?? 0) < 0;
+    for (const m of race.marbles) if (behind(m)) this.drawMarble(m, standings.indexOf(m) + 1);
+    this.drawCoilFront(viewTop, viewBot);
+    for (const m of race.marbles) if (!behind(m)) this.drawMarble(m, standings.indexOf(m) + 1);
     this.drawTunnels(viewTop, viewBot, true, realDt);
     this.drawPenGlass(viewTop, viewBot, true);
     this.drawWater(viewTop, viewBot, true);
@@ -1176,7 +1181,7 @@ export class Renderer {
         ctx.globalAlpha = vis * 0.25; ctx.lineWidth = 9; line(HI); ctx.stroke();
         ctx.globalAlpha = vis;
         const metal = this.theme ? this.style.wall : STYLE.rail;
-        for (const bd of tn.bands) {
+        for (const bd of tn.kind === 'coil' ? [] : tn.bands) {
           if (bd.y < viewTop - 40 || bd.y > viewBot + 40) continue;
           const e = R + 6;
           ctx.strokeStyle = metal.lo; ctx.lineWidth = 10; ctx.lineCap = 'butt';
@@ -1188,6 +1193,45 @@ export class Renderer {
         }
         this.drawSpout(tn.bx, tn.by, col, t, tn.flash || 0);
         tn.flash = Math.max(0, (tn.flash || 0) - realDt * 2.5);
+      }
+    }
+    ctx.restore();
+  }
+
+  // přední závity šroubovice přes kuličky na zadní straně (skutečná hloubka stočené tuby)
+  drawCoilFront(viewTop, viewBot) {
+    const ctx = this.ctx, R = TUNNEL_R;
+    ctx.save(); ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+    for (const pen of this.race.track.pens) {
+      const tn = pen.coil;
+      if (!tn || tn.y1 < viewTop || tn.y0 > viewBot) continue;
+      const col = this.tunnelColor(tn);
+      // souvislé úseky přední strany
+      const runs = []; let cur = null;
+      for (const p of tn.pts) {
+        if (p.dep != null && p.dep > -0.05) { if (!cur) runs.push((cur = [])); cur.push(p); } else cur = null;
+      }
+      for (const P of runs) {
+        if (P.length < 2) continue;
+        const path = (off) => {
+          ctx.beginPath();
+          P.forEach((p, k) => {
+            const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)];
+            const l = Math.hypot(b.x - a.x, b.y - a.y) || 1, nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
+            const x = p.x + nx * off, y = p.y + ny * off;
+            if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+          });
+        };
+        // průsvitné tmavé sklo – kulička za ním je vidět, jen ztlumená
+        path(0); ctx.strokeStyle = 'rgba(6,8,18,0.42)'; ctx.lineWidth = R * 2; ctx.stroke();
+        ctx.strokeStyle = col; ctx.globalAlpha = 0.12; ctx.lineWidth = R * 1.4; ctx.stroke(); ctx.globalAlpha = 1;
+        // okraje trubky
+        for (const o of [-R - 1, R + 1]) {
+          path(o); ctx.strokeStyle = 'rgba(8,12,22,0.95)'; ctx.lineWidth = 6; ctx.stroke();
+          ctx.strokeStyle = col; ctx.globalAlpha = 0.85; ctx.lineWidth = 3; ctx.stroke(); ctx.globalAlpha = 1;
+        }
+        // odlesk
+        path(-R * 0.5); ctx.globalAlpha = 0.45; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5; ctx.stroke(); ctx.globalAlpha = 1;
       }
     }
     ctx.restore();
@@ -1317,6 +1361,153 @@ export class Renderer {
         ctx.beginPath(); ctx.arc(hx + 14, hy + 11 + k * 17, 6, 0, TAU); ctx.fill();
       });
       ctx.shadowBlur = 0;
+    }
+  }
+
+  // dekorace klasických překážek: mlýnky, kolo, lávka, kyvadla, plácačky
+  drawDeco(body, under) {
+    const ctx = this.ctx, d = body.deco, t = this.race.time, p = body.position, st = this.style;
+    const av = body.angle - (body.lastA ?? body.angle);
+    if (!under) body.lastA = body.angle;
+    const steel = (x, y, r) => {
+      const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(0.35, '#c9d2e4'); g.addColorStop(1, '#3b4560');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    };
+    if (d.type === 'spinner' || d.type === 'wheel') {
+      const arms = d.type === 'wheel' ? d.n : d.cross ? 4 : 2;
+      const len = d.type === 'wheel' ? d.r : d.r;
+      if (under) {
+        // rozmazání pohybu: slabé kopie ramen za směrem otáčení
+        const col = (st.spinner || STYLE.spinner).fill;
+        ctx.save(); ctx.translate(p.x, p.y); ctx.strokeStyle = col; ctx.lineCap = 'round';
+        for (let k = 1; k <= 3; k++) {
+          ctx.globalAlpha = 0.12 / k; ctx.lineWidth = 16;
+          const a0 = body.angle - Math.sign(d.w) * k * 0.09;
+          for (let i = 0; i < arms; i++) {
+            const a = a0 + (i / arms) * TAU;
+            const r0 = d.type === 'wheel' ? 0 : -len;
+            ctx.beginPath(); ctx.moveTo(Math.cos(a) * (d.type === 'wheel' ? 20 : 0), Math.sin(a) * (d.type === 'wheel' ? 20 : 0)); ctx.lineTo(Math.cos(a) * len, Math.sin(a) * len); ctx.stroke();
+            void r0;
+          }
+        }
+        ctx.globalAlpha = 1;
+        if (d.type === 'wheel') {
+          // obruč kola s loukotěmi
+          ctx.strokeStyle = 'rgba(0,0,0,0.35)'; ctx.lineWidth = 10; ctx.beginPath(); ctx.arc(8, 12, len + 4, 0, TAU); ctx.stroke();
+          ctx.strokeStyle = (st.wall || STYLE.rail).lo || '#3b4560'; ctx.lineWidth = 7; ctx.beginPath(); ctx.arc(0, 0, len + 4, 0, TAU); ctx.stroke();
+          ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(0, 0, len + 4, Math.PI * 1.1, Math.PI * 1.6); ctx.stroke();
+          ctx.rotate(body.angle);
+          for (let i = 0; i < arms * 2; i++) { const a = (i / (arms * 2)) * TAU; ctx.strokeStyle = 'rgba(200,210,230,0.35)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(Math.cos(a) * 26, Math.sin(a) * 26); ctx.lineTo(Math.cos(a) * (len + 2), Math.sin(a) * (len + 2)); ctx.stroke(); }
+        }
+        ctx.restore();
+        return;
+      }
+      // LED na koncích ramen a náboj se šroubem
+      ctx.save(); ctx.translate(p.x, p.y);
+      const ends = d.type === 'wheel' ? arms : arms;
+      for (let i = 0; i < ends; i++) {
+        const a = body.angle + (d.type === 'wheel' ? (i / arms) * TAU : (i / arms) * TAU);
+        const ex = Math.cos(a) * (len - 10), ey = Math.sin(a) * (len - 10);
+        const c = `hsl(${(i * 90 + t * 120) % 360},100%,65%)`;
+        ctx.fillStyle = c; ctx.shadowColor = c; ctx.shadowBlur = 10; ctx.beginPath(); ctx.arc(ex, ey, 3.5, 0, TAU); ctx.fill();
+      }
+      ctx.shadowBlur = 0;
+      steel(0, 0, 13);
+      ctx.rotate(body.angle); ctx.strokeStyle = '#2a3046'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(-6, 0); ctx.lineTo(6, 0); ctx.moveTo(0, -6); ctx.lineTo(0, 6); ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (d.type === 'seesaw') {
+      if (under) {
+        // stojan ve tvaru A s patkou
+        ctx.save(); ctx.translate(d.cx, d.cy);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.moveTo(8, 12); ctx.lineTo(-24, 82); ctx.lineTo(40, 82); ctx.closePath(); ctx.fill();
+        const g = ctx.createLinearGradient(-30, 0, 30, 0); g.addColorStop(0, '#3b4560'); g.addColorStop(0.5, '#aab4cc'); g.addColorStop(1, '#2a3046');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(-5, 0); ctx.lineTo(5, 0); ctx.lineTo(30, 70); ctx.lineTo(-30, 70); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#12151f'; ctx.beginPath(); ctx.moveTo(0, 18); ctx.lineTo(15, 58); ctx.lineTo(-15, 58); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#59647f'; roundRect(ctx, -38, 68, 76, 9, 4); ctx.fill();
+        ctx.restore();
+        return;
+      }
+      // prkno: lišty a ukazatel náklonu
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(body.angle);
+      ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1.5;
+      for (let x = -d.len / 2 + 30; x < d.len / 2 - 20; x += 40) { ctx.beginPath(); ctx.moveTo(x, -7); ctx.lineTo(x, 7); ctx.stroke(); }
+      const tilt = Math.max(-1, Math.min(1, body.angle / 0.35));
+      for (const k of [-1, 1]) {
+        const on = tilt * k > 0.25;
+        ctx.fillStyle = on ? '#3dff7a' : '#22402c'; ctx.shadowColor = '#3dff7a'; ctx.shadowBlur = on ? 10 : 0;
+        ctx.beginPath(); ctx.arc(k * (d.len / 2 - 14), 0, 3.5, 0, TAU); ctx.fill();
+      }
+      ctx.shadowBlur = 0; steel(0, 0, 9);
+      ctx.restore();
+      return;
+    }
+    if (d.type === 'pendulum') {
+      const hx = p.x + (body.lastHX != null ? 0 : 0);
+      // hlava kyvadla = poloha kruhu (o Lp pod čepem, otočená s tělem)
+      const a = body.angle, headX = d.px - Math.sin(a) * d.Lp, headY = d.py + Math.cos(a) * d.Lp;
+      void hx;
+      if (under) {
+        // oblouk dráhy a stopa za koulí
+        ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.lineWidth = 2; ctx.setLineDash([6, 8]);
+        ctx.beginPath(); ctx.arc(d.px, d.py, d.Lp, Math.PI / 2 - 1.35, Math.PI / 2 + 1.35); ctx.stroke(); ctx.setLineDash([]);
+        const sp = Math.abs(av) * 180;
+        if (sp > 0.8) {
+          ctx.globalCompositeOperation = 'lighter';
+          for (let k = 1; k <= 4; k++) {
+            const aa = a - av * k * 3, x = d.px - Math.sin(aa) * d.Lp, y = d.py + Math.cos(aa) * d.Lp;
+            ctx.globalAlpha = 0.12 / k * Math.min(1, sp / 2); ctx.fillStyle = '#cfe0ff';
+            ctx.beginPath(); ctx.arc(x, y, d.headR, 0, TAU); ctx.fill();
+          }
+        }
+        ctx.restore();
+        // závěs: deska se šrouby
+        ctx.fillStyle = '#2a3046'; roundRect(ctx, d.px - 26, d.py - 18, 52, 14, 5); ctx.fill();
+        ctx.fillStyle = '#9aa6c4'; for (const k of [-1, 1]) { ctx.beginPath(); ctx.arc(d.px + k * 18, d.py - 11, 3, 0, TAU); ctx.fill(); }
+        return;
+      }
+      // řetěz přes tyč
+      const n = Math.floor(d.Lp / 11);
+      for (let i = 1; i < n; i++) {
+        const f = i / n, x = d.px + (headX - d.px) * f, y = d.py + (headY - d.py) * f;
+        ctx.strokeStyle = i % 2 ? '#e2e8f4' : '#8a95ae'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.ellipse(x, y, i % 2 ? 3 : 5.5, i % 2 ? 6 : 3, a, 0, TAU); ctx.stroke();
+      }
+      // ocelová koule s výstražným pruhem
+      steel(headX, headY, d.headR);
+      ctx.save(); ctx.beginPath(); ctx.arc(headX, headY, d.headR, 0, TAU); ctx.clip();
+      ctx.translate(headX, headY); ctx.rotate(a);
+      for (let k = -3; k <= 3; k++) { ctx.fillStyle = k % 2 ? '#111' : '#ffb627'; ctx.globalAlpha = 0.85; ctx.fillRect(k * 8 - 4, -4, 8, 8); }
+      ctx.restore(); ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(255,255,255,0.8)'; ctx.beginPath(); ctx.ellipse(headX - d.headR * 0.35, headY - d.headR * 0.45, d.headR * 0.22, d.headR * 0.12, -0.6, 0, TAU); ctx.fill();
+      return;
+    }
+    if (d.type === 'flipper') {
+      if (under) return;
+      // pinballová páka: zúžená, bílá s červenou gumou, zlatý čep; při úderu svítí
+      const up = -d.s * av > 0.004;
+      body.glow = Math.max(0, (body.glow || 0) - 0.05); if (up) body.glow = 1;
+      const a = body.angle, dir = -d.s;
+      ctx.save(); ctx.translate(d.px, d.py); ctx.rotate(a);
+      const L2 = d.len, r0 = 13, r1 = 7;
+      const shape = () => {
+        ctx.beginPath();
+        ctx.arc(0, 0, r0, Math.PI / 2, Math.PI * 1.5, dir < 0);
+        ctx.lineTo(dir * L2, -r1); ctx.arc(dir * L2, 0, r1, -Math.PI / 2, Math.PI / 2, dir < 0); ctx.closePath();
+      };
+      ctx.save(); ctx.translate(6, 10); ctx.fillStyle = 'rgba(0,0,0,0.4)'; shape(); ctx.fill(); ctx.restore();
+      if (body.glow > 0) { ctx.shadowColor = '#ff3b5a'; ctx.shadowBlur = 22 * body.glow; }
+      const g = ctx.createLinearGradient(0, -r0, 0, r0); g.addColorStop(0, '#ffffff'); g.addColorStop(0.6, '#e4e8f0'); g.addColorStop(1, '#9aa3b5');
+      ctx.fillStyle = g; shape(); ctx.fill(); ctx.shadowBlur = 0;
+      ctx.strokeStyle = '#d0102e'; ctx.lineWidth = 4; shape(); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(dir * 8, -r0 * 0.55); ctx.lineTo(dir * (L2 - 8), -r1 * 0.55); ctx.stroke();
+      ctx.restore();
+      const gg = ctx.createRadialGradient(d.px - 3, d.py - 3, 1, d.px, d.py, 9);
+      gg.addColorStop(0, '#fff6cc'); gg.addColorStop(0.5, '#ffb627'); gg.addColorStop(1, '#7a4a00');
+      ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(d.px, d.py, 8, 0, TAU); ctx.fill();
     }
   }
 
@@ -1881,6 +2072,34 @@ export class Renderer {
       ctx.restore();
       return;
     }
+    if (m.tunnel) {
+      const c = m.tunnel, tn = c.tn;
+      // hloubka: na zadní straně šroubovice menší a tmavší
+      const dep = c.dep ?? 0, sc = 1 + dep * 0.1;
+      const dl = Math.hypot(c.dx || 0, c.dy || 0) || 1, ux = (c.dx || 0) / dl, uy = (c.dy || 1) / dl;
+      // rychlostní šmouhy za kuličkou
+      if (c.v > 2.6 && tn.kind !== 'launch') {
+        ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = m.team.color; ctx.lineCap = 'round';
+        for (let k = 1; k <= 3; k++) { ctx.globalAlpha = 0.18 / k; ctx.lineWidth = r * (1.2 - k * 0.25); ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - ux * c.v * 7 * k, y - uy * c.v * 7 * k); ctx.stroke(); }
+        ctx.restore();
+      }
+      ctx.save(); ctx.translate(x, y); ctx.scale(sc, sc); ctx.translate(-x, -y);
+      this.drawMarbleBody(m, x, y, r, pos);
+      if (tn.kind !== 'wire') {
+        // kulička je za sklem: tónování barvou trubky + odlesk skla přes ni
+        const col = this.tunnelColor(tn);
+        ctx.globalAlpha = dep < 0 ? 0.42 : 0.2; ctx.fillStyle = dep < 0 ? '#050814' : col;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 0.5; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.moveTo(x - uy * r * 0.55 - ux * r * 0.8, y + ux * r * 0.55 * -1 - uy * r * 0.8); ctx.lineTo(x - uy * r * 0.55 + ux * r * 0.8, y - ux * r * 0.55 + uy * r * 0.8); ctx.stroke();
+        ctx.globalAlpha = 1;
+      } else {
+        // kontakt s kolejnicemi: jiskřičky při rychlé jízdě
+        if (c.v > 3.6 && Math.random() < 0.35) this.particles.push({ k: 'spark', x: x + uy * r * 0.8, y: y - ux * r * 0.8, vx: -ux * 80 + (Math.random() - 0.5) * 40, vy: -uy * 80 + 30, life: 0.25, s: 1.8, color: '#e8f4ff' });
+      }
+      ctx.restore();
+      return;
+    }
     if (m.captured) {
       // v černé díře: zmenšená a roztočená
       ctx.save(); ctx.translate(x, y); ctx.scale(0.55, 0.55); ctx.translate(-x, -y);
@@ -1967,13 +2186,20 @@ export class Renderer {
 
     // jmenovka
     if (this.cam.scale > 0.28) {
-      const label = `${pos}. ${m.team.short || m.team.id}${m.leg ? ` ${m.legIdx + 1}/${m.team.legs.length} ${m.leg.short}` : ''}`;
+      const fav = this.favs?.has(m.team.id);
+      const label = `${fav ? '★ ' : ''}${pos}. ${m.team.short || m.team.id}${m.leg ? ` ${m.legIdx + 1}/${m.team.legs.length} ${m.leg.short}` : ''}`;
       const fs = Math.max(14, 13 / this.cam.scale);
       ctx.font = `bold ${fs}px Segoe UI, sans-serif`;
       const w = ctx.measureText(label).width + 16;
       const lx = x - w / 2, ly = y - r - fs - 10;
       ctx.fillStyle = pos === 1 ? 'rgba(255,182,39,0.95)' : 'rgba(8,10,18,0.78)';
       roundRect(ctx, lx, ly, w, fs + 6, (fs + 6) / 2); ctx.fill();
+      if (fav) {
+        ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2.5; ctx.shadowColor = '#ffb627'; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+        // zlatý prstenec kolem oblíbené kuličky
+        ctx.strokeStyle = 'rgba(255,210,74,0.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.lineDashOffset = -this.race.time * 20;
+        ctx.beginPath(); ctx.arc(x, y, r + 6, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      }
       ctx.fillStyle = m.team.color; ctx.beginPath(); ctx.arc(lx + 7, ly + (fs + 6) / 2, 3.5, 0, TAU); ctx.fill();
       ctx.fillStyle = pos === 1 ? '#111' : '#fff'; ctx.textAlign = 'center';
       ctx.fillText(label, x + 3, y - r - 9);
