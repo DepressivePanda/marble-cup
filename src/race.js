@@ -7,7 +7,8 @@ const { Engine, Composite, Bodies, Body, Events, Query } = Matter;
 
 export const STEP_MS = 1000 / 180;     // 180 Hz fyzika
 const MAX_STEP_DIST = 6.5;             // ochrana proti protunelování stěnou
-const STUCK_TIME = 7;                  // s bez pokroku = šťouchnutí
+const STUCK_TIME = 6;                  // s bez pokroku = šťouchnutí
+const STUCK_AGAIN = 2.5;               // další (silnější) šťouchnutí, když se pořád nehýbe
 const DNF_AFTER_WINNER = 60;
 const MAX_RACE_TIME = 900;
 const SWAP_MARGIN = 40;                // px – hystereze, ať pořadí nebliká
@@ -61,7 +62,8 @@ export class Race {
       this.qualEndY = upto > 0 ? secs[upto - 1].y1 - 10 : this.track.finishY;
       this.qualSections = upto;
     }
-    const engine = (this.engine = Engine.create({ gravity: { x: 0, y: 1, scale: 0.001 } }));
+    // víc iterací řešení kontaktů: kuličky v hloučku se nepřekrývají a neprojdou jedna druhou
+    const engine = (this.engine = Engine.create({ gravity: { x: 0, y: 1, scale: 0.001 }, positionIterations: 10, velocityIterations: 8 }));
     engine.positionIterations = 10;
     engine.velocityIterations = 8;
 
@@ -142,6 +144,7 @@ export class Race {
       }
       if (other.kind === 'droptarget' && !other.down && marble.marble) {
         other.down = true; other.collisionFilter.mask = 0; other.bank.last = marble.marble;
+        pair.isActive = false; // terč zapadne – kulička jede dál, neodrazí se zpátky (jinak by se točila mezi terči a stěnou)
         this.events.push({ type: 'dropHit', x: other.base.x, y: other.base.y, hue: other.bank.hue });
         this.addScore(marble.marble, 250, other.base.x, other.base.y - 40);
         continue;
@@ -213,7 +216,7 @@ export class Race {
         const p = m.body.position;
         if (Math.abs(p.x - g.x) > g.w / 2 || p.y > g.y + 6 || p.y < g.y - g.h) continue;
         const f = m.body.mass * 0.001 * g.str * (1 - (g.y - p.y) / g.h);
-        Body.applyForce(m.body, p, { x: (g.x - p.x) * 0.00002 * m.body.mass, y: -f });
+        Body.applyForce(m.body, p, { x: (g.x - p.x) * 0.00002 * m.body.mass + (g.dx || 0) * f * 0.35, y: -f });
         m.kickUntil = t + 0.4;
         if (!m.geyserT || t - m.geyserT > 1.5) { m.geyserT = t; this.addScore(m, 200, g.x, g.y - 40); }
       }
@@ -226,6 +229,7 @@ export class Race {
         const p = m.body.position;
         if ((p.x - po.ax) ** 2 + (p.y - po.ay) ** 2 > (po.r + m.r * 0.3) ** 2) continue;
         if (m.portalT && t - m.portalT < 0.6) continue;
+        if (!this.tunnelFree(po, m)) continue;
         m.portalT = t;
         po.flash = 1;
         this.enterTunnel(m, po);
@@ -285,7 +289,7 @@ export class Race {
       for (const m of this.marbles) {
         if (m.finished || m.tunnel || m.trapped || m.captured || m.held || m.wireOf === tn) continue;
         const p = m.body.position;
-        if (p.x >= S.x0 && p.x <= S.x1 && p.y >= S.y0 && p.y <= S.y1) { m.wireOf = tn; this.enterTunnel(m, tn); tn.flash = 1; }
+        if (p.x >= S.x0 && p.x <= S.x1 && p.y >= S.y0 && p.y <= S.y1 && this.tunnelFree(tn, m)) { m.wireOf = tn; this.enterTunnel(m, tn); tn.flash = 1; }
       }
     }
     for (const sc of tr.saucers || []) {
@@ -315,7 +319,7 @@ export class Race {
         const cx = sc.x + sc.nx * o.r, cy = sc.y + sc.ny * o.r;
         if ((p.x - cx) ** 2 + (p.y - cy) ** 2 > 15 * 15) continue;
         sc.busy = o; sc.t0 = t; sc.until = t + this.rng.range(sc.hold[0], sc.hold[1]); sc.hits++;
-        o.saucer = sc; o.body.collisionFilter.mask = 0;
+        o.saucer = sc; // kulička v jamce zůstává pevná – ostatní ji objedou, neprojedou skrz ni
         this.events.push({ type: 'saucerIn', x: sc.x, y: sc.y });
         break;
       }
@@ -340,6 +344,12 @@ export class Race {
   }
 
   // ---------------------------------------------------------------- boční tunely
+  // ústí trubky je volné – kulička nevjede do jiné, která je teprve na začátku (nesmí se překrývat)
+  tunnelFree(tn, m) {
+    for (const o of this.marbles) if (o !== m && o.tunnel && o.tunnel.tn === tn && o.tunnel.s < o.r + m.r + 6) return false;
+    return true;
+  }
+
   enterTunnel(m, tn) {
     const b = m.body;
     const v = Math.hypot(b.position.x - b.positionPrev.x, b.position.y - b.positionPrev.y);
@@ -600,6 +610,7 @@ export class Race {
 
     this.updatePens();
     this.updateZones();
+    if (this.steps % 30 === 0) this.breakJams();
 
     for (const m of this.marbles) {
       const b = m.body;
@@ -628,10 +639,14 @@ export class Race {
 
       if (m.finished) continue;
 
-      if (b.position.y > m.best + 30 || m.waiting) { m.best = Math.max(m.best, b.position.y); m.lastProgress = this.time; }
-      if (this.time - m.lastProgress > STUCK_TIME) {
-        b.positionPrev.x = b.position.x - this.rng.range(-2, 2);
-        b.positionPrev.y = b.position.y + this.rng.range(1.2, 2);
+      if (b.position.y > m.best + 30 || m.waiting) { m.best = Math.max(m.best, b.position.y); m.lastProgress = this.time; m.stuckN = 0; }
+      if (this.time - m.lastProgress > (m.stuckN ? STUCK_AGAIN : STUCK_TIME)) {
+        // šťouchnutí sílí, dokud se kulička nepohne – rozbije i „klenbu" kuliček nad úzkým otvorem
+        const k = Math.min(2.6, 1 + (m.stuckN || 0) * 0.5);
+        m.stuckN = (m.stuckN || 0) + 1;
+        b.positionPrev.x = b.position.x - this.rng.range(-2, 2) * k;
+        b.positionPrev.y = b.position.y + this.rng.range(1.2, 2) * k;
+        m.kickUntil = this.time + 0.2;
         m.lastProgress = this.time;
         m.nudges++;
         this.events.push({ type: 'nudge', x: b.position.x, y: b.position.y });
@@ -684,6 +699,23 @@ export class Race {
     m.body.frictionAir = (m.perf ? 0.0012 * (1.35 - 0.7 * m.perf.speed) : 0.0012) * sizeDrag(r);
     m.legStart = this.time;
     this.feed.push({ type: 'handoff', marble: m, from: prev, to: leg, leg: m.legIdx + 1, of: legs.length });
+  }
+
+  // Rozbíječ zácpy: kuličky stojící ~2 s natlačené na sobě (klenba nad úzkým otvorem, hlouček v rohu)
+  // dostanou malé boční šťouchnutí – hlouček se rozpadne dřív, než zasáhne šťouchnutí po 6 s.
+  breakJams() {
+    const live = this.marbles.filter((m) => !m.finished && !m.waiting && !m.held && !m.tunnel && !m.trapped && !m.captured && !m.penHold && !m.air && !m.saucer && !m.onGrid);
+    for (const m of live) {
+      const b = m.body, v = Math.hypot(b.position.x - b.positionPrev.x, b.position.y - b.positionPrev.y);
+      if (v > 0.25) { m.jamT = 0; continue; }
+      const packed = live.filter((o) => o !== m && Math.hypot(o.body.position.x - b.position.x, o.body.position.y - b.position.y) < o.r + m.r + 5).length;
+      if (packed < 2) { m.jamT = 0; continue; }
+      m.jamT = (m.jamT || 0) + 30 * STEP_MS / 1000;
+      if (m.jamT < 1.8) continue;
+      m.jamT = 0;
+      b.positionPrev.x = b.position.x - this.rng.range(-1.4, 1.4);
+      b.positionPrev.y = b.position.y + this.rng.range(0.4, 1.1);
+    }
   }
 
   // Skok s boostem: zhruba jednou za 5 s se kulička, která se valí po rampě, odrazí a vystřelí dopředu
@@ -759,7 +791,7 @@ export class Race {
           for (const m of racing) {
             if (m.penHold || m.coilOf === pen) continue;
             const p = m.body.position;
-            if (p.x >= sn.x0 && p.x <= sn.x1 && p.y >= sn.y0 && p.y <= sn.y1) { m.coilOf = pen; this.enterTunnel(m, pen.coil); }
+            if (p.x >= sn.x0 && p.x <= sn.x1 && p.y >= sn.y0 && p.y <= sn.y1 && this.tunnelFree(pen.coil, m)) { m.coilOf = pen; this.enterTunnel(m, pen.coil); }
           }
         }
         // „po jedné": držené kuličky pouští brána jednu po druhé
@@ -982,6 +1014,7 @@ export class Race {
           z.flash = 1;
           continue;
         }
+        if (z.tunnel && !this.tunnelFree(z.tunnel, m)) continue;
         if (!this.rng.chance(z.p)) continue;
         z.hits++; z.revealed = true; z.flash = 1;
         if (z.kind === 'secret') {

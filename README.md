@@ -42,6 +42,8 @@ Funguje to bez instalace a bez internetu.
 - **⭐ Oblíbení jezdci**: hvězdičkou v pořadí si přidáš oblíbené (v pořadí vlevo je celé jméno, pod ním procenta a posun); panel vpravo nahoře (spolu s kamerou) je přepíná jedním klikem. Oblíbení mají zlatý řádek v pořadí i ve výsledcích (s hvězdičkou a souhrnem „Tvoji oblíbení"), na trati zlatou jmenovku a prstenec
 - **Bodování ve výsledcích** odpovídá tomu, co se opravdu zapíše: v Marble Cupu šampionát 10-8-6-5-4-3-2-1 (🎯 pinballové body jsou jen Cena za styl), v živém přenosu ze Světa kuliček liga 25-20-16…, žáci a dorost 10-8-6…, v poháru „✅ postup / vypadává" a ve finále medaile
 - **🦘 Skoky s boostem**: zhruba jednou za 5 s se kulička valící se po rampě odrazí a vystřelí dopředu (obláček, jiskry a zářivá stopa; silnější zrychlení = silnější a častější boost)
+- **Plynulé dráhy bez kapes**: každá rampa, která vychází ze stěny, má u stěny oblouk místo ostrého rohu (kuličky se v něm otočí a nehromadí se); širší vstupy do serpentiny a věže, širší mezery na konci děravých pater, padací terče kuličku po sražení pustí dál bez odrazu, gejzír fouká šikmo dopředu jen do volné výšky. Kulička stojící natlačená v hloučku dostane po ~2 s malé šťouchnutí a šťouchání zaseknuté kuličky postupně sílí – otestováno na desítkách závodů s 16 kuličkami
+- **Kuličky sebou neprocházejí**: víc iterací řešení kontaktů a do trubky vjede kulička, až když je ústí volné
 - **Vyrovnané velikosti**: velká kulička má menší odpor, silnější tah a vyšší strop rychlosti (setrvačnost), malá zase projede zkratkami – měřeno na desítkách závodů
 - **Plynulé výjezdy**: z loopingu a stočené tuby kulička dosedne na výjezdovou lávku (chromové hrdlo / konce kolejnic se šipkami) a kutálí se dál; looping má chromovou nálevku na vjezdu, podsvícenou desku se vzpěrami a tlusté kolejnice s hloubkou
 - **Realistická jízda v tubách**: plynulý vjezd i výjezd s hybností, kulička se kutálí po směru, je tónovaná za sklem a při rychlé jízdě za ní zůstávají šmouhy; ve stočené tubě jede vzadu za předními závity (menší a ztlumená), na loopingu jiskří o kolejnice
@@ -93,7 +95,7 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
   ale horší zrychlení a technika, a neprojede Sítem),
 - kulička žije ~8 let (desetina lidského života), 1 její rok = 10 sezón po 100 dnech, takže **1 sezóna ≈ 1 lidský rok**; každý den se rodí a umírají,
 - talentovaný dorost smí do kvalifikace **už od 14 let** (když má výkonnost aspoň jako lepší polovina kvalifikace) – zázračné dítě může být v 15 v 5. lize a kolem 19–20 v 1. lize; v ligách jsou proto hodně rozházené věky (zhruba 19–42),
-- **konce kariér** jsou v ligách vzácné: z jedné ligy za sezónu většinou nikdo nebo jedna kulička, výjimečně dvě; po vrcholu (~30 let) forma znatelně klesá, takže stárnoucí hvězdy postupně sestupují,
+- **konce kariér** jsou v ligách vzácné: z jedné ligy za sezónu většinou nikdo nebo jedna kulička, výjimečně dvě; po vrcholu (náhodně zhruba mezi 30 a 38 lety, s výjimkami) forma znatelně klesá, takže stárnoucí hvězdy postupně sestupují,
   potomci dědí geny i vzhled rodičů,
 - v dětství jsou obrovské rozdíly (kdo dřív dozraje, vyhrává), v dospělosti se vlastnosti srovnají; občas se narodí zázračné dítě,
 - **43 zemí** s počtem obyvatel a sportovní kulturou: kolik kuliček v zemi závodí, závisí na obou, a kultura navíc

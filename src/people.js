@@ -186,7 +186,7 @@ export const g = (m, male, female) => (m.sex === 'm' ? male : female);
 // Každý gen: průměr populace, rozptyl, dědivost. Dítě = mezi průměrem rodičů a průměrem populace + mutace.
 const GENES = {
   budget: [66, 5.5, 0.6, 45, 95], r: [20, 1.9, 0.7, 16, 24], w: [1, 0.14, 0.65, 0.7, 1.35], b: [0.4, 0.08, 0.5, 0.22, 0.62],
-  bloom: [1.25, 0.25, 0.5, 0.75, 1.9], peakEnd: [3.0, 0.25, 0.5, 2.4, 3.9], decline: [0.2, 0.05, 0.4, 0.08, 0.36],
+  bloom: [1.25, 0.25, 0.5, 0.75, 1.9], peakEnd: [3.4, 0.24, 0.5, 2.7, 4.1], decline: [0.2, 0.05, 0.4, 0.08, 0.36],
   consistency: [55, 15, 0.5, 15, 95], life: [8, 1.1, 0.45, 4.5, 11.5],
 };
 function inherit(rng, key, pa, pb) {

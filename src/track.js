@@ -44,14 +44,37 @@ class Builder {
     return body;
   }
 
-  // Úsečka se zaoblenými konci (rampa, stěna)
+  // Úsečka se zaoblenými konci (rampa, stěna). Rampa, která vychází výš ze stěny, dostane u stěny oblouk
+  // místo ostrého rohu – kuličky, které na ni přiletí s hybností ke stěně, se v oblouku otočí a nehromadí se.
   line(x1, y1, x2, y2, t = 18, kind = 'ramp', opts = {}) {
+    if (kind === 'ramp' && !opts.noFillet) {
+      const atW = (x) => Math.abs(x - L) < 1.5 || Math.abs(x - R) < 1.5;
+      let W = null, O = null;
+      if (atW(x1) && !atW(x2)) { W = { x: x1, y: y1 }; O = { x: x2, y: y2 }; } else if (atW(x2) && !atW(x1)) { W = { x: x2, y: y2 }; O = { x: x1, y: y1 }; }
+      const dx = W ? Math.abs(O.x - W.x) : 0, sl = W ? (O.y - W.y) / dx : 0;
+      if (W && dx > 160 && sl > 0.04 && sl < 1.4) {
+        const d = Math.sign(O.x - W.x), Rf = 64, k = Math.hypot(1, sl);
+        const C = { x: W.x + d * Rf, y: W.y + Rf * sl - Rf * k };
+        const n = { x: (-sl * d) / k, y: 1 / k };
+        const a0 = Math.atan2(0, -d), a1 = Math.atan2(n.y, n.x);
+        let da = a1 - a0; while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
+        const N = 6, P = [];
+        for (let i = 0; i <= N; i++) { const a = a0 + (da * i) / N; P.push({ x: C.x + Math.cos(a) * Rf, y: C.y + Math.sin(a) * Rf }); }
+        for (let i = 0; i < N; i++) this.line(P[i].x, P[i].y, P[i + 1].x, P[i + 1].y, t, kind, { ...opts, noFillet: true, fillet: true });
+        const T = P[N];
+        // vlastní rampa začíná až za obloukem
+        return this.line(T.x, T.y, O.x, O.y, t, kind, { ...opts, noFillet: true });
+      }
+    }
+    const { noFillet, fillet, ...bo } = opts;
+    opts = bo;
     const len = Math.hypot(x2 - x1, y2 - y1);
     const body = Bodies.rectangle((x1 + x2) / 2, (y1 + y2) / 2, len + t, t, {
       isStatic: true, angle: Math.atan2(y2 - y1, x2 - x1),
       chamfer: { radius: t / 2 - 0.5 }, friction: 0.05, restitution: 0.2, ...opts,
     });
     body.len = len; body.th = t / 2;
+    if (fillet) body.fillet = true;
     return this.add(body, kind);
   }
 
@@ -394,8 +417,8 @@ function shelves(b, rng) {
   const t = 18;
   let lowY = y;
   for (let i = 0; i < n; i++) {
-    const tilt = rng.range(0.06, 0.1);
-    const gapEnd = 90;
+    const tilt = rng.range(0.08, 0.12);
+    const gapEnd = 124; // široká mezera na konci patra – 16 kuliček se v ní nezaklíní
     const xHigh = dir > 0 ? L : R;
     const span = INNER - gapEnd;
     const yAt = (d) => y + d * tilt; // d = vzdálenost od vysokého konce
@@ -742,7 +765,7 @@ function serpentine(b, rng, p = {}) {
   const w = tower ? rng.range(330, 440) : rng.range(INNER - 140, INNER - 30);
   const cx = WORLD_W / 2 + (tower ? rng.range(-160, 160) : rng.range(-(INNER - w) / 2, (INNER - w) / 2));
   const Rc = tower ? 52 : 62, fo = 36, t = 18, h = fo - t / 2;
-  const slope = tower ? rng.range(0.07, 0.09) : rng.range(0.045, 0.06);
+  const slope = tower ? rng.range(0.08, 0.1) : rng.range(0.055, 0.07);
   const legs = tower ? rng.int(6, 8) : rng.int(3, 5);
   const xl = cx - w / 2 + Rc + fo + 12, xr = cx + w / 2 - Rc - fo - 12;
   let s = rng.sign();
@@ -750,7 +773,7 @@ function serpentine(b, rng, p = {}) {
   // vstup: zadní uzávěr + otvor ve stropě, trychtýř od obou stěn
   const xBack = s > 0 ? xl - 40 : xr + 40;
   let yc = y0 + 300;
-  const open = 100;
+  const open = tower ? 124 : 132; // široký vstup – nad úzkým otvorem se kuličky zaklíní do klenby
   const capTop = yc - fo - 46;
   const nearWall = s > 0 ? L : R, farWall = s > 0 ? R : L;
   if (Math.abs(xBack - nearWall) > 40) b.line(nearWall, y0 + 40, xBack - s * 2, capTop, t, 'ramp');
@@ -934,7 +957,7 @@ function portals(b, rng) {
   const i0 = b.bodies.length;
   const n = rng.int(5, 6);
   const end = zigzag(b, rng, { count: n });
-  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp');
+  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp' && !x.fillet);
   const hues = rng.shuffle([190, 30, 300, 120]);
   const used = new Set();
   const pairs = rng.int(2, 3);
@@ -1022,7 +1045,7 @@ function crystals(b, rng) {
 function geysers(b, rng) {
   const i0 = b.bodies.length;
   const end = zigzag(b, rng, { count: rng.int(4, 5) });
-  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp');
+  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp' && !x.fillet);
   ramps.forEach((body, i) => {
     if (i === ramps.length - 1 && rng.chance(0.5)) return;
     const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
@@ -1030,7 +1053,20 @@ function geysers(b, rng) {
     const f = rng.range(-0.15, 0.2) * body.len;
     const x = body.position.x + ca * f + nx * body.th, yy = body.position.y + sa * f + ny * body.th;
     const P = rng.range(2.6, 4);
-    b.geysers.push({ x, y: yy, w: 74, h: rng.range(230, 300), P, on: 0.7, off: rng.range(0, P), a, str: rng.range(3.0, 3.8) });
+    // směr z kopce: gejzír kuličku vyhodí šikmo dopředu, ne kolmo do rampy nad ním
+    const dx = Math.sign(sa >= 0 ? ca : -ca) || 1;
+    // výška sloupce podle volného místa nad průduchem (rampa výš by kuličku přimáčkla)
+    let head = 400;
+    for (const o of ramps) {
+      if (o === body) continue;
+      const ha = o.len / 2, oc = Math.cos(o.angle), os = Math.sin(o.angle);
+      const xa = o.position.x - oc * ha, xb = o.position.x + oc * ha;
+      if ((x - xa) * (x - xb) > 0) continue;
+      const yo = o.position.y + (x - o.position.x) * Math.tan(o.angle);
+      if (yo < yy) head = Math.min(head, yy - yo);
+    }
+    const h = Math.max(110, Math.min(rng.range(230, 300), head * 0.6));
+    b.geysers.push({ x, y: yy, w: 74, h, P, on: 0.7, off: rng.range(0, P), a, dx, str: rng.range(3.0, 3.8) * Math.min(1, h / 230) + 0.4 });
   });
   return end;
 }
@@ -1120,7 +1156,7 @@ function wireRamp(b, rng) {
 function saucers(b, rng) {
   const i0 = b.bodies.length;
   const end = zigzag(b, rng, { count: rng.int(4, 5) });
-  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp');
+  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp' && !x.fillet);
   ramps.forEach((body, i) => {
     if (i === ramps.length - 1) return;
     const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
@@ -1138,7 +1174,7 @@ function saucers(b, rng) {
 function dropTargets(b, rng) {
   const i0 = b.bodies.length;
   const end = zigzag(b, rng, { count: rng.int(3, 4) });
-  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp');
+  const ramps = b.bodies.slice(i0).filter((x) => x.kind === 'ramp' && !x.fillet);
   ramps.forEach((body, i) => {
     if (i === ramps.length - 1 && ramps.length > 2) return;
     const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
@@ -1148,7 +1184,7 @@ function dropTargets(b, rng) {
     for (let k = 0; k < 3; k++) {
       const f = (k - 1) * 0.16 * body.len;
       const bx = body.position.x + dx * f + nx * (body.th + 22), by = body.position.y + dy * f + ny * (body.th + 22);
-      const tg = Bodies.rectangle(bx, by, 14, 44, { isStatic: true, angle: a, chamfer: { radius: 3 }, restitution: 0.35, friction: 0.02 });
+      const tg = Bodies.rectangle(bx, by, 14, 44, { isStatic: true, angle: a, chamfer: { radius: 3 }, restitution: 0, friction: 0.02 }); // bez odrazu – kulička terč srazí a jede dál
       b.add(tg, 'droptarget');
       tg.bank = bank; tg.sink = 0; tg.down = false; tg.base = { x: bx, y: by }; tg.n = { x: nx, y: ny }; tg.k = k;
       bank.targets.push(tg);
