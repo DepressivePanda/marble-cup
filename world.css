@@ -162,3 +162,25 @@ table.t tr.win td { font-weight: 700; }
 .qarr { color: #ffb627; font-size: 20px; font-weight: 800; }
 .favbox { margin-bottom: 14px; padding: 4px 12px 8px; background: linear-gradient(180deg, rgba(255,182,39,0.07), transparent); border: 1px solid rgba(255,182,39,0.25); border-radius: 12px; }
 .favbox table.favtab { width: 100%; }
+
+/* archiv a statistiky */
+.rnav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.rnav input[type=range] { flex: 1; min-width: 160px; max-width: 420px; }
+.rchips { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0 10px; }
+.rchip { min-width: 28px; padding: 2px 4px; font-size: 12px; }
+.rchip.active { background: #ffd166; color: #1a1a24; }
+.champ { font-size: 15px; margin: 6px 0; }
+.arcg { align-items: start; }
+.rchart { background: rgba(255,255,255,0.03); border-radius: 8px; padding: 6px; }
+.rchart svg { width: 100%; height: auto; display: block; }
+.rchart .ln { fill: none; stroke-width: 2.2; stroke-linejoin: round; opacity: 0.9; }
+.rchart .ln.fv { stroke-width: 3.6; opacity: 1; }
+.rchart .ax { fill: #7d869c; font-size: 10px; }
+.rchart .lb { font-size: 11px; font-weight: 600; cursor: pointer; }
+.rchart .cur { stroke: rgba(255,255,255,0.35); stroke-dasharray: 3 3; }
+.pgrid td, .pgrid th { padding: 2px 4px; }
+.pgrid .on { background: rgba(255,209,102,0.12); }
+.pgrid td.w { color: #ffd166; font-weight: 700; }
+.pgrid td.p { color: #9fd3ff; }
+span.up { color: #6fdc8c; font-size: 12px; } span.dn { color: #ff7a8a; font-size: 12px; }
+a.click { cursor: pointer; text-decoration: none; color: inherit; }

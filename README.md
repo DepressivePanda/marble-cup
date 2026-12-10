@@ -102,14 +102,24 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
   zlepšuje trénink – velké sportovní země (USA, Německo, Itálie, Británie…) vychovávají nejvíc hvězd, malé sportovní
   země (Česko, Švýcarsko, Island…) překvapují; občas vyroste šampion i v exotické zemi a největší talenty ze slabých
   zemí odcházejí do zahraničních akademií,
-- **Žáci → Dorost → profesionální ligy jednotlivců** (žádné týmy): **1. až 5. liga po 16 kuličkách** a pod nimi
-  amatérská **kvalifikace** pro všechny ostatní profíky: **okresní přebory** (kola 1–10, skupiny po 16 podle zemí) →
-  **krajské přebory** (kola 11–16) → **republikové finále** (kola 17–20, 16 kuliček), odkud **8 nejlepších postoupí do
-  5. ligy**. Sezóna má 20 kol (každý 5. den), body 25-20-16-13-11-10-…-1-0; vítěz 1. ligy je **mistr**. Na konci sezóny
-  v 1.–4. lize **3 nejlepší postupují a 3 nejhorší sestupují**, z 5. ligy postupují 3, 4.–8. zůstává a **9.–16. padá do
-  kvalifikace**. Vždy jen o jednu úroveň – kdo spadne, jezdí příští sezónu opravdu níž, nikdo nepřeskakuje. Konce kariér
-  se vyhodnotí před postupy, uvolněná místa dostanou další v pořadí z ligy těsně pod (jen když tam opravdu nikdo
-  nezbyde, nejlepší sestupující se „zachrání"),
+- **Historie od roku 1915**: svět začíná jedinou ligou o 8 kuličkách a roste jako skutečné soutěže –
+  1921 10 míst, 1927 12, 1932 dvě ligy, 1940 po 14, 1948 tři ligy, 1956 po 16, 1964 čtyři a od 1975 **pět lig po 16**.
+  Světový pohár se jezdí od 1925, olympiáda od 1928, štafeta národů od 1950. Při založení si vybereš, do kterého roku
+  se má historie odsimulovat (žádná / 1930 / 1950 / 1975 / 2000 / 2026),
+- **Žáci → Dorost → profesionální ligy jednotlivců** (žádné týmy) a pod nimi amatérská **kvalifikace**: **okresní
+  přebory** → **krajské přebory** → **republikové finále**, odkud nejlepší postoupí do nejnižší ligy. Sezóna má 20 kol
+  (každý 5. den), body 25-20-16-13-11-10-…-1-0; vítěz 1. ligy je **mistr**. Mezi ligami postupují a sestupují 2–3
+  kuličky (podle velikosti lig), z nejnižší ligy padá spodní polovina do kvalifikace. Vždy jen o jednu úroveň – kdo
+  spadne, jezdí příští sezónu opravdu níž. Konce kariér se vyhodnotí před postupy,
+- **mladí profíci**: výjimečný talent může mezi profesionály už ve 14 letech, úplný zázrak ve 13 (vzácné),
+- **rychlá simulace = jako závod**: statistický model je kalibrovaný na fyzikální závod – lepší kulička vyhrává častěji,
+  ale ne pořád (kulička o 30 bodů lepší než zbytek pole dojede v průměru kolem 5. místa a vyhraje zhruba každý čtvrtý
+  závod), takže mezi „Další kolo“ a sledováním naživo není rozdíl. Ve fyzice má výkonnější kulička o pár procent
+  silnější „gravitaci“ a menší odpor vzduchu, únava podle výdrže,
+- **📚 Archiv a statistiky**: prohlížeč všech sezón (rok, muži/ženy, liga, poháry, kvalifikace), **tabulka po
+  libovolném kole** (posuvník a čísla kol) s pohybem ▲▼, výsledkem kola, průměrným umístěním a ztrátou, **graf vývoje
+  pořadí** (zaškrtnuté a oblíbené kuličky) a mřížka umístění po kolech; každé kolo i závod se dá rozkliknout.
+  Ligy a poháry zůstávají v archivu napořád, kvalifikace letos a loni. Roky v Historii otevírají archiv,
 - **★ oblíbené kuličky**: hvězdičkou v kterékoli tabulce (přehled, ligy, dnes, kuličky, profil); na Přehledu panel
   „Moji oblíbení" s body, pořadím, ztrátou na vedoucího i na kuličku před sebou, odstupem mezi oblíbenými, zónou
   postupu/sestupu, formou a posledním závodem. V živém přenosu jsou zvýraznění i na trati,
@@ -133,7 +143,7 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
 - **Jména** jsou náhodná podle země, ženy mají ženský tvar příjmení. Velké talenty občas dostanou easter egg:
   příjmení legendy (Messi, Bryant, Brady, Jágr…), jazykový vtípek (Hulmiho Ukolen, Justin Case…) nebo je rodiče
   pojmenují po legendě (LeBron, Serena…). Čím větší potenciál, tím větší šance.
-- Při založení se nasimuluje **historie 0–100 let** (výchozí 30 let ≈ 90 sezón, ~5 000 kuliček, desítky tisíc závodů).
+- V živém přenosu ligového kola: rychlá volba **Sledovat místo 1.–4.** (kamera drží toho, kdo je právě na daném místě; Shift+1–4) a panel **„tabulka – kdyby teď dojeli“**: body před závodem + aktuální zisk, posun v tabulce, kolik chybí na titul, postup či záchranu a kdy je o mistrovi rozhodnuto.
 
 Svět se ukládá v prohlížeči (IndexedDB). Svět ze starší verze (tenisový okruh) se nenačte – stačí založit nový.
 

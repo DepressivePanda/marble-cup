@@ -166,3 +166,25 @@ body.live label:has(#mapSelect), body.live label:has(#seedInput), body.live #edi
 #standings .row .star:hover { color: #ffd77a; }
 .qprog { display: inline-block; width: 120px; height: 6px; background: #222a3c; border-radius: 3px; overflow: hidden; margin-left: 8px; vertical-align: middle; }
 .qprog i { display: block; height: 100%; background: #ffb627; }
+
+/* rychlá volba místa a živá ligová tabulka */
+#favBar .fplace { display: flex; align-items: center; gap: 4px; margin-top: 6px; font-size: 12px; }
+#favBar .fplace span { opacity: 0.7; margin-right: 2px; }
+#favBar .fplace button { flex: 1; min-width: 0; padding: 3px 0; justify-content: center; }
+#lgLive { font-size: 12px; }
+#lgLive h3 { margin-bottom: 2px; }
+#lgLive table.lgl { width: 100%; border-collapse: collapse; margin-top: 4px; }
+#lgLive td { padding: 1px 3px; white-space: nowrap; }
+#lgLive td.n { text-align: right; }
+#lgLive td.nm { max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
+#lgLive td.g { color: #8be07a; }
+#lgLive td.h { font-size: 11px; opacity: 0.9; }
+#lgLive td.d { width: 26px; font-size: 10px; }
+#lgLive tr { cursor: pointer; }
+#lgLive tr.ch td:first-child { box-shadow: inset 3px 0 #ffd166; }
+#lgLive tr.up td:first-child { box-shadow: inset 3px 0 #6fdc8c; }
+#lgLive tr.dn td:first-child { box-shadow: inset 3px 0 #ff7a8a; }
+#lgLive tr.fav td.nm { color: #ffd166; }
+#lgLive tr.fol { background: rgba(90, 209, 255, 0.12); }
+#lgLive .gold { color: #ffd166; } #lgLive .upz { color: #6fdc8c; } #lgLive .dnz { color: #ff7a8a; }
+#lgLive .pos-up { color: #3ddc84; } #lgLive .pos-down { color: #ff5a5a; }

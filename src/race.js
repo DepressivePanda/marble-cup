@@ -15,7 +15,8 @@ const SWAP_MARGIN = 40;                // px – hystereze, ať pořadí neblik�
 // vyrovnání velikosti: velká kulička se v překážkách častěji zasekne a nevejde do zkratek,
 // takže má menší odpor a silnější tah (setrvačnost), malá naopak
 const sizeDrag = (r) => (MARBLE_R / r) ** 1.6;
-const sizePush = (r) => (r / MARBLE_R) ** 1.8;
+const sizePush = (r) => 1 + ((r / MARBLE_R) ** 1.8 - 1) * 0.12; // velká kulička trochu silnější tah (setrvačnost)
+const PERF_G = 0.45; // o kolik % silnější „gravitace" na každých 0,1 výkonu nad průměr (×4,5 %)
 const sizeCap = (r) => (r / MARBLE_R) ** 0.7 * (1 + Math.max(0, r - 21) * 0.035);
 const V_SOFT = 3.2;
 const NO_HOP = new Set(['queue', 'relay', 'tank', 'tower', 'serpentine', 'sieve', 'scale', 'switcher', 'threeWay', 'split', 'drum', 'blackhole', 'portals', 'saucers']);                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
@@ -385,7 +386,7 @@ export class Race {
         const sl = (q1.y - q0.y) / 6;
         c.v = Math.max(tn.kind === 'wire' ? 2.4 : 2.2, Math.min(tn.kind === 'wire' ? 5.4 : 4.2, c.v + sl * dt * 7));
       } else c.v = Math.min(3.6, c.v + dt * 2.2);
-      let s = c.s + c.v;
+      let s = c.s + c.v * Math.sqrt(m.gk || 1);
       const ahead = inside.slice(0, i).find((o) => o.tunnel && o.tunnel.tn === tn);
       if (ahead) s = Math.min(s, ahead.tunnel.s - (ahead.r + m.r + 2));
       c.s = Math.max(c.s, s);
@@ -617,10 +618,11 @@ export class Race {
       const vx = b.position.x - b.positionPrev.x, vy = b.position.y - b.positionPrev.y;
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
-      if (m.perf && !m.finished && !m.waiting && !m.trapped && !m.held && !m.captured && !m.tunnel && !m.penHold) this.propel(m, vx, vy, v);
+      if (!m.finished && !m.waiting && !m.trapped && !m.held && !m.captured && !m.tunnel && !m.penHold) this.propel(m);
       if (!this.qual && this.time >= m.hopAt) this.hop(m, vx, vy, v);
       if (m.onGrid && b.position.y > this.track.grid.exitY) m.onGrid = false;
-      const vs = V_SOFT * sizeCap(m.r);
+      // strop rychlosti: rychlejší kulička (vlastnost rychlost, únava podle výdrže) smí jet rychleji
+      const vs = V_SOFT * sizeCap(m.r) * Math.sqrt(m.gk || 1);
       if (v > vs && !(m.kickUntil > this.time)) {
         // měkký strop rychlosti: kuličky nepadají střemhlav, déle zůstanou v záběru (velká kulička má větší setrvačnost)
         const nv = vs + (v - vs) * 0.94, k = nv / v;
@@ -741,13 +743,18 @@ export class Race {
   }
 
   // Výkon kuličky: zrychlení (tah ve směru pohybu) slábne s únavou podle výdrže
-  propel(m, vx, vy, v) {
+  // Výkon: lepší kulička má o pár procent „silnější gravitaci" – jede po stejných drahách, jen rychleji
+  // (tah ve směru pohybu jen zvyšoval odrazy a chaos). Únava podle výdrže výkon v závěru snižuje.
+  perfK(m) {
     const p = m.perf;
+    if (!p) return 1;
     const fatigue = Math.max(0, Math.min(1, (this.time - (m.legStart || 0)) / (70 + 140 * p.stamina)));
-    const k = 0.05 * p.accel * (1 - 0.55 * fatigue) * (v < 2.5 ? 1 : 0.35) * sizePush(m.r);
-    if (k <= 0 || v < 0.05) return;
-    const f = m.body.mass * 0.001 * k;
-    Body.applyForce(m.body, m.body.position, { x: (vx / v) * f, y: (vy / v) * f });
+    const eff = (0.5 * p.speed + 0.3 * p.accel + 0.2 * p.stamina) * (1 - 0.12 * fatigue);
+    return 1 + (eff - 0.6) * PERF_G;
+  }
+  propel(m) {
+    const k = (m.gk = this.perfK(m)) * sizePush(m.r) - 1;
+    Body.applyForce(m.body, m.body.position, { x: 0, y: m.body.mass * 0.001 * k });
   }
 
   // Váhy: plošina se otevře, jen když na ní leží dost těžká kulička

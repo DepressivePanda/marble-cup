@@ -335,6 +335,11 @@ function renderStandings(now) {
   if (phase === 'qual' || phase === 'grid') return renderQualStandings();
   const list = race.standings();
   const winnerT = race.finishOrder[0]?.finishTime;
+  if (followPlace && renderer.mode === 'team') {
+    const t = list[followPlace - 1]?.team.id;
+    if (t && t !== renderer.followTeam) { if (fpCand !== t) { fpCand = t; fpSince = now; } else if (now - fpSince > 700) { renderer.followTeam = t; fpCand = null; } }
+  }
+  if (live?.table && now - (lgLiveAt || 0) > 400) { lgLiveAt = now; renderLiveTable(list); }
   list.forEach((m, i) => {
     const r = rows.get(m.team.id);
     if (!r) return;
@@ -370,10 +375,47 @@ function renderStandings(now) {
   $('stageInfo').textContent = pens.length ? `etapa ${Math.min(stage, pens.length + 1)}/${pens.length + 1}` : '';
 }
 
+// ---------------------------------------------------------------- živá ligová tabulka (jak by vypadala, kdyby závod teď skončil)
+function renderLiveTable(list) {
+  const T = live.table;
+  if (!lgLiveBox) {
+    lgLiveBox = document.createElement('section');
+    lgLiveBox.id = 'lgLive';
+    document.querySelector('aside.right').insertBefore(lgLiveBox, $('camBox').nextSibling);
+  }
+  const pos = new Map(list.map((m, i) => [m.team.id, i]));
+  const before = T.rows.map((r, i) => ({ ...r, was: i }));
+  const proj = before.map((r) => { const i = pos.get(r.id); const gain = i == null ? 0 : T.pts[i] ?? 0; return { ...r, gain, tot: r.p + gain, racing: i != null }; })
+    .sort((a, b) => b.tot - a.tot || b.w - a.w || a.was - b.was);
+  const n = proj.length, leftAfter = Math.max(0, T.left - 1), maxGain = leftAfter * T.pts[0];
+  const safeIdx = n - T.down - 1, safe = T.down && safeIdx >= 0 ? proj[safeIdx].tot : null, upLine = T.up ? proj[T.up - 1].tot : null;
+  const hint = (r, i) => {
+    if (T.champ && i === 0) return proj[1] && r.tot - proj[1].tot > maxGain ? `<b class="gold">🏆 ${T.champ}!</b>` : `náskok ${r.tot - (proj[1]?.tot ?? 0)}`;
+    if (T.champ && i > 0) { const g = proj[0].tot - r.tot; if (g <= maxGain && i < 6) return `na 1. −${g}`; }
+    if (T.up && i < T.up) return leftAfter ? '⬆ postupové místo' : '<b class="upz">⬆ postup!</b>';
+    if (T.up && i >= T.up && i < T.up + 3 && upLine - r.tot <= maxGain) return `na postup −${upLine - r.tot}`;
+    if (T.down && i > safeIdx) { const g = safe - r.tot; return !leftAfter || g > maxGain ? '<b class="dnz">⬇ sestup</b>' : `⬇ na záchranu −${g}`; }
+    if (T.champ && i > 0 && proj[0].tot - r.tot > maxGain && i < 4) return '<span class="muted">✖ titul</span>';
+    return '';
+  };
+  lgLiveBox.innerHTML = `<h3>📊 ${esc(T.name)} – kdyby teď dojeli</h3><div class="muted small">${leftAfter ? `po tomto kole zbývá ${leftAfter} ${leftAfter < 5 ? 'kola' : 'kol'} · max +${maxGain} b.` : '🏁 poslední kolo sezóny!'}</div>
+    <table class="lgl">${proj.map((r, i) => {
+      const d = r.was - i, zone = T.champ && i === 0 ? 'ch' : T.up && i < T.up ? 'up' : T.down && i > safeIdx ? 'dn' : '';
+      return `<tr class="${zone}${isFav(r.id) ? ' fav' : ''}${renderer.followTeam === r.id ? ' fol' : ''}" data-team="${r.id}"><td class="n">${i + 1}.</td><td class="d">${d > 0 ? `<span class="pos-up">▲${d}</span>` : d < 0 ? `<span class="pos-down">▼${-d}</span>` : ''}</td>
+        <td class="nm">${isFav(r.id) ? '★ ' : ''}${esc(r.name)}</td><td class="n g">${r.racing ? '+' + r.gain : ''}</td><td class="n"><b>${r.tot}</b></td><td class="h">${hint(r, i)}</td></tr>`;
+    }).join('')}</table>`;
+}
+document.addEventListener('click', (e) => {
+  const tr = e.target.closest('#lgLive tr[data-team]');
+  if (!tr || !teamById(tr.dataset.team)) return;
+  followPlace = 0; renderer.followTeam = tr.dataset.team; setCamera('team');
+});
+
 $('standings').addEventListener('click', (e) => {
   const row = e.target.closest('.row');
   if (!row) return;
   if (e.target.closest('.star')) { toggleFav(row.dataset.team); return; }
+  followPlace = 0;
   renderer.followTeam = row.dataset.team;
   setCamera('team');
 });
@@ -406,6 +448,8 @@ const camBox = document.createElement('section');
 camBox.id = 'camBox';
 camBox.innerHTML = '<h3>🎥 Kamera</h3>';
 camBox.appendChild($('cameraSelect').closest('label'));
+let followPlace = 0, fpCand = null, fpSince = 0;
+let lgLiveAt = 0, lgLiveBox = null;
 const favBar = document.createElement('div');
 favBar.id = 'favBar';
 camBox.appendChild(favBar);
@@ -416,20 +460,32 @@ function renderFavBar() {
   favBar.innerHTML = `<div class="fh">★ Oblíbení <label title="Na startu závodu kamera rovnou sleduje prvního oblíbeného"><input type="checkbox" id="favFromStart"${localStorage.getItem(FAV_AUTO_KEY) !== '0' ? ' checked' : ''}> od startu</label></div>` +
     (list.length ? list.map((t, i) => `<button data-fav="${t.id}" class="${cur === t.id ? 'active' : ''}" title="Klávesa ${i + 1}"><kbd>${i + 1}</kbd><img class="flag" src="${flags[t.id]}"> ${esc(t.name)}</button>`).join('')
       : '<div class="muted">Přidej si jezdce hvězdičkou ☆ v pořadí vlevo.</div>') +
-    `<button data-fav="" class="${renderer.mode === 'auto' ? 'active' : ''}" title="Klávesa 0"><kbd>0</kbd>🏁 Čelo závodu</button>`;
+    `<button data-fav="" class="${renderer.mode === 'auto' ? 'active' : ''}" title="Klávesa 0"><kbd>0</kbd>🏁 Čelo závodu</button>` +
+    `<div class="fplace"><span>Sledovat místo:</span>${[1, 2, 3, 4].map((p) => `<button data-place="${p}" class="${followPlace === p && renderer.mode === 'team' ? 'active' : ''}" title="Kamera drží toho, kdo je právě ${p}. (Shift+${p})">${p}.</button>`).join('')}</div>`;
   $('favFromStart').onchange = (e) => localStorage.setItem(FAV_AUTO_KEY, e.target.checked ? '1' : '0');
 }
 favBar.addEventListener('click', (e) => {
+  const pl = e.target.closest('button[data-place]');
+  if (pl) { followPlaceN(+pl.dataset.place); return; }
   const b = e.target.closest('button[data-fav]');
   if (!b) return;
   followFav(b.dataset.fav);
 });
+// rychlá volba „sleduj, kdo je právě N." – kamera přeskočí, jakmile se pořadí na chvíli ustálí
+function followPlaceN(n) {
+  followPlace = n; fpCand = null;
+  const t = race?.standings()[n - 1];
+  if (t) renderer.followTeam = t.team.id;
+  setCamera('team');
+}
 function followFav(id) {
+  followPlace = 0;
   if (id) { renderer.followTeam = id; setCamera('team'); } else setCamera('auto');
   renderFavBar();
 }
 document.addEventListener('keydown', (e) => {
   if (e.target.closest('input, select, textarea')) return;
+  if (e.shiftKey && /^Digit[1-4]$/.test(e.code)) return followPlaceN(+e.code.slice(5));
   if (e.key === '0') return followFav('');
   const k = parseInt(e.key, 10);
   if (k >= 1 && k <= 9) { const t = favsInRace()[k - 1]; if (t) followFav(t.id); }
