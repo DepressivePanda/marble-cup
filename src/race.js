@@ -16,6 +16,7 @@ const SWAP_MARGIN = 40;                // px – hystereze, ať pořadí neblik�
 // takže má menší odpor a silnější tah (setrvačnost), malá naopak
 const sizeDrag = (r) => (MARBLE_R / r) ** 1.6;
 const sizePush = (r) => 1 + ((r / MARBLE_R) ** 1.8 - 1) * 0.12; // velká kulička trochu silnější tah (setrvačnost)
+const SAND_K = 0.998, ICE_K = 1.0006; // násobek rychlosti za krok na písku / ledu
 const PERF_G = 0.45; // o kolik % silnější „gravitace" na každých 0,1 výkonu nad průměr (×4,5 %)
 const sizeCap = (r) => (r / MARBLE_R) ** 0.7 * (1 + Math.max(0, r - 21) * 0.035);
 const V_SOFT = 3.2;
@@ -134,6 +135,9 @@ export class Race {
     Events.on(engine, 'collisionActive', (ev) => {
       for (const pair of ev.pairs) {
         const a = pair.bodyA.parent, c = pair.bodyB.parent;
+        // povrch kolejnice (led / písek) pod kuličkou
+        const sf = a.surf ? a : c.surf ? c : null;
+        if (sf) { const mm = (a.kind === 'marble' ? a : c.kind === 'marble' ? c : null)?.marble; if (mm) { mm.surf = sf.surf; mm.surfT = this.time; mm.surfDh = sf.dh; } }
         const cr = a.kind === 'crystal' ? a : c.kind === 'crystal' ? c : null;
         if (cr && (a.kind === 'marble' || c.kind === 'marble')) cr.touchT = this.time;
       }
@@ -636,6 +640,12 @@ export class Race {
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
       if (!m.finished && !m.waiting && !m.trapped && !m.held && !m.captured && !m.tunnel && !m.penHold) this.propel(m);
+      // led: skoro bez odporu (klouže, zrychluje); písek: brzdí
+      if (m.surf && this.time - m.surfT < 0.06) {
+        // led zrychluje jen z kopce – odražená kulička nesmí po ledu ujet zpátky nahoru
+        const k = m.surf === 'sand' ? SAND_K : Math.sign(vx) === m.surfDh ? ICE_K : 1;
+        b.positionPrev.x = b.position.x - vx * k; b.positionPrev.y = b.position.y - vy * k;
+      }
       if (!this.qual && this.time >= m.hopAt) this.hop(m, vx, vy, v);
       if (m.onGrid && b.position.y > this.track.grid.exitY) m.onGrid = false;
       // strop rychlosti: rychlejší kulička (vlastnost rychlost, únava podle výdrže) smí jet rychleji
@@ -661,12 +671,26 @@ export class Race {
       if (m.finished) continue;
 
       if (b.position.y > m.best + 30 || m.waiting) { m.best = Math.max(m.best, b.position.y); m.lastProgress = this.time; m.stuckN = 0; }
+      // na vodorovných úsecích se postup měří po trase (výška tam skoro neroste) – jinak by kuličku zbytečně šťouchal
+      else if (this.track.wins && this.steps % 6 === 0) {
+        const cy = courseY(this.track, b.position.x, b.position.y);
+        if (m.cbest == null || cy > m.cbest + 12) { m.cbest = Math.max(m.cbest ?? cy, cy); m.lastProgress = this.time; m.stuckN = 0; }
+      }
       if (this.time - m.lastProgress > (m.stuckN ? STUCK_AGAIN : STUCK_TIME)) {
         // šťouchnutí sílí, dokud se kulička nepohne – rozbije i „klenbu" kuliček nad úzkým otvorem
         const k = Math.min(2.6, 1 + (m.stuckN || 0) * 0.5);
         m.stuckN = (m.stuckN || 0) + 1;
-        b.positionPrev.x = b.position.x - this.rng.range(-2, 2) * k;
-        b.positionPrev.y = b.position.y + this.rng.range(1.2, 2) * k;
+        const sec = this.track.sections.find((q) => b.position.y >= q.y0 && b.position.y < q.y1);
+        const flat = sec && sec.x1 - sec.x0 > WORLD_W;
+        if (flat) {
+          // na přejezdu postrčit směrem jízdy, ne vyhodit nahoru
+          const dirx = Math.sign(sec.ox - (sec.x0 === sec.ox ? sec.x1 - WORLD_W : sec.x0)) || 1;
+          b.positionPrev.x = b.position.x - dirx * this.rng.range(1.5, 2.5) * k;
+          b.positionPrev.y = b.position.y + 0.6;
+        } else {
+          b.positionPrev.x = b.position.x - this.rng.range(-2, 2) * k;
+          b.positionPrev.y = b.position.y + this.rng.range(1.2, 2) * k;
+        }
         m.kickUntil = this.time + 0.2;
         m.lastProgress = this.time;
         m.nudges++;
@@ -694,7 +718,7 @@ export class Race {
 
     const winner = this.finishOrder[0];
     const allDone = this.finishOrder.length === this.marbles.length;
-    if (allDone || (winner && this.time - winner.finishTime > DNF_AFTER_WINNER) || this.time > MAX_RACE_TIME) {
+    if (allDone || (winner && this.time - winner.finishTime > Math.max(DNF_AFTER_WINNER, winner.finishTime * 0.45)) || this.time > MAX_RACE_TIME) {
       if (this.state !== 'finished') {
         this.state = 'finished';
         this.endT = this.time;

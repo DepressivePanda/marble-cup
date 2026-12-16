@@ -32,6 +32,8 @@ export const STYLE = {
   rail:    { fill: '#b9c4da', hi: '#ffffff', lo: '#4e5872', stroke: '#1d2333' },
   glass:   { fill: '#6fb4ea', hi: '#eaf7ff', lo: '#21507c', stroke: '#0f3050' },
   grid:    { fill: '#2e323d', hi: '#7c8394', lo: '#111318', stroke: '#e9e9e9' },
+  ice:     { fill: '#9fe6ff', hi: '#ffffff', lo: '#3f8fb8', stroke: '#1b4f6e', glow: '#d8f6ff', ice: true },
+  sand:    { fill: '#d9a95b', hi: '#ffe7b3', lo: '#8a6125', stroke: '#4a3210', sand: true },
 };
 
 const TILE_H = 640;
@@ -83,7 +85,7 @@ function partGradient(ctx, part, st, body) {
 }
 
 // hloubka „vytlačení" (3D bok tělesa) podle druhu
-const DEPTH = { ramp: 15, wall: 16, floor: 15, grid: 11, rail: 8, glass: 7, peg: 9, bumper: 15, kicker: 12, hub: 8, spinner: 11, piston: 12,
+const DEPTH = { ice: 15, sand: 15, ramp: 15, wall: 16, floor: 15, grid: 11, rail: 8, glass: 7, peg: 9, bumper: 15, kicker: 12, hub: 8, spinner: 11, piston: 12,
   seesaw: 11, gate: 12, door: 11, pendulum: 10, drum: 12, scale: 11, grate: 8, flipper: 11, magnet: 13 };
 const EX = 0.38; // směr hloubky: dolů a trochu doprava (světlo zleva shora)
 
@@ -122,6 +124,58 @@ function shade3(hex, amt) {
   const k = hex + amt;
   if (!shadeCache.has(k)) shadeCache.set(k, shade(hex, amt));
   return shadeCache.get(k);
+}
+
+// Plynulá kolejnice / oblouk: jeden profil po celé délce (stín, 3D bok, vrch, lesk) – bez švů mezi díly
+function railPath(ctx, pts, dx = 0, dy = 0) {
+  ctx.beginPath(); ctx.moveTo(pts[0].x + dx, pts[0].y + dy);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x + dx, pts[i].y + dy);
+}
+export function drawRail(ctx, rail, shadow = null, res = 1, style = STYLE, theme = null) {
+  const st = style[rail.kind] || style.ramp || STYLE.ramp, pts = rail.pts, t = rail.t;
+  const depth = DEPTH[rail.kind] ?? 14;
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // stín
+  ctx.strokeStyle = 'rgba(0,0,0,0.38)'; ctx.lineWidth = t;
+  if (shadow === 'blur') ctx.filter = `blur(${Math.max(1, 5 * res)}px)`;
+  railPath(ctx, pts, depth * 0.9, depth * 1.6); ctx.stroke();
+  ctx.filter = 'none';
+  // bok (3D): vrstvy posunuté do hloubky
+  for (let k = depth; k > 0; k -= 2) {
+    ctx.strokeStyle = shade3(st.fill, -0.18 - 0.25 * (k / depth)); ctx.lineWidth = t;
+    railPath(ctx, pts, k * EX, k); ctx.stroke();
+  }
+  // obrys + vrch
+  ctx.strokeStyle = st.stroke; ctx.lineWidth = t + 3; railPath(ctx, pts); ctx.stroke();
+  ctx.strokeStyle = st.fill; ctx.lineWidth = t; railPath(ctx, pts); ctx.stroke();
+  // tmavší spodní polovina a světlý lesk nahoře (světlo zleva shora)
+  ctx.strokeStyle = shade3(st.lo, 0.05); ctx.globalAlpha = 0.45; ctx.lineWidth = t * 0.42; railPath(ctx, pts, 0.8, t * 0.24); ctx.stroke();
+  ctx.strokeStyle = st.hi; ctx.globalAlpha = st.ice ? 0.85 : 0.55; ctx.lineWidth = Math.max(2, t * 0.22); railPath(ctx, pts, -0.6, -t * 0.24); ctx.stroke();
+  ctx.globalAlpha = 1;
+  if (st.sand) {
+    // zrnka písku
+    ctx.fillStyle = 'rgba(90,55,10,0.45)';
+    let h = 7;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.y - a.y);
+      for (let d = 0; d < len; d += 9) { h = (h * 1103515245 + 12345) >>> 0; const u = d / len, o = ((h >>> 8) % 100) / 100 - 0.5; ctx.fillRect(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u - t * 0.38 + o * t * 0.5, 1.6, 1.6); }
+    }
+  }
+  if (st.ice) {
+    // ledové odlesky
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.5;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.y - a.y);
+      for (let d = 30; d < len; d += 70) { const u = d / len, x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u - t * 0.3; ctx.beginPath(); ctx.moveTo(x - 6, y + 2); ctx.lineTo(x + 6, y - 2); ctx.stroke(); }
+    }
+  }
+  if (st.glow && theme) {
+    if (shadow === 'blur') { ctx.shadowColor = st.glow; ctx.shadowBlur = 12 * res; }
+    ctx.globalAlpha = 0.55; ctx.strokeStyle = st.glow; ctx.lineWidth = 2;
+    railPath(ctx, pts, 0, -t / 2); ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // Kreslení tělesa. shadow: 'blur' (dlaždice) | 'cheap' (pohyblivé) | null (editor)
@@ -449,8 +503,14 @@ export class Renderer {
     }
     ctx.setLineDash([]);
     // statická tělesa se stíny
+    for (const rl of tr.rails || []) {
+      let mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9;
+      for (const p of rl.pts) { mnx = Math.min(mnx, p.x); mxx = Math.max(mxx, p.x); mny = Math.min(mny, p.y); mxy = Math.max(mxy, p.y); }
+      if (mxy < y0 - 60 || mny > y1 + 60 || mxx < x0 - 60 || mnx > x1 + 60) continue;
+      drawRail(ctx, rl, 'blur', res, this.style, this.theme);
+    }
     for (const body of this.staticBodies) {
-      if (body.bounds.max.y < y0 - 40 || body.bounds.min.y > y1 + 40 || body.bounds.max.x < x0 - 40 || body.bounds.min.x > x1 + 40) continue;
+      if (body.hide || body.bounds.max.y < y0 - 40 || body.bounds.min.y > y1 + 40 || body.bounds.max.x < x0 - 40 || body.bounds.min.x > x1 + 40) continue;
       drawBody(ctx, body, 'blur', res, this.style, this.theme);
     }
     // čísla startovních pozic na roštu

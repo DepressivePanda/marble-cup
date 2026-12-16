@@ -112,6 +112,8 @@ export function themeStyle(t) {
     roller:  mat('#2b3145', null),
     flipper: { fill: '#f2f2f2', hi: '#ffffff', lo: '#9aa3b5', stroke: c.bumper, glow: c.bumper },
     magnet:  mat('#d22f3b', '#ff6b7a'),
+    ice:     { ...mat('#9fe6ff', '#d8f6ff'), ice: true },
+    sand:    { ...mat('#d9a95b', null), sand: true },
     planet:  mat(c.moving, c.moving),
     crystal: mat(c.accent, c.accent),
   };

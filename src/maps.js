@@ -68,9 +68,9 @@ const themed = Object.values(THEMES).map((t) => ({
 
 export const MAPS = [
   {
-    id: 'velky-svah', name: '🛤 Velký svah', desc: 'Nová trať bez omezení šířky: kamera jede i do stran, dlouhé přejezdy, mírné svahy s obloukovými otočkami a rozcestí – zkratka, vlnovka nebo serpentina. Výhybka se přehodí po každé kuličce.',
-    sequence: ['slopes', { type: 'traverse', dx: 1700 }, { type: 'routes', n: 2 }, 'queue', { type: 'traverse', dx: 1700 }, { type: 'slopes', count: 5 },
-      { type: 'routes', n: 3 }, { type: 'traverse', dx: -1700 }, 'queue', 'slopes', { type: 'traverse', dx: -1700 }, { type: 'routes', n: 3 }], flow: false,
+    id: 'velky-svah', name: '🛤 Velký svah', desc: 'Nová trať bez omezení šířky: kamera jede i do stran, dlouhé přejezdy se dvěma trasami nad sebou (led / písek), kladiva a závory, mírné svahy s obloukovými otočkami a rozcestí – zkratka, vlnovka nebo serpentina. Výhybka se přehodí po každé kuličce.',
+    sequence: ['slopes', { type: 'traverse', dx: 4600 }, { type: 'routes', n: 2 }, 'pendulums', 'queue', { type: 'traverse', dx: 4600 }, { type: 'slopes', count: 5 },
+      'spinners', { type: 'routes', n: 3 }, { type: 'traverse', dx: -4600 }, 'queue', 'drum', 'slopes', { type: 'traverse', dx: -4600 }, { type: 'routes', n: 3 }], flow: false,
   },
   ...themed,
   {

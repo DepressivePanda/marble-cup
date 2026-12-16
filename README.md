@@ -159,6 +159,13 @@ každého svahu kuličku **obloukem otočí** dolů a zpátky na další svah (j
 kuličce) na 2–3 trasy: **ZKRATKA** (prudké rampy a pinballové odrážeče), **VLNOVKA** a **SERPENTINA** (víc otoček).
 Pořadí se na trasách počítá podle ujeté dráhy, ne jen podle výšky.
 
+**Dlouhé přejezdy (v2):** přejezdy mají ~4 600 px (svět je široký přes 10 000 px). Na začátku přejezdu je **klapka na pantu**,
+která kuličky střídavě posílá na **dvě dráhy nad sebou**: horní **❄ LED** (mírný sklon, klouže a zrychluje jen směrem
+z kopce, ale jsou na ní závory) a dolní **⏳ PÍSEK** (prudší, ale brzdí). Obě se slévají do společné rampy s **kladivy**
+(kyvadla, která kuličky šťouchnou) a závorou. Svahy mají kromě obyčejných kolejí i ledovou a písečnou kolej a kladiva.
+Koleje a oblouky se kreslí jako **jeden plynulý kus** (oblouk navazuje na kolej bez švů, 3D boky, lesk, zrnka písku, odlesky ledu).
+Na dlouhých tratích se limit pro dojetí po vítězi prodlužuje (45 % vítězova času, min. 60 s).
+
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):
 - trať skládáš ze sekcí (všech 15 překážek, ⏸ Fronta, nebo 🎲 Náhodná), které se při každém závodě vylosují znovu,
