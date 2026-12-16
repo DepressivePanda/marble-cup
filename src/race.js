@@ -1,6 +1,6 @@
 // Simulace závodu – fyzika Matter.js s pevným časovým krokem (deterministická).
 import { makeRng } from './rng.js';
-import { buildTrack, tunnelAt, courseY, MARBLE_R, WALL, WORLD_W } from './track.js';
+import { buildTrack, tunnelAt, courseY, courseDir, MARBLE_R, WALL, WORLD_W } from './track.js';
 import { resolveSequence } from './maps.js';
 
 const { Engine, Composite, Bodies, Body, Events, Query } = Matter;
@@ -21,6 +21,7 @@ const PERF_G = 0.45; // o kolik % silnější „gravitace" na každých 0,1 vý
 const sizeCap = (r) => (r / MARBLE_R) ** 0.7 * (1 + Math.max(0, r - 21) * 0.035);
 const V_SOFT = 3.2;
 const NO_HOP = new Set(['queue', 'relay', 'tank', 'tower', 'serpentine', 'sieve', 'scale', 'switcher', 'threeWay', 'split', 'drum', 'blackhole', 'portals', 'saucers', 'routes']);                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
+const AI_EVERY = 4;                    // „inteligence" kuliček rozhoduje každé 4 kroky (45× za s)
 const PENALTY = 3;                     // s – trest za předčasný start
 const gauss = (rng) => { let u = 0; for (let i = 0; i < 6; i++) u += rng.next(); return (u - 3) / 1.22; };
 
@@ -108,6 +109,10 @@ export class Race {
       const risk = team.risk ?? src.risk ?? 0.2;
       const exp = team.exp ?? src.exp ?? 0.5;
       m.exp = exp; m.kslot = i;
+      // inteligence: postřeh (zrychlení, rychlost) + zkušenost; agresivita v soubojích podle ochoty riskovat
+      m.iq = Math.max(0, Math.min(1, (perf ? 0.3 * perf.accel + 0.25 * perf.speed + 0.1 * perf.stamina : 0.4) + 0.3 * exp));
+      m.aggr = Math.min(1, 0.15 + risk * 1.8);
+      m.ai = m.iq; m.seen = {}; m.wrongT = 0; m.fxT = -9; m.duelT = -9; m.aiHopT = -9;
       m.risky = !this.qual && rng.chance(risk);
       const base = perf ? 0.34 - 0.2 * perf.accel : 0.24;
       m.react = this.qual ? 0.15 : m.risky ? 0.05 + gauss(rng) * 0.05 * (1.15 - 0.6 * exp) : base + rng.range(0, 0.14);
@@ -118,6 +123,9 @@ export class Race {
       return m;
     });
     Composite.add(engine.world, this.marbles.map((m) => m.body));
+    // nebezpečí, která kuličky „vidí" před sebou: závory a kladiva
+    this.haz = [...t.bodies, ...t.dynamic].filter((q) => q.kind === 'gate' || q.kind === 'pendulum');
+    this.duelFeedT = -99;
     this.order = this.marbles.slice();
     this.stageStartRank = new Map(this.order.map((m, i) => [m, i]));
 
@@ -599,9 +607,11 @@ export class Race {
 
   racing() { return this.marbles.filter((m) => !m.finished); }
 
-  winAt(y) {
+  winAt(y, x = null) {
     const t = this.track;
     if (!t.wins) return { x0: 0, x1: WORLD_W };
+    // okna se na hranách překrývají – přednost má to, ve kterém kulička opravdu je
+    if (x != null) for (const w of t.wins) if (y >= w.y0 - 30 && y < w.y1 + 30 && x >= w.x0 && x <= w.x1) return w;
     for (const w of t.wins) if (y >= w.y0 - 30 && y < w.y1 + 30) return w;
     return y < t.wins[0].y0 ? t.wins[0] : t.wins[t.wins.length - 1];
   }
@@ -640,10 +650,12 @@ export class Race {
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
       if (!m.finished && !m.waiting && !m.trapped && !m.held && !m.captured && !m.tunnel && !m.penHold) this.propel(m);
+      if ((this.steps + m.slot) % AI_EVERY === 0 && this.time > 0) this.think(m);
       // led: skoro bez odporu (klouže, zrychluje); písek: brzdí
       if (m.surf && this.time - m.surfT < 0.06) {
         // led zrychluje jen z kopce – odražená kulička nesmí po ledu ujet zpátky nahoru
-        const k = m.surf === 'sand' ? SAND_K : Math.sign(vx) === m.surfDh ? ICE_K : 1;
+        // chytrá kulička v písku líp drží rychlost a na ledu líp využije skluz
+        const k = m.surf === 'sand' ? SAND_K + (1 - SAND_K) * 0.45 * m.ai : Math.sign(vx) === m.surfDh ? ICE_K + 0.0003 * m.ai : 1;
         b.positionPrev.x = b.position.x - vx * k; b.positionPrev.y = b.position.y - vy * k;
       }
       if (!this.qual && this.time >= m.hopAt) this.hop(m, vx, vy, v);
@@ -661,7 +673,7 @@ export class Race {
         b.positionPrev.y = b.position.y - vy * s;
       }
       // mimo okno trati (trať se může posouvat do stran – každý úsek má svoje okno)
-      const wn = this.winAt(b.position.y);
+      const wn = this.winAt(b.position.y, b.position.x);
       if (b.position.x < wn.x0 + WALL - 5 || b.position.x > wn.x1 - WALL + 5 || b.position.y < this.track.top) {
         const x = Math.min(Math.max(b.position.x, wn.x0 + WALL + m.r + 20), wn.x1 - WALL - m.r - 20);
         Body.setPosition(b, { x, y: Math.max(b.position.y, this.track.top + 60) });
@@ -763,6 +775,91 @@ export class Race {
     }
   }
 
+  // ---------------------------------------------------------------- inteligence kuliček
+  // Kulička čte trať před sebou: brzdí před zavřenou závorou a kladivem, proklouzne, když je volno, z protisměru
+  // se rychle vrátí do správného směru, pomalejší soupeřku přeskočí a v soubojích se strká. Čím chytřejší
+  // (postřeh, zkušenost) a čím líp zná úsek (každý další stejný typ úseku v závodě zná o kus líp), tím dřív a líp reaguje.
+  think(m) {
+    if (m.finished || m.waiting || m.trapped || m.held || m.captured || m.tunnel || m.penHold || m.air || m.pit || m.onGrid || m.saucer) return;
+    const b = m.body, p = b.position;
+    const vx = p.x - b.positionPrev.x, vy = p.y - b.positionPrev.y;
+    const cd = courseDir(this.track, p.x, p.y);
+    if (!cd) { m.wrongT = 0; return; } // svislé úseky: tam rozhoduje gravitace
+    if (m.lastKey !== cd.key || p.y > (m.keyY ?? -1e9) + 2500) { m.lastKey = cd.key; m.keyY = p.y; m.seen[cd.key] = (m.seen[cd.key] || 0) + 1; }
+    const know = Math.min(1, 0.6 * m.exp + 0.4 * Math.min(1, ((m.seen[cd.key] || 1) - 1) / 2));
+    const ai = (m.ai = 0.6 * m.iq + 0.4 * know);
+    const dt = AI_EVERY * STEP_MS / 1000;
+    const push = (ax, ay) => { b.positionPrev.x -= ax; b.positionPrev.y -= ay; };
+    const along = vx * cd.tx + vy * cd.ty;
+    // 1) protisměr: po reakční době zabere zpátky po směru trati
+    if (along < -0.25) {
+      m.wrongT += dt;
+      if (m.wrongT > 0.85 - 0.6 * ai) {
+        const a = 0.05 + 0.1 * ai;
+        push(cd.tx * a, Math.min(0, cd.ty * a));
+        if (!m.wrongFx) { m.wrongFx = true; this.aiFx(m, '↻', '#7fd4ff', true); }
+      }
+      return;
+    }
+    m.wrongT = 0; m.wrongFx = false;
+    if (along < 0.2) return;
+    const s = Math.sign(cd.tx) || 1, v = Math.hypot(vx, vy);
+    // 2) překážky před sebou
+    const look = 90 + 230 * ai;
+    let brake = 0, dash = 0;
+    for (const h of this.haz) {
+      const bb = h.bounds, rel = ((bb.min.x + bb.max.x) / 2 - p.x) * s;
+      if (rel < m.r || rel > look + 40) continue;
+      if (bb.max.y < p.y - m.r - 150 || bb.min.y > p.y + m.r) continue;
+      if (bb.max.y > p.y - m.r * 0.5) { if (v > 0.7) brake = Math.max(brake, 1 - rel / (look + 40)); }
+      else if (rel < 200) dash = 1;
+    }
+    // ostrá otočka před sebou: přibrzdit, ať kuličku nevynese
+    if (v > 3.2) for (const z of this.track.noHop || []) {
+      const cx = (z.x0 + z.x1) / 2, rel = (cx - p.x) * s;
+      if (rel > 0 && rel < 160 && p.y > z.y0 - 20 && p.y < z.y1) { brake = Math.max(brake, 0.35); break; }
+    }
+    if (brake > 0) {
+      const k = 1 - (0.015 + 0.04 * ai) * brake;
+      b.positionPrev.x = p.x - vx * k; b.positionPrev.y = p.y - vy * k;
+      if (brake > 0.3) this.aiFx(m, '!', '#ffcf5a');
+    } else if (dash) {
+      const a = 0.04 + 0.08 * ai;
+      push(cd.tx * a, 0);
+      this.aiFx(m, '»', '#8dff9a');
+    }
+    if (this.ghost || this.qual) return;
+    // 3) soupeřky: pomalejší přede mnou přeskočit, vedle mě souboj
+    for (const o of this.marbles) {
+      if (o === m || o.finished || o.air || o.held) continue;
+      const q = o.body.position, dx = q.x - p.x, dy = q.y - p.y;
+      const rr = m.r + o.r;
+      if (Math.abs(dx) > rr * 2.6 || Math.abs(dy) > rr) continue;
+      const ra = dx * cd.tx + dy * cd.ty, rp = Math.abs(-dx * cd.ty + dy * cd.tx);
+      const ov = (q.x - o.body.positionPrev.x) * cd.tx + (q.y - o.body.positionPrev.y) * cd.ty;
+      if (ra > rr * 0.6 && ra < rr * 2.4 && rp < rr * 0.7 && ov < along - 0.5 && this.time - m.aiHopT > 3.5 && this.rng.chance(0.25 + 0.5 * ai)) {
+        m.aiHopT = this.time;
+        if (this.hop(m, vx, vy, v)) this.aiFx(m, '⤴', '#ffffff', true);
+      } else if (Math.abs(ra) < rr * 0.9 && rp < rr * 1.15 && Math.abs(ov - along) < 0.8 && this.time - m.duelT > 1.6 && this.rng.chance(m.aggr * 0.6)) {
+        // souboj bok po boku: odvážnější se opře do soupeřky a vyrazí
+        m.duelT = this.time;
+        const f = (0.1 + 0.12 * ai) * (0.5 + m.aggr);
+        push(cd.tx * f, 0);
+        const ob = o.body, ok = 1 - 0.06 * (1 - (o.ai ?? 0.5) * 0.6);
+        ob.positionPrev.x = q.x - (q.x - ob.positionPrev.x) * ok;
+        this.aiFx(m, '⚔', '#ff8a7a', true);
+        if (this.time - this.duelFeedT > 14 && m.rank == null && this.order.indexOf(m) < 6) { this.duelFeedT = this.time; this.feed.push({ type: 'duel', a: m, b: o }); }
+        break;
+      }
+    }
+  }
+  aiFx(m, sym, color, force = false) {
+    if (!force && this.time - m.fxT < 1.2) return;
+    if (this.time - m.fxT < 0.4) return;
+    m.fxT = this.time;
+    this.events.push({ type: 'ai', x: m.body.position.x, y: m.body.position.y - m.r - 14, sym, color });
+  }
+
   // Skok s boostem: zhruba jednou za 5 s se kulička, která se valí po rampě, odrazí a vystřelí dopředu
   hop(m, vx, vy, v) {
     const b = m.body;
@@ -784,6 +881,7 @@ export class Race {
     m.hopFx = this.time; m.hopDir = dir; m.hops++;
     m.hopAt = this.time + this.rng.range(4, 6) - 0.8 * acc;
     this.events.push({ type: 'hop', x: b.position.x, y: b.position.y + m.r, dir, color: m.team.color });
+    return true;
   }
 
   // Výkon kuličky: zrychlení (tah ve směru pohybu) slábne s únavou podle výdrže

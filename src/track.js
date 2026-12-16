@@ -1386,10 +1386,11 @@ function slopes(b, rng, p = {}) {
   const out = [];
   const end = runs(b, rng, { n, dir, y, path, steps, kinds, out, slope: sl });
   for (const r of out) {
-    if (r.kind !== 'ramp' || steps.length && r === out[steps[0]] || !rng.chance(0.6)) continue;
+    if (r.kind !== 'ramp' || steps.length && r === out[steps[0]] || !rng.chance(0.8)) continue;
     const len = Math.abs(r.xe - r.x); if (len < 400) continue;
-    const u = rng.range(0.35, 0.65), px = r.x + (r.xe - r.x) * u;
-    hammer(b, rng, px, r.y + (r.ye - r.y) * u, 80);
+    const u = rng.range(0.35, 0.65), px = r.x + (r.xe - r.x) * u, py = r.y + (r.ye - r.y) * u;
+    if (rng.chance(0.55)) hammer(b, rng, px, py, 80);
+    else railWheel(b, rng, px, py, Math.sign(r.xe - r.x), 56);
   }
   if (kinds) for (const r of out) if (r.kind !== 'ramp') b.text(r.kind === 'ice' ? '❄ LED' : '⏳ PÍSEK', (r.x + r.xe) / 2, (r.y + r.ye) / 2 + 40, r.kind === 'ice' ? '#bff0ff' : '#ffd9a0');
   b.paths.push(path);
@@ -1397,12 +1398,24 @@ function slopes(b, rng, p = {}) {
 }
 
 // ---------------------------------------------------------------- Rozcestí (2–3 trasy, výhybka se přehodí po každé kuličce)
+// výhybka se občas přehodí i sama (motorek), nejen vahou projíždějících kuliček
+function autoFlip(b, f) {
+  const per = Array.from({ length: 8 }, () => b.rng.range(2.5, 7));
+  let k = 0;
+  f.next = b.rng.range(3, 8);
+  f.tick = (tm) => {
+    if (tm < f.next) return;
+    f.i = (f.i + 1) % f.states.length; f.last = tm; f.autoT = tm;
+    f.next = tm + per[k++ % per.length];
+  };
+  return f;
+}
 function flipFlop(b, cx, y, len, states) {
   const body = Bodies.rectangle(cx, y, len, 16, { isStatic: true, chamfer: { radius: 7 }, friction: 0.04, restitution: 0.15 });
   b.add(body, 'door');
-  const f = { i: 0, cur: states[0], states, last: -9 };
+  const f = autoFlip(b, { i: 0, cur: states[0], states, last: -9 });
   body.flip = f;
-  b.kinematic.push({ body, update: () => { f.cur += (f.states[f.i] - f.cur) * 0.07; Body.setAngle(body, f.cur, true); Body.setPosition(body, { x: cx, y }, true); } });
+  b.kinematic.push({ body, update: (tm) => { f.tick(tm); f.cur += (f.states[f.i] - f.cur) * 0.07; Body.setAngle(body, f.cur, true); Body.setPosition(body, { x: cx, y }, true); } });
   b.circle(cx, y, 10, 'hub');
   return body;
 }
@@ -1410,10 +1423,11 @@ function flipFlop(b, cx, y, len, states) {
 function hingeFlap(b, hx, hy, len, d, states) {
   const body = Bodies.rectangle(hx + d * len / 2, hy, len, 14, { isStatic: true, chamfer: { radius: 6 }, friction: 0.03, restitution: 0.1 });
   b.add(body, 'door');
-  const f = { i: 0, cur: states[0], states, last: -9 };
+  const f = autoFlip(b, { i: 0, cur: states[0], states, last: -9 });
   body.flip = f;
   const ox = d * len / 2;
-  b.kinematic.push({ body, update: () => {
+  b.kinematic.push({ body, update: (tm) => {
+    f.tick(tm);
     f.cur += (f.states[f.i] - f.cur) * 0.09;
     const c = Math.cos(f.cur), sn = Math.sin(f.cur);
     Body.setAngle(body, f.cur, true);
@@ -1489,6 +1503,23 @@ function hammer(b, rng, px, ySurf, Lp = 120) {
   b.pivot(body, px, py, (t) => A * Math.sin(w * t + ph));
   b.circle(px, py, 9, 'hub');
 }
+// mlýnek: pomalu se točící kolo s lopatkami nad kolejnicí – spodní lopatka jede po směru trati, takže kuličky
+// za ní chvíli počkají a pak je kolo posune dál (zdrží rychlé, nikoho nezasekne)
+function railWheel(b, rng, px, ySurf, d, Rb = 66) {
+  const hy = ySurf - 9 - 24 - Rb;
+  const parts = [];
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2;
+    parts.push(Bodies.rectangle(px + Math.cos(a) * Rb / 2, hy + Math.sin(a) * Rb / 2, Rb, 12, { angle: a, chamfer: { radius: 5 } }));
+  }
+  parts.push(Bodies.circle(px, hy, 16));
+  const body = b.compound(parts, 'drum');
+  body.restitution = 0.1;
+  const w = -d * rng.range(1.5, 2.1), ph = rng.range(0, 2);
+  b.pivot(body, px, hy, (t) => ph + w * t);
+  b.circle(px, hy, 8, 'hub');
+  return Rb + 24 + 9;
+}
 // závora v kanálu: svislá tyč ze stropu, v intervalech sjede dolů a na chvíli trať zavře
 function laneGate(b, rng, gx, ySurf, h = 100) {
   const bar = Bodies.rectangle(gx, ySurf - 9 - h / 2 - 6, 14, h, { isStatic: true, chamfer: { radius: 6 }, restitution: 0 });
@@ -1551,6 +1582,53 @@ function traverse(b, rng, p = {}) {
   return cY(uE) + 160;
 }
 
+// ---------------------------------------------------------------- Startovní rovinka: kuličky sjedou z roštu rovnou
+// na dlouhou mírnou rovinku do strany (pod stropem, ať nikdo nevyletí) – vlnky, kladiva a závora, pak trať pokračuje dolů
+function prologue(b, rng, p = {}) {
+  const dx = Math.abs(p.dx ?? 2700), t = 18, CEIL = 118, sl = 0.04;
+  const newOx = b.ox + dx;
+  const xA = L + 480, xEnd = newOx + WORLD_W - 190;
+  const yLand = b.landY ?? b.y + 100;                 // výška kolejnice pod koncem roštu (x ≈ R - 40)
+  // rozjezd: od dopadu kousek prudší, pak mírná rovinka (plynulý přechod)
+  const xK = R + 260, sl0 = 0.11;
+  const yAt = (x) => {
+    const y1 = yLand + (Math.min(x, xK) - (R - 40)) * sl0;
+    return x <= xK ? y1 : y1 + (x - xK) * sl;
+  };
+  // kolejnice s vlnkami (drncání) – jeden plynulý kus
+  const pts = [];
+  const bumps = [xA + 1500, xA + 1700, xA + 1900];
+  for (let x = xA; x < xEnd; x += 20) {
+    let y = yAt(x);
+    for (const bx of bumps) { const u = (x - bx) / 90; if (Math.abs(u) < 1) y -= 9 * (1 + Math.cos(u * Math.PI)) / 2; }
+    pts.push({ x, y });
+  }
+  pts.push({ x: xEnd, y: yAt(xEnd) });
+  b.poly(pts, t, 'ramp');
+  b.line(xA - 4, yAt(xA) - 90, xA - 4, yAt(xA) + 4, 16, 'wall', { noFillet: true }); // zarážka vzadu
+  // strop (mezery u kladiv), začíná až za dopadem z roštu
+  const hamX = [xA + 1150, xA + 2700];
+  const gateX = xA + 2250, wheelX = xA + 700;
+  const ceilFrom = R + 90;
+  let cx0 = ceilFrom;
+  for (const hx of [wheelX, ...hamX, xEnd - 140]) {
+    const cx1 = hx - 140;
+    if (cx1 - cx0 > 80) b.poly([{ x: cx0, y: yAt(cx0) - CEIL }, { x: cx1, y: yAt(cx1) - CEIL }], 14, 'wall');
+    cx0 = hx + 140;
+  }
+  for (const hx of hamX) hammer(b, rng, hx, yAt(hx), 90);
+  railWheel(b, rng, wheelX, yAt(wheelX), 1);
+  b.text('⚙ MLÝNEK', wheelX, yAt(wheelX) + 50, '#9fd0ff');
+  laneGate(b, rng, gateX, yAt(gateX), CEIL - 16);
+  b.text('🏁 STARTOVNÍ ROVINKA', R + 420, yAt(R + 420) - CEIL - 26, '#ffd166');
+  b.text('〰 VLNKY', bumps[1], yAt(bumps[1]) + 50, '#ffe7a3');
+  for (let k = 1; k < 8; k++) { const x = ceilFrom + ((xEnd - ceilFrom) * k) / 8; b.text('➜', x, yAt(x) - 64, 'rgba(255,214,102,0.55)'); }
+  b.paths.push([{ x: xA, y: yAt(xA) - OFF }, { x: xK, y: yAt(xK) - OFF }, { x: xEnd, y: yAt(xEnd) - OFF }]);
+  const yEnd = yAt(xEnd); // před posunem okna (yAt počítá s R starého okna)
+  b.ox = newOx; setWin(newOx);
+  return yEnd + 160;
+}
+
 export const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
@@ -1588,6 +1666,7 @@ export const SEGMENTS = {
   slopes: { name: 'Dlouhé svahy', fn: slopes },
   routes: { name: 'Rozcestí', fn: routes },
   traverse: { name: 'Přejezd', fn: traverse },
+  prologue: { name: 'Startovní rovinka', fn: prologue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
 
@@ -1710,6 +1789,24 @@ export function courseY(track, x, y) {
   }
   return y;
 }
+// směr trasy v místě kuličky (tečna nejbližší osy trasy) – pro „inteligenci" kuliček; null mimo trasy
+export function courseDir(track, x, y) {
+  for (const s of track.sections) {
+    if (!s.paths || y < s.y0 - 40 || y > s.y1) continue;
+    let best = 1e9, tx = 0, ty = 0;
+    for (const P of s.paths) {
+      for (let i = 1; i < P.pts.length; i++) {
+        const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy;
+        if (l2 < 1) continue;
+        const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
+        const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
+        if (d < best) { best = d; const l = Math.sqrt(l2); tx = dx / l; ty = dy / l; }
+      }
+    }
+    return best < 90 ? { tx, ty, key: s.key } : null;
+  }
+  return null;
+}
 export function buildTrack(sequence, rng, count = 8, theme = null) {
   setWin(0);
   const b = new Builder(rng);
@@ -1737,8 +1834,9 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
     const x = X0 + li * 30 - k * sp;
     slots.push({ x, lane: li, surf: lanes[li].yf - (lanes[li].xf - x) * gslope - 9 });
   }
-  // svod pod plošinou doleva do první sekce
-  b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
+  // svod pod plošinou doleva do první sekce (se startovní rovinkou kuličky sjedou z roštu rovnou na ni)
+  const first = sequence[0], longStart = (typeof first === 'string' ? first : first?.type) === 'prologue';
+  if (!longStart) b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
   const top0 = lanes[nLanes - 1];
   const pitX = L + 92, pitSurf = top0.yf - (top0.xf - pitX) * gslope - 9;
   const gridInfo = {
@@ -1746,6 +1844,7 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
     pit: { x: pitX, y: pitSurf - 118, lane: nLanes - 1, land: { x: L + 96, y: pitSurf - 21 } },
   };
   b.y = yA + 260;
+  if (longStart) { b.y = yA + 50; b.landY = yA + 150; }
 
   let stage = 1;
   sequence.forEach((item, index) => {

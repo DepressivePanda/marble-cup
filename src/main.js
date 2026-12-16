@@ -534,6 +534,9 @@ function processFeed() {
         say(`🚨 Předčasný start! ${nm(e.marble)} vyrazila ${e.early.toFixed(2)} s před zhasnutím – jde do boxu a startuje poslední.`, 'hot');
         banner(`🚨 PŘEDČASNÝ START!<small>${esc(e.marble.team.name)} · start z boxu</small>`, 'hot', 2400);
         break;
+      case 'duel':
+        say(`⚔ Souboj! ${nm(e.a)} se opřela do ${nm(e.b)} a bere si stopu.`);
+        break;
       case 'leapGo':
         music.sfx('leap');
         say(`🦘 ${nm(e.marble)} riskuje SKOK přes startovní pole!`, 'hot');

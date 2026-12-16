@@ -166,6 +166,20 @@ z kopce, ale jsou na ní závory) a dolní **⏳ PÍSEK** (prudší, ale brzdí)
 Koleje a oblouky se kreslí jako **jeden plynulý kus** (oblouk navazuje na kolej bez švů, 3D boky, lesk, zrnka písku, odlesky ledu).
 Na dlouhých tratích se limit pro dojetí po vítězi prodlužuje (45 % vítězova času, min. 60 s).
 
+**v3 – inteligence, rovinka, pixel art, C64:**
+- **Startovní rovinka:** z roštu kuličky sjedou rovnou na dlouhou mírnou rovinku (rozjezd, ⚙ mlýnek, 〰 vlnky,
+  kladiva, závora, strop) – nic nepadá svisle dolů ani skrz stěny.
+- **Inteligence kuliček:** kulička čte trať před sebou – před zavřenou závorou nebo kladivem přibrzdí (**!**), když je
+  volno, vyrazí (**»**), před ostrou otočkou ubere, z protisměru se po reakční době vrátí po směru trati (**↻**),
+  pomalejší soupeřku přeskočí (**⤴**) a vedle soupeřky svádí souboje (**⚔**, komentátor je hlásí). V písku drží
+  rychlost a na ledu líp využije skluz. Rozhoduje *postřeh* (zrychlení, rychlost), *zkušenost* (odjeté závody)
+  a *znalost trati* – každý další stejný typ úseku v závodě zná kulička o kus líp. Odvážné kuličky se víc strkají.
+- **Výhybky** se přehazují vahou kuliček i samy (motorek každých ~2,5–7 s).
+- **Mlýnek:** pomalu se točící kolo s lopatkami nad kolejí – rychlé kuličky zdrží, nikoho nezasekne (rovinka a svahy).
+- **Pixel art:** podklad tratě je pixelový (Bayerův dithering, cihly, pixelové hvězdy/listí/bubliny podle prostředí),
+  led a písek mají pixelové krystalky, zrnka a duny.
+- **Hudba ve stylu C64 (SID):** pulzní vlny s vibratem, rychlá arpeggia akordů, oktávová basa, šumové bicí a „bitcrush".
+
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):
 - trať skládáš ze sekcí (všech 15 překážek, ⏸ Fronta, nebo 🎲 Náhodná), které se při každém závodě vylosují znovu,

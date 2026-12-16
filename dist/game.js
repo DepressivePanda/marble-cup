@@ -2058,10 +2058,11 @@ function slopes(b, rng, p = {}) {
   const out = [];
   const end = runs(b, rng, { n, dir, y, path, steps, kinds, out, slope: sl });
   for (const r of out) {
-    if (r.kind !== 'ramp' || steps.length && r === out[steps[0]] || !rng.chance(0.6)) continue;
+    if (r.kind !== 'ramp' || steps.length && r === out[steps[0]] || !rng.chance(0.8)) continue;
     const len = Math.abs(r.xe - r.x); if (len < 400) continue;
-    const u = rng.range(0.35, 0.65), px = r.x + (r.xe - r.x) * u;
-    hammer(b, rng, px, r.y + (r.ye - r.y) * u, 80);
+    const u = rng.range(0.35, 0.65), px = r.x + (r.xe - r.x) * u, py = r.y + (r.ye - r.y) * u;
+    if (rng.chance(0.55)) hammer(b, rng, px, py, 80);
+    else railWheel(b, rng, px, py, Math.sign(r.xe - r.x), 56);
   }
   if (kinds) for (const r of out) if (r.kind !== 'ramp') b.text(r.kind === 'ice' ? '❄ LED' : '⏳ PÍSEK', (r.x + r.xe) / 2, (r.y + r.ye) / 2 + 40, r.kind === 'ice' ? '#bff0ff' : '#ffd9a0');
   b.paths.push(path);
@@ -2069,12 +2070,24 @@ function slopes(b, rng, p = {}) {
 }
 
 // ---------------------------------------------------------------- Rozcestí (2–3 trasy, výhybka se přehodí po každé kuličce)
+// výhybka se občas přehodí i sama (motorek), nejen vahou projíždějících kuliček
+function autoFlip(b, f) {
+  const per = Array.from({ length: 8 }, () => b.rng.range(2.5, 7));
+  let k = 0;
+  f.next = b.rng.range(3, 8);
+  f.tick = (tm) => {
+    if (tm < f.next) return;
+    f.i = (f.i + 1) % f.states.length; f.last = tm; f.autoT = tm;
+    f.next = tm + per[k++ % per.length];
+  };
+  return f;
+}
 function flipFlop(b, cx, y, len, states) {
   const body = Bodies.rectangle(cx, y, len, 16, { isStatic: true, chamfer: { radius: 7 }, friction: 0.04, restitution: 0.15 });
   b.add(body, 'door');
-  const f = { i: 0, cur: states[0], states, last: -9 };
+  const f = autoFlip(b, { i: 0, cur: states[0], states, last: -9 });
   body.flip = f;
-  b.kinematic.push({ body, update: () => { f.cur += (f.states[f.i] - f.cur) * 0.07; Body.setAngle(body, f.cur, true); Body.setPosition(body, { x: cx, y }, true); } });
+  b.kinematic.push({ body, update: (tm) => { f.tick(tm); f.cur += (f.states[f.i] - f.cur) * 0.07; Body.setAngle(body, f.cur, true); Body.setPosition(body, { x: cx, y }, true); } });
   b.circle(cx, y, 10, 'hub');
   return body;
 }
@@ -2082,10 +2095,11 @@ function flipFlop(b, cx, y, len, states) {
 function hingeFlap(b, hx, hy, len, d, states) {
   const body = Bodies.rectangle(hx + d * len / 2, hy, len, 14, { isStatic: true, chamfer: { radius: 6 }, friction: 0.03, restitution: 0.1 });
   b.add(body, 'door');
-  const f = { i: 0, cur: states[0], states, last: -9 };
+  const f = autoFlip(b, { i: 0, cur: states[0], states, last: -9 });
   body.flip = f;
   const ox = d * len / 2;
-  b.kinematic.push({ body, update: () => {
+  b.kinematic.push({ body, update: (tm) => {
+    f.tick(tm);
     f.cur += (f.states[f.i] - f.cur) * 0.09;
     const c = Math.cos(f.cur), sn = Math.sin(f.cur);
     Body.setAngle(body, f.cur, true);
@@ -2161,6 +2175,23 @@ function hammer(b, rng, px, ySurf, Lp = 120) {
   b.pivot(body, px, py, (t) => A * Math.sin(w * t + ph));
   b.circle(px, py, 9, 'hub');
 }
+// mlýnek: pomalu se točící kolo s lopatkami nad kolejnicí – spodní lopatka jede po směru trati, takže kuličky
+// za ní chvíli počkají a pak je kolo posune dál (zdrží rychlé, nikoho nezasekne)
+function railWheel(b, rng, px, ySurf, d, Rb = 66) {
+  const hy = ySurf - 9 - 24 - Rb;
+  const parts = [];
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2;
+    parts.push(Bodies.rectangle(px + Math.cos(a) * Rb / 2, hy + Math.sin(a) * Rb / 2, Rb, 12, { angle: a, chamfer: { radius: 5 } }));
+  }
+  parts.push(Bodies.circle(px, hy, 16));
+  const body = b.compound(parts, 'drum');
+  body.restitution = 0.1;
+  const w = -d * rng.range(1.5, 2.1), ph = rng.range(0, 2);
+  b.pivot(body, px, hy, (t) => ph + w * t);
+  b.circle(px, hy, 8, 'hub');
+  return Rb + 24 + 9;
+}
 // závora v kanálu: svislá tyč ze stropu, v intervalech sjede dolů a na chvíli trať zavře
 function laneGate(b, rng, gx, ySurf, h = 100) {
   const bar = Bodies.rectangle(gx, ySurf - 9 - h / 2 - 6, 14, h, { isStatic: true, chamfer: { radius: 6 }, restitution: 0 });
@@ -2223,6 +2254,53 @@ function traverse(b, rng, p = {}) {
   return cY(uE) + 160;
 }
 
+// ---------------------------------------------------------------- Startovní rovinka: kuličky sjedou z roštu rovnou
+// na dlouhou mírnou rovinku do strany (pod stropem, ať nikdo nevyletí) – vlnky, kladiva a závora, pak trať pokračuje dolů
+function prologue(b, rng, p = {}) {
+  const dx = Math.abs(p.dx ?? 2700), t = 18, CEIL = 118, sl = 0.04;
+  const newOx = b.ox + dx;
+  const xA = L + 480, xEnd = newOx + WORLD_W - 190;
+  const yLand = b.landY ?? b.y + 100;                 // výška kolejnice pod koncem roštu (x ≈ R - 40)
+  // rozjezd: od dopadu kousek prudší, pak mírná rovinka (plynulý přechod)
+  const xK = R + 260, sl0 = 0.11;
+  const yAt = (x) => {
+    const y1 = yLand + (Math.min(x, xK) - (R - 40)) * sl0;
+    return x <= xK ? y1 : y1 + (x - xK) * sl;
+  };
+  // kolejnice s vlnkami (drncání) – jeden plynulý kus
+  const pts = [];
+  const bumps = [xA + 1500, xA + 1700, xA + 1900];
+  for (let x = xA; x < xEnd; x += 20) {
+    let y = yAt(x);
+    for (const bx of bumps) { const u = (x - bx) / 90; if (Math.abs(u) < 1) y -= 9 * (1 + Math.cos(u * Math.PI)) / 2; }
+    pts.push({ x, y });
+  }
+  pts.push({ x: xEnd, y: yAt(xEnd) });
+  b.poly(pts, t, 'ramp');
+  b.line(xA - 4, yAt(xA) - 90, xA - 4, yAt(xA) + 4, 16, 'wall', { noFillet: true }); // zarážka vzadu
+  // strop (mezery u kladiv), začíná až za dopadem z roštu
+  const hamX = [xA + 1150, xA + 2700];
+  const gateX = xA + 2250, wheelX = xA + 700;
+  const ceilFrom = R + 90;
+  let cx0 = ceilFrom;
+  for (const hx of [wheelX, ...hamX, xEnd - 140]) {
+    const cx1 = hx - 140;
+    if (cx1 - cx0 > 80) b.poly([{ x: cx0, y: yAt(cx0) - CEIL }, { x: cx1, y: yAt(cx1) - CEIL }], 14, 'wall');
+    cx0 = hx + 140;
+  }
+  for (const hx of hamX) hammer(b, rng, hx, yAt(hx), 90);
+  railWheel(b, rng, wheelX, yAt(wheelX), 1);
+  b.text('⚙ MLÝNEK', wheelX, yAt(wheelX) + 50, '#9fd0ff');
+  laneGate(b, rng, gateX, yAt(gateX), CEIL - 16);
+  b.text('🏁 STARTOVNÍ ROVINKA', R + 420, yAt(R + 420) - CEIL - 26, '#ffd166');
+  b.text('〰 VLNKY', bumps[1], yAt(bumps[1]) + 50, '#ffe7a3');
+  for (let k = 1; k < 8; k++) { const x = ceilFrom + ((xEnd - ceilFrom) * k) / 8; b.text('➜', x, yAt(x) - 64, 'rgba(255,214,102,0.55)'); }
+  b.paths.push([{ x: xA, y: yAt(xA) - OFF }, { x: xK, y: yAt(xK) - OFF }, { x: xEnd, y: yAt(xEnd) - OFF }]);
+  const yEnd = yAt(xEnd); // před posunem okna (yAt počítá s R starého okna)
+  b.ox = newOx; setWin(newOx);
+  return yEnd + 160;
+}
+
 const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
@@ -2260,6 +2338,7 @@ const SEGMENTS = {
   slopes: { name: 'Dlouhé svahy', fn: slopes },
   routes: { name: 'Rozcestí', fn: routes },
   traverse: { name: 'Přejezd', fn: traverse },
+  prologue: { name: 'Startovní rovinka', fn: prologue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
 
@@ -2382,6 +2461,24 @@ function courseY(track, x, y) {
   }
   return y;
 }
+// směr trasy v místě kuličky (tečna nejbližší osy trasy) – pro „inteligenci" kuliček; null mimo trasy
+function courseDir(track, x, y) {
+  for (const s of track.sections) {
+    if (!s.paths || y < s.y0 - 40 || y > s.y1) continue;
+    let best = 1e9, tx = 0, ty = 0;
+    for (const P of s.paths) {
+      for (let i = 1; i < P.pts.length; i++) {
+        const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy;
+        if (l2 < 1) continue;
+        const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
+        const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
+        if (d < best) { best = d; const l = Math.sqrt(l2); tx = dx / l; ty = dy / l; }
+      }
+    }
+    return best < 90 ? { tx, ty, key: s.key } : null;
+  }
+  return null;
+}
 function buildTrack(sequence, rng, count = 8, theme = null) {
   setWin(0);
   const b = new Builder(rng);
@@ -2409,8 +2506,9 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
     const x = X0 + li * 30 - k * sp;
     slots.push({ x, lane: li, surf: lanes[li].yf - (lanes[li].xf - x) * gslope - 9 });
   }
-  // svod pod plošinou doleva do první sekce
-  b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
+  // svod pod plošinou doleva do první sekce (se startovní rovinkou kuličky sjedou z roštu rovnou na ni)
+  const first = sequence[0], longStart = (typeof first === 'string' ? first : first?.type) === 'prologue';
+  if (!longStart) b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
   const top0 = lanes[nLanes - 1];
   const pitX = L + 92, pitSurf = top0.yf - (top0.xf - pitX) * gslope - 9;
   const gridInfo = {
@@ -2418,6 +2516,7 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
     pit: { x: pitX, y: pitSurf - 118, lane: nLanes - 1, land: { x: L + 96, y: pitSurf - 21 } },
   };
   b.y = yA + 260;
+  if (longStart) { b.y = yA + 50; b.landY = yA + 150; }
 
   let stage = 1;
   sequence.forEach((item, index) => {
@@ -2472,7 +2571,7 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
   };
 }
 
-return { WORLD_W, WALL, MARBLE_R, TUNNEL_R, makeTunnel, tunnelAt, makeLaunchTube, makeCoil, ruleText, FLOW, MAGIC, PINBALL, SEGMENTS, courseY, buildTrack };
+return { WORLD_W, WALL, MARBLE_R, TUNNEL_R, makeTunnel, tunnelAt, makeLaunchTube, makeCoil, ruleText, FLOW, MAGIC, PINBALL, SEGMENTS, courseY, courseDir, buildTrack };
 })();
 
 __m['themes'] = (function () {
@@ -2678,8 +2777,8 @@ const themed = Object.values(THEMES).map((t) => ({
 
 const MAPS = [
   {
-    id: 'velky-svah', name: '🛤 Velký svah', desc: 'Nová trať bez omezení šířky: kamera jede i do stran, dlouhé přejezdy se dvěma trasami nad sebou (led / písek), kladiva a závory, mírné svahy s obloukovými otočkami a rozcestí – zkratka, vlnovka nebo serpentina. Výhybka se přehodí po každé kuličce.',
-    sequence: ['slopes', { type: 'traverse', dx: 4600 }, { type: 'routes', n: 2 }, 'pendulums', 'queue', { type: 'traverse', dx: 4600 }, { type: 'slopes', count: 5 },
+    id: 'velky-svah', name: '🛤 Velký svah', desc: 'Nová trať bez omezení šířky: start na dlouhé rovince s mlýnkem, vlnkami, kladivy a závorou, kamera jede i do stran, dlouhé přejezdy se dvěma trasami nad sebou (led / písek), kladiva a závory, mírné svahy s obloukovými otočkami a rozcestí – zkratka, vlnovka nebo serpentina. Výhybky se přehazují po kuličkách i samy.',
+    sequence: [{ type: 'prologue', dx: 2700 }, 'slopes', { type: 'traverse', dx: 4600 }, { type: 'routes', n: 2 }, 'pendulums', 'queue', { type: 'traverse', dx: 4600 }, { type: 'slopes', count: 5 },
       'spinners', { type: 'routes', n: 3 }, { type: 'traverse', dx: -4600 }, 'queue', 'drum', 'slopes', { type: 'traverse', dx: -4600 }, { type: 'routes', n: 3 }], flow: false,
   },
   ...themed,
@@ -2811,7 +2910,7 @@ return { makeRng, randomSeed };
 __m['race'] = (function () {
 // Simulace závodu – fyzika Matter.js s pevným časovým krokem (deterministická).
 const { makeRng } = __m['rng'];
-const { buildTrack, tunnelAt, courseY, MARBLE_R, WALL, WORLD_W } = __m['track'];
+const { buildTrack, tunnelAt, courseY, courseDir, MARBLE_R, WALL, WORLD_W } = __m['track'];
 const { resolveSequence } = __m['maps'];
 const { Engine, Composite, Bodies, Body, Events, Query } = Matter;
 
@@ -2831,6 +2930,7 @@ const PERF_G = 0.45; // o kolik % silnější „gravitace" na každých 0,1 vý
 const sizeCap = (r) => (r / MARBLE_R) ** 0.7 * (1 + Math.max(0, r - 21) * 0.035);
 const V_SOFT = 3.2;
 const NO_HOP = new Set(['queue', 'relay', 'tank', 'tower', 'serpentine', 'sieve', 'scale', 'switcher', 'threeWay', 'split', 'drum', 'blackhole', 'portals', 'saucers', 'routes']);                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
+const AI_EVERY = 4;                    // „inteligence" kuliček rozhoduje každé 4 kroky (45× za s)
 const PENALTY = 3;                     // s – trest za předčasný start
 const gauss = (rng) => { let u = 0; for (let i = 0; i < 6; i++) u += rng.next(); return (u - 3) / 1.22; };
 
@@ -2918,6 +3018,10 @@ class Race {
       const risk = team.risk ?? src.risk ?? 0.2;
       const exp = team.exp ?? src.exp ?? 0.5;
       m.exp = exp; m.kslot = i;
+      // inteligence: postřeh (zrychlení, rychlost) + zkušenost; agresivita v soubojích podle ochoty riskovat
+      m.iq = Math.max(0, Math.min(1, (perf ? 0.3 * perf.accel + 0.25 * perf.speed + 0.1 * perf.stamina : 0.4) + 0.3 * exp));
+      m.aggr = Math.min(1, 0.15 + risk * 1.8);
+      m.ai = m.iq; m.seen = {}; m.wrongT = 0; m.fxT = -9; m.duelT = -9; m.aiHopT = -9;
       m.risky = !this.qual && rng.chance(risk);
       const base = perf ? 0.34 - 0.2 * perf.accel : 0.24;
       m.react = this.qual ? 0.15 : m.risky ? 0.05 + gauss(rng) * 0.05 * (1.15 - 0.6 * exp) : base + rng.range(0, 0.14);
@@ -2928,6 +3032,9 @@ class Race {
       return m;
     });
     Composite.add(engine.world, this.marbles.map((m) => m.body));
+    // nebezpečí, která kuličky „vidí" před sebou: závory a kladiva
+    this.haz = [...t.bodies, ...t.dynamic].filter((q) => q.kind === 'gate' || q.kind === 'pendulum');
+    this.duelFeedT = -99;
     this.order = this.marbles.slice();
     this.stageStartRank = new Map(this.order.map((m, i) => [m, i]));
 
@@ -3409,9 +3516,11 @@ class Race {
 
   racing() { return this.marbles.filter((m) => !m.finished); }
 
-  winAt(y) {
+  winAt(y, x = null) {
     const t = this.track;
     if (!t.wins) return { x0: 0, x1: WORLD_W };
+    // okna se na hranách překrývají – přednost má to, ve kterém kulička opravdu je
+    if (x != null) for (const w of t.wins) if (y >= w.y0 - 30 && y < w.y1 + 30 && x >= w.x0 && x <= w.x1) return w;
     for (const w of t.wins) if (y >= w.y0 - 30 && y < w.y1 + 30) return w;
     return y < t.wins[0].y0 ? t.wins[0] : t.wins[t.wins.length - 1];
   }
@@ -3450,10 +3559,12 @@ class Race {
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
       if (!m.finished && !m.waiting && !m.trapped && !m.held && !m.captured && !m.tunnel && !m.penHold) this.propel(m);
+      if ((this.steps + m.slot) % AI_EVERY === 0 && this.time > 0) this.think(m);
       // led: skoro bez odporu (klouže, zrychluje); písek: brzdí
       if (m.surf && this.time - m.surfT < 0.06) {
         // led zrychluje jen z kopce – odražená kulička nesmí po ledu ujet zpátky nahoru
-        const k = m.surf === 'sand' ? SAND_K : Math.sign(vx) === m.surfDh ? ICE_K : 1;
+        // chytrá kulička v písku líp drží rychlost a na ledu líp využije skluz
+        const k = m.surf === 'sand' ? SAND_K + (1 - SAND_K) * 0.45 * m.ai : Math.sign(vx) === m.surfDh ? ICE_K + 0.0003 * m.ai : 1;
         b.positionPrev.x = b.position.x - vx * k; b.positionPrev.y = b.position.y - vy * k;
       }
       if (!this.qual && this.time >= m.hopAt) this.hop(m, vx, vy, v);
@@ -3471,7 +3582,7 @@ class Race {
         b.positionPrev.y = b.position.y - vy * s;
       }
       // mimo okno trati (trať se může posouvat do stran – každý úsek má svoje okno)
-      const wn = this.winAt(b.position.y);
+      const wn = this.winAt(b.position.y, b.position.x);
       if (b.position.x < wn.x0 + WALL - 5 || b.position.x > wn.x1 - WALL + 5 || b.position.y < this.track.top) {
         const x = Math.min(Math.max(b.position.x, wn.x0 + WALL + m.r + 20), wn.x1 - WALL - m.r - 20);
         Body.setPosition(b, { x, y: Math.max(b.position.y, this.track.top + 60) });
@@ -3573,6 +3684,91 @@ class Race {
     }
   }
 
+  // ---------------------------------------------------------------- inteligence kuliček
+  // Kulička čte trať před sebou: brzdí před zavřenou závorou a kladivem, proklouzne, když je volno, z protisměru
+  // se rychle vrátí do správného směru, pomalejší soupeřku přeskočí a v soubojích se strká. Čím chytřejší
+  // (postřeh, zkušenost) a čím líp zná úsek (každý další stejný typ úseku v závodě zná o kus líp), tím dřív a líp reaguje.
+  think(m) {
+    if (m.finished || m.waiting || m.trapped || m.held || m.captured || m.tunnel || m.penHold || m.air || m.pit || m.onGrid || m.saucer) return;
+    const b = m.body, p = b.position;
+    const vx = p.x - b.positionPrev.x, vy = p.y - b.positionPrev.y;
+    const cd = courseDir(this.track, p.x, p.y);
+    if (!cd) { m.wrongT = 0; return; } // svislé úseky: tam rozhoduje gravitace
+    if (m.lastKey !== cd.key || p.y > (m.keyY ?? -1e9) + 2500) { m.lastKey = cd.key; m.keyY = p.y; m.seen[cd.key] = (m.seen[cd.key] || 0) + 1; }
+    const know = Math.min(1, 0.6 * m.exp + 0.4 * Math.min(1, ((m.seen[cd.key] || 1) - 1) / 2));
+    const ai = (m.ai = 0.6 * m.iq + 0.4 * know);
+    const dt = AI_EVERY * STEP_MS / 1000;
+    const push = (ax, ay) => { b.positionPrev.x -= ax; b.positionPrev.y -= ay; };
+    const along = vx * cd.tx + vy * cd.ty;
+    // 1) protisměr: po reakční době zabere zpátky po směru trati
+    if (along < -0.25) {
+      m.wrongT += dt;
+      if (m.wrongT > 0.85 - 0.6 * ai) {
+        const a = 0.05 + 0.1 * ai;
+        push(cd.tx * a, Math.min(0, cd.ty * a));
+        if (!m.wrongFx) { m.wrongFx = true; this.aiFx(m, '↻', '#7fd4ff', true); }
+      }
+      return;
+    }
+    m.wrongT = 0; m.wrongFx = false;
+    if (along < 0.2) return;
+    const s = Math.sign(cd.tx) || 1, v = Math.hypot(vx, vy);
+    // 2) překážky před sebou
+    const look = 90 + 230 * ai;
+    let brake = 0, dash = 0;
+    for (const h of this.haz) {
+      const bb = h.bounds, rel = ((bb.min.x + bb.max.x) / 2 - p.x) * s;
+      if (rel < m.r || rel > look + 40) continue;
+      if (bb.max.y < p.y - m.r - 150 || bb.min.y > p.y + m.r) continue;
+      if (bb.max.y > p.y - m.r * 0.5) { if (v > 0.7) brake = Math.max(brake, 1 - rel / (look + 40)); }
+      else if (rel < 200) dash = 1;
+    }
+    // ostrá otočka před sebou: přibrzdit, ať kuličku nevynese
+    if (v > 3.2) for (const z of this.track.noHop || []) {
+      const cx = (z.x0 + z.x1) / 2, rel = (cx - p.x) * s;
+      if (rel > 0 && rel < 160 && p.y > z.y0 - 20 && p.y < z.y1) { brake = Math.max(brake, 0.35); break; }
+    }
+    if (brake > 0) {
+      const k = 1 - (0.015 + 0.04 * ai) * brake;
+      b.positionPrev.x = p.x - vx * k; b.positionPrev.y = p.y - vy * k;
+      if (brake > 0.3) this.aiFx(m, '!', '#ffcf5a');
+    } else if (dash) {
+      const a = 0.04 + 0.08 * ai;
+      push(cd.tx * a, 0);
+      this.aiFx(m, '»', '#8dff9a');
+    }
+    if (this.ghost || this.qual) return;
+    // 3) soupeřky: pomalejší přede mnou přeskočit, vedle mě souboj
+    for (const o of this.marbles) {
+      if (o === m || o.finished || o.air || o.held) continue;
+      const q = o.body.position, dx = q.x - p.x, dy = q.y - p.y;
+      const rr = m.r + o.r;
+      if (Math.abs(dx) > rr * 2.6 || Math.abs(dy) > rr) continue;
+      const ra = dx * cd.tx + dy * cd.ty, rp = Math.abs(-dx * cd.ty + dy * cd.tx);
+      const ov = (q.x - o.body.positionPrev.x) * cd.tx + (q.y - o.body.positionPrev.y) * cd.ty;
+      if (ra > rr * 0.6 && ra < rr * 2.4 && rp < rr * 0.7 && ov < along - 0.5 && this.time - m.aiHopT > 3.5 && this.rng.chance(0.25 + 0.5 * ai)) {
+        m.aiHopT = this.time;
+        if (this.hop(m, vx, vy, v)) this.aiFx(m, '⤴', '#ffffff', true);
+      } else if (Math.abs(ra) < rr * 0.9 && rp < rr * 1.15 && Math.abs(ov - along) < 0.8 && this.time - m.duelT > 1.6 && this.rng.chance(m.aggr * 0.6)) {
+        // souboj bok po boku: odvážnější se opře do soupeřky a vyrazí
+        m.duelT = this.time;
+        const f = (0.1 + 0.12 * ai) * (0.5 + m.aggr);
+        push(cd.tx * f, 0);
+        const ob = o.body, ok = 1 - 0.06 * (1 - (o.ai ?? 0.5) * 0.6);
+        ob.positionPrev.x = q.x - (q.x - ob.positionPrev.x) * ok;
+        this.aiFx(m, '⚔', '#ff8a7a', true);
+        if (this.time - this.duelFeedT > 14 && m.rank == null && this.order.indexOf(m) < 6) { this.duelFeedT = this.time; this.feed.push({ type: 'duel', a: m, b: o }); }
+        break;
+      }
+    }
+  }
+  aiFx(m, sym, color, force = false) {
+    if (!force && this.time - m.fxT < 1.2) return;
+    if (this.time - m.fxT < 0.4) return;
+    m.fxT = this.time;
+    this.events.push({ type: 'ai', x: m.body.position.x, y: m.body.position.y - m.r - 14, sym, color });
+  }
+
   // Skok s boostem: zhruba jednou za 5 s se kulička, která se valí po rampě, odrazí a vystřelí dopředu
   hop(m, vx, vy, v) {
     const b = m.body;
@@ -3594,6 +3790,7 @@ class Race {
     m.hopFx = this.time; m.hopDir = dir; m.hops++;
     m.hopAt = this.time + this.rng.range(4, 6) - 0.8 * acc;
     this.events.push({ type: 'hop', x: b.position.x, y: b.position.y + m.r, dir, color: m.team.color });
+    return true;
   }
 
   // Výkon kuličky: zrychlení (tah ve směru pohybu) slábne s únavou podle výdrže
@@ -3994,6 +4191,77 @@ const STYLE = {
 const TILE_H = 640;
 const TAU = Math.PI * 2;
 
+// ---------------------------------------------------------------- pixelartový podklad
+// Nízké rozlišení (1 herní pixel = PX bodů světa), Bayerův dithering přechodu, cihlová/kamenná zeď a pixelové
+// motivy prostředí (hvězdy, listí, bubliny, jiskry, vločky). Kreslí se jednou do dlaždice, zvětšené bez vyhlazení.
+const PX = 6;
+const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+const hexRgb = (h) => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+const hslRgb = (h, s, l) => {
+  s /= 100; l /= 100;
+  const k = (n) => (n + h / 30) % 12, a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(f(0) * 255), Math.round(f(8) * 255), Math.round(f(4) * 255)];
+};
+const hash2 = (x, y) => { let h = (x * 374761393 + y * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const AMB_PIX = {
+  space: [[255, 255, 255], [190, 170, 255], [140, 220, 255]],
+  forest: [[120, 200, 90], [70, 150, 60], [200, 230, 120]],
+  ocean: [[150, 230, 255], [90, 180, 230], [220, 250, 255]],
+  volcano: [[255, 120, 40], [255, 200, 60], [190, 50, 20]],
+  ice: [[230, 248, 255], [170, 220, 250], [255, 255, 255]],
+};
+function pixelBackdrop(ctx, x0, y0, w, h, tr, th, hues) {
+  const gx0 = Math.floor(x0 / PX), gy0 = Math.floor(y0 / PX);
+  const cw = Math.ceil(w / PX) + 2, chh = Math.ceil(h / PX) + 2;
+  const c = document.createElement('canvas'); c.width = cw; c.height = chh;
+  const g = c.getContext('2d'), img = g.createImageData(cw, chh), d = img.data;
+  const base = th ? hexRgb(th.bg[0]) : [18, 26, 44];
+  const amb = AMB_PIX[th?.ambient] || AMB_PIX.space;
+  const secs = tr.sections;
+  let si = 0;
+  for (let j = 0; j < chh; j++) {
+    const gy = gy0 + j, wy = gy * PX;
+    while (si < secs.length - 1 && secs[si].y1 < wy) si++;
+    const s = secs[si];
+    const inS = s && wy >= s.y0 && wy < s.y1;
+    const f = inS ? (wy - s.y0) / Math.max(1, s.y1 - s.y0) : 0.5;
+    // paleta úseku: 4 odstíny od tmavého k o něco světlejšímu, jemně obarvené odstínem úseku
+    const tint = inS ? hslRgb(hues[si] ?? 220, 45, 30) : base;
+    const pal = [0.55, 0.75, 0.95, 1.15].map((k) => base.map((v, q) => Math.min(255, Math.round(v * k * 1.35 + tint[q] * 0.18 * k))));
+    const brickRow = Math.floor(gy / 4);
+    for (let i = 0; i < cw; i++) {
+      const gx = gx0 + i, o = (j * cw + i) * 4;
+      // přechod shora (světlejší) dolů (tmavší) přes Bayerovu matici
+      const lv = (1 - f) * 2.6 + BAYER[(gy & 3) * 4 + (gx & 3)] / 16;
+      let col = pal[Math.min(3, Math.max(0, Math.floor(lv)))];
+      // cihly 8×4 s posunem v lichých řadách: spára o odstín tmavší
+      const mortar = (gy & 3) === 0 || ((gx + (brickRow & 1) * 4) & 7) === 0;
+      if (mortar) col = pal[Math.max(0, Math.min(3, Math.floor(lv)) - 1)];
+      let r = col[0], gg = col[1], bb = col[2];
+      const hsh = hash2(gx, gy);
+      if (!mortar && hsh < 0.035) { r = Math.min(255, r + 10); gg = Math.min(255, gg + 10); bb = Math.min(255, bb + 12); }
+      // pixelové motivy prostředí (řídké)
+      if (hsh > 0.9965) { const a = amb[Math.floor(hash2(gy, gx) * amb.length)]; r = a[0]; gg = a[1]; bb = a[2]; }
+      d[o] = r; d[o + 1] = gg; d[o + 2] = bb; d[o + 3] = 255;
+    }
+  }
+  // hvězdičky do kříže (jen pár na dlaždici)
+  for (let k = 0; k < 6; k++) {
+    const hx = hash2(gx0 * 7 + k, gy0 * 13 + k), hy = hash2(gy0 * 3 + k, gx0 * 5 - k);
+    const i = 2 + Math.floor(hx * (cw - 4)), j = 2 + Math.floor(hy * (chh - 4)), a = amb[k % amb.length];
+    for (const [di, dj, al] of [[0, 0, 1], [1, 0, 0.55], [-1, 0, 0.55], [0, 1, 0.55], [0, -1, 0.55]]) {
+      const o = ((j + dj) * cw + i + di) * 4;
+      for (let q = 0; q < 3; q++) d[o + q] = Math.round(d[o + q] * (1 - al) + a[q] * al);
+    }
+  }
+  g.putImageData(img, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(c, gx0 * PX, gy0 * PX, cw * PX, chh * PX);
+  ctx.restore();
+}
+
 let hazardPat = null;
 function hazard(ctx, color) {
   if (!hazardPat) {
@@ -4108,22 +4376,44 @@ function drawRail(ctx, rail, shadow = null, res = 1, style = STYLE, theme = null
   ctx.strokeStyle = shade3(st.lo, 0.05); ctx.globalAlpha = 0.45; ctx.lineWidth = t * 0.42; railPath(ctx, pts, 0.8, t * 0.24); ctx.stroke();
   ctx.strokeStyle = st.hi; ctx.globalAlpha = st.ice ? 0.85 : 0.55; ctx.lineWidth = Math.max(2, t * 0.22); railPath(ctx, pts, -0.6, -t * 0.24); ctx.stroke();
   ctx.globalAlpha = 1;
-  if (st.sand) {
-    // zrnka písku
-    ctx.fillStyle = 'rgba(90,55,10,0.45)';
-    let h = 7;
+  if (st.sand || st.ice) {
+    // pixelový povrch: čtverečky na mřížce 3 px – písek zrnka a duny ve třech odstínech, led krystalky a třpyt
+    const P3 = 3;
+    const cols = st.sand ? ['#f6d38c', '#c08a3e', '#8a5a1e', '#ffefc2'] : ['#ffffff', '#c8f2ff', '#5fb6e0', '#e8fbff'];
+    let h = st.sand ? 7 : 11;
     for (let i = 1; i < pts.length; i++) {
       const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.y - a.y);
-      for (let d = 0; d < len; d += 9) { h = (h * 1103515245 + 12345) >>> 0; const u = d / len, o = ((h >>> 8) % 100) / 100 - 0.5; ctx.fillRect(a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u - t * 0.38 + o * t * 0.5, 1.6, 1.6); }
+      if (len < 1) continue;
+      const nx = (b.y - a.y) / len, ny = -(b.x - a.x) / len; // normála nahoru
+      const step = st.sand ? 4 : 7;
+      for (let dd = 0; dd < len; dd += step) {
+        h = (h * 1103515245 + 12345) >>> 0;
+        const u = dd / len, r1 = ((h >>> 8) % 1000) / 1000, r2 = ((h >>> 18) % 1000) / 1000;
+        const off = (r1 - 0.15) * t * 0.85;
+        const x = a.x + (b.x - a.x) * u + nx * off, y = a.y + (b.y - a.y) * u + ny * off;
+        const ci = st.sand ? (r2 < 0.45 ? 0 : r2 < 0.8 ? 1 : r2 < 0.95 ? 2 : 3) : (r2 < 0.12 ? 0 : r2 < 0.6 ? 1 : r2 < 0.85 ? 2 : 3);
+        ctx.fillStyle = cols[ci];
+        ctx.globalAlpha = st.sand ? 0.85 : 0.75;
+        ctx.fillRect(Math.round(x / P3) * P3, Math.round(y / P3) * P3, P3, P3);
+      }
+      if (st.ice) {
+        // pixelové krystalky (křížky) po ~90 px
+        for (let dd = 40; dd < len; dd += 90) {
+          const u = dd / len, x = Math.round((a.x + (b.x - a.x) * u + nx * t * 0.25) / P3) * P3, y = Math.round((a.y + (b.y - a.y) * u + ny * t * 0.25) / P3) * P3;
+          ctx.globalAlpha = 0.95; ctx.fillStyle = '#ffffff';
+          ctx.fillRect(x, y - P3, P3, P3 * 3); ctx.fillRect(x - P3, y, P3 * 3, P3);
+        }
+      } else {
+        // duny: tmavší pixelové vlnky
+        ctx.fillStyle = '#9a6a2a'; ctx.globalAlpha = 0.6;
+        for (let dd = 0; dd < len; dd += P3) {
+          const u = dd / len, wv = Math.sin(dd * 0.07) * t * 0.18;
+          const x = a.x + (b.x - a.x) * u + nx * wv, y = a.y + (b.y - a.y) * u + ny * wv;
+          if (Math.sin(dd * 0.07) > 0.6) ctx.fillRect(Math.round(x / P3) * P3, Math.round(y / P3) * P3, P3, P3);
+        }
+      }
     }
-  }
-  if (st.ice) {
-    // ledové odlesky
-    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.5;
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.y - a.y);
-      for (let d = 30; d < len; d += 70) { const u = d / len, x = a.x + (b.x - a.x) * u, y = a.y + (b.y - a.y) * u - t * 0.3; ctx.beginPath(); ctx.moveTo(x - 6, y + 2); ctx.lineTo(x + 6, y - 2); ctx.stroke(); }
-    }
+    ctx.globalAlpha = 1;
   }
   if (st.glow && theme) {
     if (shadow === 'blur') { ctx.shadowColor = st.glow; ctx.shadowBlur = 12 * res; }
@@ -4364,10 +4654,9 @@ class Renderer {
     ctx.beginPath();
     for (const wn of wins) if (wn.y1 > y0 - 40 && wn.y0 < y1 + 40 && wn.x1 > x0 && wn.x0 < x1) ctx.rect(wn.x0, wn.y0 - 1, wn.x1 - wn.x0, wn.y1 - wn.y0 + 2);
     ctx.clip();
-    ctx.fillStyle = th ? th.track : '#121a2c'; ctx.fillRect(x0, y0, WORLD_W, TILE_H);
-    if (th) this.tileMotif(ctx, th, y0, y1, x0);
+    pixelBackdrop(ctx, x0, y0, WORLD_W, TILE_H, tr, th, this.sectionHue);
     tr.sections.forEach((s, k) => {
-      if (s.y1 < y0 || s.y0 > y1 || th) return;
+      if (s.y1 < y0 || s.y0 > y1 || true) return;
       const hue = this.sectionHue[k];
       const g = ctx.createLinearGradient(0, s.y0, 0, s.y1);
       g.addColorStop(0, `hsla(${hue},45%,22%,0.55)`); g.addColorStop(1, `hsla(${hue},40%,12%,0.35)`);
@@ -4378,7 +4667,7 @@ class Renderer {
     // jemná šestiúhelníková síť
     ctx.strokeStyle = 'rgba(255,255,255,0.028)'; ctx.lineWidth = 1;
     const hs = 46, hh = hs * Math.sqrt(3) / 2;
-    if (!th) for (let yy = Math.floor(y0 / hh) * hh; yy < y1 + hh; yy += hh) {
+    if (false) for (let yy = Math.floor(y0 / hh) * hh; yy < y1 + hh; yy += hh) {
       const odd = Math.round(yy / hh) % 2;
       for (let xx = (odd ? hs * 1.5 : 0) + Math.floor(x0 / (hs * 3)) * hs * 3; xx < x1 + hs; xx += hs * 3) {
         ctx.beginPath();
@@ -6355,6 +6644,9 @@ class Renderer {
           const a = (e.dir > 0 ? Math.PI : 0) + (Math.random() - 0.5) * 0.9, sp = 180 + Math.random() * 220;
           this.particles.push({ k: 'spark', x: e.x, y: e.y - 14, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.2 + Math.random() * 0.2, s: 2, color: i % 2 ? '#ffffff' : e.color });
         }
+      } else if (e.type === 'ai') {
+        // „myšlenka" kuličky: brzdí (!), vyráží (»), otáčí se po směru (↻), skáče přes soupeřku (⤴), souboj (⚔)
+        this.particles.push({ k: 'text', text: e.sym, x: e.x, y: e.y, vx: 0, vy: -45, life: 0.8, s: 17, color: e.color, nog: true });
       } else if (e.type === 'nudge') {
         for (let i = 0; i < 8; i++) {
           const a = Math.random() * TAU;
@@ -6750,32 +7042,34 @@ return { loadCustomMaps, upsertMap, deleteMap, newMapId, sanitizeMap, encodeMap,
 })();
 
 __m['music'] = (function () {
-// Hudba: generovaná přímo ve Web Audio (žádné soubory). Chytlavá smyčka C–G–Am–F s melodií,
-// basou, bicími a arpeggiem. Intenzita podle fáze: kvalifikace, rošt, závod, finále, vítěz.
+// Hudba ve stylu Commodore 64 (čip SID): tři hlasy – pulzní melodie s vibratem, rychlé arpeggio akordů
+// (typické „cvrlikání" C64), oktávová basa – a šumové bicí. Všechno generované ve Web Audio, lehce „bitcrush".
+// Intenzita podle fáze: kvalifikace, rošt, závod, finále, vítěz.
 
 const N = (m) => 440 * 2 ** ((m - 69) / 12);
 const _ = -1;
-// melodie: 8 taktů po 16 šestnáctinách (A + B)
+// melodie: 8 taktů po 16 šestnáctinách, a moll (Am – F – C – G, pak Am – F – G – E)
 const LEAD = [
-  [76, _, 76, _, 79, _, 76, _, 72, _, 74, _, 76, _, _, _],
-  [74, _, 74, _, 79, _, 74, _, 71, _, 72, _, 74, _, _, _],
-  [72, _, 72, _, 76, _, 72, _, 69, _, 71, _, 72, _, 76, _],
-  [77, _, 76, _, 74, _, 72, _, 74, _, _, _, 67, _, _, _],
-  [79, _, 79, 81, 79, _, 76, _, 72, _, 76, _, 79, _, 84, _],
-  [83, _, 81, _, 79, _, 74, _, 79, _, _, _, 74, _, _, _],
-  [81, _, 79, _, 76, _, 72, _, 76, _, 79, _, 81, _, 84, _],
-  [84, _, 83, _, 81, _, 77, _, 79, _, _, _, _, _, _, _],
+  [69, _, 72, _, 76, _, 74, 72, 74, _, 76, _, 69, _, _, _],
+  [77, _, 76, _, 74, _, 72, _, 74, 76, 77, _, 76, _, 72, _],
+  [72, _, 76, _, 79, _, 84, _, 83, _, 79, _, 76, _, 79, _],
+  [79, _, 78, _, 79, _, 81, _, 83, _, _, _, 74, 76, 79, _],
+  [81, _, 81, 83, 84, _, 81, _, 76, _, 81, _, 84, _, 88, _],
+  [89, _, 88, _, 84, _, 81, _, 77, _, 81, _, 84, _, 81, _],
+  [79, _, 83, _, 86, _, 83, _, 79, _, 74, _, 79, 81, 83, _],
+  [80, _, 83, _, 88, _, 86, 84, 83, _, _, _, 76, _, 80, 83],
 ];
-const CHORDS = [[48, 64, 67, 72], [43, 62, 67, 71], [45, 64, 69, 72], [41, 65, 69, 72]]; // C G Am F (basa + tóny)
-const FANFARE = [[72, 0, 0.12], [76, 0.12, 0.12], [79, 0.24, 0.12], [84, 0.36, 0.5], [79, 0.9, 0.12], [84, 1.02, 0.9]];
+const CHORDS = [[45, 57, 60, 64], [41, 57, 60, 65], [48, 55, 60, 64], [43, 55, 59, 62],
+  [45, 57, 60, 64], [41, 57, 60, 65], [43, 55, 59, 62], [40, 56, 59, 64]]; // basa + tóny akordu
+const FANFARE = [[72, 0, 0.1], [76, 0.1, 0.1], [79, 0.2, 0.1], [84, 0.3, 0.45], [79, 0.8, 0.1], [84, 0.9, 0.1], [88, 1.0, 0.9]];
 
 const MODES = {
   off: { vol: 0 },
-  qual: { bpm: 112, kick: 1, snare: 0, hat: 1, bass: 1, arp: 1, lead: 0, vol: 0.55 },
-  grid: { bpm: 112, kick: 1, snare: 0, hat: 2, bass: 1, arp: 0, lead: 0, vol: 0.6 },
-  race: { bpm: 128, kick: 1, snare: 1, hat: 2, bass: 1, arp: 1, lead: 1, vol: 0.8 },
-  final: { bpm: 140, kick: 2, snare: 1, hat: 2, bass: 1, arp: 1, lead: 1, vol: 0.95 },
-  win: { bpm: 120, kick: 1, snare: 1, hat: 1, bass: 1, arp: 1, lead: 1, vol: 0.7 },
+  qual: { bpm: 120, kick: 1, snare: 0, hat: 1, bass: 1, arp: 1, lead: 0, vol: 0.55 },
+  grid: { bpm: 120, kick: 1, snare: 0, hat: 2, bass: 1, arp: 0, lead: 0, vol: 0.6 },
+  race: { bpm: 140, kick: 1, snare: 1, hat: 2, bass: 1, arp: 1, lead: 1, vol: 0.8 },
+  final: { bpm: 152, kick: 2, snare: 1, hat: 2, bass: 1, arp: 1, lead: 1, vol: 0.95 },
+  win: { bpm: 128, kick: 1, snare: 1, hat: 1, bass: 1, arp: 1, lead: 1, vol: 0.7 },
 };
 
 class Music {
@@ -6796,17 +7090,30 @@ class Music {
       if (!AC) return;
       const c = (this.ctx = new AC());
       this.master = c.createGain(); this.master.gain.value = 0;
+      // „bitcrush": hrubé kvantování amplitudy (zvuk osmibitového čipu)
+      const crush = c.createWaveShaper(), curve = new Float32Array(1024), lv = 24;
+      for (let i = 0; i < curve.length; i++) { const x = (i / (curve.length - 1)) * 2 - 1; curve[i] = Math.round(x * lv) / lv; }
+      crush.curve = curve;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7000; // filtr SIDu
       const comp = c.createDynamicsCompressor();
       comp.threshold.value = -16; comp.ratio.value = 4;
-      this.master.connect(comp); comp.connect(c.destination);
+      this.master.connect(crush); crush.connect(lp); lp.connect(comp); comp.connect(c.destination);
       // šum pro bicí
       const len = c.sampleRate;
       this.noise = c.createBuffer(1, len, c.sampleRate);
       const d = this.noise.getChannelData(0);
-      for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      // šum C64 je „zrnitý" – hodnota drží pár vzorků
+      let v = 0;
+      for (let i = 0; i < len; i++) { if (i % 3 === 0) v = Math.random() * 2 - 1; d[i] = v; }
+      // pulzní vlny s různou šířkou (25 %, 12,5 %) – SID je umí, Web Audio přes PeriodicWave
+      this.pulse = [0.5, 0.25, 0.125].map((w) => {
+        const n = 48, re = new Float32Array(n), im = new Float32Array(n);
+        for (let k = 1; k < n; k++) { im[k] = (2 / (k * Math.PI)) * Math.sin(k * Math.PI * w); re[k] = (2 / (k * Math.PI)) * (1 - Math.cos(k * Math.PI * w)) * 0; }
+        return c.createPeriodicWave(re, im);
+      });
       // ozvěna pro melodii
-      this.delay = c.createDelay(1); this.delay.delayTime.value = 0.34;
-      const fb = c.createGain(); fb.gain.value = 0.28;
+      this.delay = c.createDelay(1); this.delay.delayTime.value = 0.32;
+      const fb = c.createGain(); fb.gain.value = 0.25;
       this.delay.connect(fb); fb.connect(this.delay); this.delay.connect(this.master);
       this.nextT = c.currentTime + 0.1;
       this.timer = setInterval(() => this.schedule(), 25);
@@ -6835,7 +7142,7 @@ class Music {
     const cfg = MODES[m] || MODES.off;
     this.master.gain.setTargetAtTime(this.enabled ? 0.22 * cfg.vol : 0, this.ctx.currentTime, 0.4);
     if (m === 'win' && prev !== 'win') this.fanfare();
-    if ((m === 'race' && prev !== 'final') || m === 'win') this.step = 0; // nová fáze začíná od refrénu
+    if ((m === 'race' && prev !== 'final') || m === 'win') this.step = 0; // nová fáze začíná od začátku
   }
 
   schedule() {
@@ -6853,28 +7160,59 @@ class Music {
 
   playStep(st, t, cfg, dur) {
     const bar = Math.floor(st / 16) % 8, s = st % 16;
-    const ch = CHORDS[bar % 4];
-    if (cfg.kick && (s % 4 === 0 || (cfg.kick > 1 && s === 14))) this.kick(t);
-    if (cfg.snare && (s === 4 || s === 12)) this.snare(t);
-    if (cfg.hat && (cfg.hat > 1 ? s % 2 === 1 || s % 4 === 2 : s % 4 === 2)) this.hat(t, s % 4 === 2 ? 0.22 : 0.12);
-    if (cfg.bass && s % 2 === 0) this.tone('sawtooth', N(ch[0] + (s % 4 === 2 ? 12 : 0)), t, dur * 1.7, 0.32, 700);
-    if (cfg.arp && s % 2 === 1) this.tone('triangle', N(ch[1 + ((s >> 1) % 3)] + 12), t, dur * 1.2, 0.09, 4000);
+    const ch = CHORDS[bar];
+    // bicí: kopák = šum + rychle klesající puls, virbl = šum, hi-hat = krátký vysoký šum
+    if (cfg.kick && (s % 4 === 0 || (cfg.kick > 1 && (s === 14 || s === 7)))) this.kick(t);
+    if (cfg.snare && (s === 4 || s === 12 || (cfg.kick > 1 && s === 15))) this.snare(t);
+    if (cfg.hat && (cfg.hat > 1 ? s % 2 === 1 : s % 4 === 2)) this.hat(t, s % 4 === 3 ? 0.16 : 0.1);
+    // basa: oktávové skoky (typická C64 basa), pulz 25 %
+    if (cfg.bass && s % 2 === 0) this.voice(this.pulse[1], [N(ch[0] + (s % 4 === 2 ? 12 : 0))], t, dur * 1.8, 0.3, 1400);
+    // arpeggio: jeden hlas rychle střídá tóny akordu (50× za s) – zní jako akord
+    if (cfg.arp && s % 4 === 0) this.voice(this.pulse[2], ch.slice(1).map((n) => N(n + 12)), t, dur * 3.6, 0.07, 5000);
     if (cfg.lead) {
       const n = LEAD[bar][s];
       if (n > 0) {
-        let len = 1; while (s + len < 16 && LEAD[bar][s + len] === _ && len < 3) len++;
-        this.tone('square', N(n), t, dur * len * 0.9, 0.12, 2600, true);
+        let len = 1; while (s + len < 16 && LEAD[bar][s + len] === _ && len < 4) len++;
+        this.voice(this.pulse[0], [N(n)], t, dur * len * 0.95, 0.11, 4200, true, len >= 2);
       }
     }
   }
 
+  // hlas SIDu: pulzní vlna, obálka (rychlý nástup, pokles), volitelně arpeggio (více tónů) a vibrato
+  voice(wave, freqs, t, d, v, cut, echo = false, vib = false) {
+    const c = this.ctx;
+    const o = c.createOscillator(), g = c.createGain(), fl = c.createBiquadFilter();
+    o.setPeriodicWave(wave);
+    if (freqs.length > 1) {
+      const sp = 1 / 50;
+      let k = 0;
+      for (let tt = t; tt < t + d; tt += sp, k++) o.frequency.setValueAtTime(freqs[k % freqs.length], tt);
+    } else {
+      o.frequency.setValueAtTime(freqs[0], t);
+      if (vib) {
+        const lfo = c.createOscillator(), lg = c.createGain();
+        lfo.frequency.value = 6; lg.gain.setValueAtTime(0, t); lg.gain.linearRampToValueAtTime(freqs[0] * 0.012, t + Math.min(0.25, d * 0.6));
+        lfo.connect(lg); lg.connect(o.frequency); lfo.start(t); lfo.stop(t + d + 0.05);
+      }
+    }
+    fl.type = 'lowpass'; fl.frequency.value = cut;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(v, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(v * 0.6, t + Math.min(d * 0.5, 0.12));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(fl); fl.connect(g); g.connect(this.master);
+    if (echo) { const eg = c.createGain(); eg.gain.value = 0.3; g.connect(eg); eg.connect(this.delay); }
+    o.start(t); o.stop(t + d + 0.05);
+  }
+
   tone(type, f, t, d, v, cut, echo = false) {
+    if (type === 'square' && this.pulse) return this.voice(this.pulse[0], [f], t, d, v, cut, echo);
     const c = this.ctx;
     const o = c.createOscillator(), g = c.createGain(), fl = c.createBiquadFilter();
     o.type = type; o.frequency.value = f;
     fl.type = 'lowpass'; fl.frequency.value = cut;
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(v, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(v, t + 0.006);
     g.gain.exponentialRampToValueAtTime(0.0001, t + d);
     o.connect(fl); fl.connect(g); g.connect(this.master);
     if (echo) { const eg = c.createGain(); eg.gain.value = 0.35; g.connect(eg); eg.connect(this.delay); }
@@ -6883,9 +7221,11 @@ class Music {
 
   kick(t) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
-    o.frequency.setValueAtTime(150, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
-    g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
-    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.25);
+    o.setPeriodicWave(this.pulse[0]);
+    o.frequency.setValueAtTime(180, t); o.frequency.exponentialRampToValueAtTime(40, t + 0.09);
+    g.gain.setValueAtTime(0.7, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.18);
+    this.noiseHit(t, 0.02, 0.4, 'lowpass', 3000);
   }
 
   noiseHit(t, d, v, type, f) {
@@ -6895,22 +7235,25 @@ class Music {
     src.connect(fl); fl.connect(g); g.connect(this.master);
     src.start(t, Math.random() * 0.5); src.stop(t + d + 0.02);
   }
-  snare(t) { this.noiseHit(t, 0.16, 0.45, 'bandpass', 1800); this.tone('triangle', 190, t, 0.08, 0.2, 2000); }
-  hat(t, v) { this.noiseHit(t, 0.04, v, 'highpass', 7500); }
+  snare(t) { this.noiseHit(t, 0.14, 0.5, 'bandpass', 2200); this.voice(this.pulse[1], [N(50)], t, 0.05, 0.15, 3000); }
+  hat(t, v) { this.noiseHit(t, 0.03, v, 'highpass', 8000); }
 
   fanfare() {
     const t0 = this.ctx.currentTime + 0.05;
-    for (const [n, at, d] of FANFARE) { this.tone('square', N(n), t0 + at, d, 0.16, 3500, true); this.tone('sawtooth', N(n - 12), t0 + at, d, 0.08, 1500); }
+    for (const [n, at, d] of FANFARE) {
+      this.voice(this.pulse[0], [N(n)], t0 + at, d, 0.15, 5000, true, d > 0.3);
+      this.voice(this.pulse[2], [N(n - 12), N(n - 5), N(n)], t0 + at, d, 0.06, 5000);
+    }
   }
 
   // krátké efekty: start, skok
   sfx(kind) {
     if (!this.ctx || !this.enabled) return;
     const t = this.ctx.currentTime + 0.01;
-    if (kind === 'beep') this.tone('square', N(69), t, 0.18, 0.15, 3000);
-    else if (kind === 'go') { this.tone('square', N(81), t, 0.45, 0.18, 4000); this.noiseHit(t, 0.35, 0.6, 'lowpass', 900); }
-    else if (kind === 'leap') { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.type = 'square'; o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(1200, t + 0.3); g.gain.setValueAtTime(0.1, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.4); }
-    else if (kind === 'fail') { this.tone('sawtooth', N(50), t, 0.3, 0.15, 900); this.tone('sawtooth', N(45), t + 0.15, 0.4, 0.15, 900); }
+    if (kind === 'beep') this.voice(this.pulse[0], [N(69)], t, 0.18, 0.15, 4000);
+    else if (kind === 'go') { this.voice(this.pulse[0], [N(81)], t, 0.45, 0.18, 5000); this.noiseHit(t, 0.35, 0.6, 'lowpass', 900); }
+    else if (kind === 'leap') { const o = this.ctx.createOscillator(), g = this.ctx.createGain(); o.setPeriodicWave(this.pulse[1]); o.frequency.setValueAtTime(300, t); o.frequency.exponentialRampToValueAtTime(1200, t + 0.3); g.gain.setValueAtTime(0.1, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(g); g.connect(this.master); o.start(t); o.stop(t + 0.4); }
+    else if (kind === 'fail') { this.voice(this.pulse[1], [N(50)], t, 0.3, 0.15, 1500); this.voice(this.pulse[1], [N(45)], t + 0.15, 0.4, 0.15, 1500); }
   }
 }
 
@@ -7452,6 +7795,9 @@ function processFeed() {
       case 'jump':
         say(`🚨 Předčasný start! ${nm(e.marble)} vyrazila ${e.early.toFixed(2)} s před zhasnutím – jde do boxu a startuje poslední.`, 'hot');
         banner(`🚨 PŘEDČASNÝ START!<small>${esc(e.marble.team.name)} · start z boxu</small>`, 'hot', 2400);
+        break;
+      case 'duel':
+        say(`⚔ Souboj! ${nm(e.a)} se opřela do ${nm(e.b)} a bere si stopu.`);
         break;
       case 'leapGo':
         music.sfx('leap');
