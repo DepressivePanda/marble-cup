@@ -595,6 +595,13 @@ export class Race {
 
   racing() { return this.marbles.filter((m) => !m.finished); }
 
+  winAt(y) {
+    const t = this.track;
+    if (!t.wins) return { x0: 0, x1: WORLD_W };
+    for (const w of t.wins) if (y >= w.y0 - 30 && y < w.y1 + 30) return w;
+    return y < t.wins[0].y0 ? t.wins[0] : t.wins[t.wins.length - 1];
+  }
+
   step() {
     if (this.state === 'ready') return;
     const dt = STEP_MS / 1000;
@@ -643,8 +650,10 @@ export class Race {
         b.positionPrev.x = b.position.x - vx * s;
         b.positionPrev.y = b.position.y - vy * s;
       }
-      if (b.position.x < WALL - 5 || b.position.x > WORLD_W - WALL + 5 || b.position.y < this.track.top) {
-        const x = Math.min(Math.max(b.position.x, WALL + m.r + 20), WORLD_W - WALL - m.r - 20);
+      // mimo okno trati (trať se může posouvat do stran – každý úsek má svoje okno)
+      const wn = this.winAt(b.position.y);
+      if (b.position.x < wn.x0 + WALL - 5 || b.position.x > wn.x1 - WALL + 5 || b.position.y < this.track.top) {
+        const x = Math.min(Math.max(b.position.x, wn.x0 + WALL + m.r + 20), wn.x1 - WALL - m.r - 20);
         Body.setPosition(b, { x, y: Math.max(b.position.y, this.track.top + 60) });
         Body.setVelocity(b, { x: 0, y: 0 });
       }

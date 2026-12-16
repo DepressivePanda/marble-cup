@@ -257,14 +257,17 @@ export class Renderer {
 
     const running = race.marbles.filter((m) => !m.finished);
     const pool = running.length ? running : race.marbles;
-    const sorted = pool.slice().sort((a, b) => b.body.position.y - a.body.position.y);
+    const wide = (race.track.xMax ?? WORLD_W) - (race.track.xMin ?? 0) > WORLD_W + 10;
+    // na široké trati rozhoduje pořadí podle ujeté dráhy, ne výška
+    const sorted = wide ? race.standings().filter((m) => pool.includes(m)) : pool.slice().sort((a, b) => b.body.position.y - a.body.position.y);
+    let focusM = null;
 
     if (this.mode === 'free' && this.freeY !== null) {
       targetY = this.freeY;
     } else if (this.mode === 'team' && this.followTeam) {
       const m = race.marbles.find((q) => q.team.id === this.followTeam || q.teamKey === this.followTeam) || sorted[0];
       targetY = m.body.position.y + 60;
-      wantH = 700; focusY = m.body.position.y;
+      wantH = 700; focusY = m.body.position.y; focusM = m;
     } else if (this.mode === 'pack') {
       const ys = pool.map((m) => m.body.position.y);
       const min = Math.min(...ys), max = Math.max(...ys);
@@ -275,12 +278,12 @@ export class Renderer {
       const third = sorted[Math.min(2, sorted.length - 1)];
       const span = lead.body.position.y - third.body.position.y;
       const pen = race.activePen();
-      focusY = lead.body.position.y;
+      focusY = lead.body.position.y; focusM = lead;
       if (pen && lead.waiting) {
         const minY = Math.min(...pool.map((m) => m.body.position.y));
         targetY = (Math.max(minY, pen.y1 - 1500) + pen.y1) / 2 + 40;
         wantH = Math.min(Math.max(pen.y1 - minY + 300, 800), 1600);
-        focusY = null;
+        focusY = null; focusM = null;
       } else if (span < 650) {
         targetY = (lead.body.position.y + third.body.position.y) / 2 + 90;
         wantH = Math.max(760, span + 420);
@@ -310,7 +313,14 @@ export class Renderer {
     this.cam.scale += (targetScale - this.cam.scale) * k;
     // nevyjet mimo trať
     const halfW = W / 2 / this.cam.scale;
-    const tx = halfW * 2 >= WORLD_W ? WORLD_W / 2 : Math.min(WORLD_W - halfW + 20, Math.max(halfW - 20, targetX));
+    let tx;
+    if (wide) {
+      // široká trať: kamera jede s kuličkami i do stran, drží se okna úseku
+      const fy = focusM ? focusM.body.position.y : this.cam.y;
+      const wn = race.winAt(fy);
+      const fx = this.mode === 'free' ? (this.freeX ?? this.cam.x) : focusM ? focusM.body.position.x + Math.max(-160, Math.min(160, focusM.body.velocity.x * 40)) : (wn.x0 + wn.x1) / 2;
+      tx = wn.x1 - wn.x0 <= halfW * 2 + 40 ? (wn.x0 + wn.x1) / 2 : Math.min(wn.x1 - halfW + 20, Math.max(wn.x0 + halfW - 20, fx));
+    } else tx = halfW * 2 >= WORLD_W ? WORLD_W / 2 : Math.min(WORLD_W - halfW + 20, Math.max(halfW - 20, targetX));
     this.cam.x += (tx - this.cam.x) * k;
   }
 
@@ -325,34 +335,43 @@ export class Renderer {
     return Math.min(2.5, Math.max(0.35, q));
   }
 
-  getTile(i) {
-    let t = this.tiles.get(i);
+  getTile(i, j = 0) {
+    const key = i + ':' + j;
+    let t = this.tiles.get(key);
     if (t) { t.used = performance.now(); return t; }
     const res = this.tileRes, race = this.race, tr = race.track;
     const c = document.createElement('canvas');
     c.width = Math.ceil(WORLD_W * res); c.height = Math.ceil(TILE_H * res);
     const ctx = c.getContext('2d');
     const y0 = tr.top + i * TILE_H, y1 = y0 + TILE_H;
+    const x0 = (tr.xMin ?? 0) + j * WORLD_W, x1 = x0 + WORLD_W;
     ctx.scale(res, res);
-    ctx.translate(0, -y0);
-    // podklad dráhy – každá sekce má jemně jiný odstín
+    ctx.translate(-x0, -y0);
+    // podklad dráhy – jen v oknech trati (široká trať se posouvá do stran), mimo ně tma
     const th = this.theme;
-    ctx.fillStyle = th ? th.track : '#121a2c'; ctx.fillRect(0, y0, WORLD_W, TILE_H);
-    if (th) this.tileMotif(ctx, th, y0, y1);
+    const wins = tr.wins || [{ x0: 0, x1: WORLD_W, y0: tr.top, y1: tr.bottom }];
+    ctx.fillStyle = 'rgba(4,6,12,0.92)'; ctx.fillRect(x0, y0, WORLD_W, TILE_H);
+    ctx.save();
+    ctx.beginPath();
+    for (const wn of wins) if (wn.y1 > y0 - 40 && wn.y0 < y1 + 40 && wn.x1 > x0 && wn.x0 < x1) ctx.rect(wn.x0, wn.y0 - 1, wn.x1 - wn.x0, wn.y1 - wn.y0 + 2);
+    ctx.clip();
+    ctx.fillStyle = th ? th.track : '#121a2c'; ctx.fillRect(x0, y0, WORLD_W, TILE_H);
+    if (th) this.tileMotif(ctx, th, y0, y1, x0);
     tr.sections.forEach((s, k) => {
       if (s.y1 < y0 || s.y0 > y1 || th) return;
       const hue = this.sectionHue[k];
       const g = ctx.createLinearGradient(0, s.y0, 0, s.y1);
       g.addColorStop(0, `hsla(${hue},45%,22%,0.55)`); g.addColorStop(1, `hsla(${hue},40%,12%,0.35)`);
-      ctx.fillStyle = g; ctx.fillRect(WALL, s.y0, WORLD_W - 2 * WALL, s.y1 - s.y0);
-      ctx.fillStyle = `hsla(${hue},70%,70%,0.08)`; ctx.fillRect(WALL, s.y0, WORLD_W - 2 * WALL, 3);
+      const sx0 = (s.x0 ?? 0) + WALL, sw = (s.x1 ?? WORLD_W) - (s.x0 ?? 0) - 2 * WALL;
+      ctx.fillStyle = g; ctx.fillRect(sx0, s.y0, sw, s.y1 - s.y0);
+      ctx.fillStyle = `hsla(${hue},70%,70%,0.08)`; ctx.fillRect(sx0, s.y0, sw, 3);
     });
     // jemná šestiúhelníková síť
     ctx.strokeStyle = 'rgba(255,255,255,0.028)'; ctx.lineWidth = 1;
     const hs = 46, hh = hs * Math.sqrt(3) / 2;
     if (!th) for (let yy = Math.floor(y0 / hh) * hh; yy < y1 + hh; yy += hh) {
       const odd = Math.round(yy / hh) % 2;
-      for (let xx = odd ? hs * 1.5 : 0; xx < WORLD_W + hs; xx += hs * 3) {
+      for (let xx = (odd ? hs * 1.5 : 0) + Math.floor(x0 / (hs * 3)) * hs * 3; xx < x1 + hs; xx += hs * 3) {
         ctx.beginPath();
         for (let k = 0; k < 6; k++) { const a = (k / 6) * TAU; ctx.lineTo(xx + Math.cos(a) * hs * 0.5, yy + Math.sin(a) * hs * 0.5); }
         ctx.closePath(); ctx.stroke();
@@ -363,7 +382,7 @@ export class Renderer {
       const n = s.narrow;
       if (!n || s.y1 < y0 || n.y > y1) return;
       const hue = this.sectionHue[k];
-      for (const [a, b2] of [[0, n.x0], [n.x1, WORLD_W]]) {
+      for (const [a, b2] of [[s.x0 ?? 0, n.x0], [n.x1, s.x1 ?? WORLD_W]]) {
         if (b2 - a < 2) continue;
         const g = ctx.createLinearGradient(a < n.x0 ? n.x0 : n.x1, 0, a < n.x0 ? n.x0 - 160 : n.x1 + 160, 0);
         g.addColorStop(0, 'rgba(5,7,13,0.55)'); g.addColorStop(1, 'rgba(5,7,13,0.88)');
@@ -372,6 +391,7 @@ export class Renderer {
       ctx.strokeStyle = `hsla(${hue},80%,65%,0.22)`; ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(n.x0, n.y); ctx.lineTo(n.x0, s.y1); ctx.moveTo(n.x1, n.y); ctx.lineTo(n.x1, s.y1); ctx.stroke();
     });
+    ctx.restore();
     // skleněné trubky (serpentiny)
     for (const tb of tr.tubes) {
       if (Math.max(tb.y1, tb.y2) + 60 < y0 || Math.min(tb.y1, tb.y2) - 60 > y1) continue;
@@ -397,26 +417,28 @@ export class Renderer {
       if (s.y0 + 60 < y0 - 60 || s.y0 > y1 + 60) return;
       ctx.font = '900 64px Segoe UI, sans-serif'; ctx.textAlign = 'right';
       ctx.fillStyle = 'rgba(255,255,255,0.045)';
-      ctx.fillText(s.name.toUpperCase(), WORLD_W - 40, s.y0 + 78);
+      ctx.fillText(s.name.toUpperCase(), (s.ox ?? 0) + WORLD_W - 40, s.y0 + 78);
       ctx.font = 'bold 15px Segoe UI, sans-serif'; ctx.textAlign = 'left';
       const label = `${k + 1}  ${s.name.toUpperCase()}`;
       const w = ctx.measureText(label).width + 22;
       ctx.fillStyle = th ? th.c.accent + '38' : `hsla(${this.sectionHue[k]},60%,55%,0.22)`;
-      roundRect(ctx, WALL + 10, s.y0 + 10, w, 26, 13); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(label, WALL + 21, s.y0 + 28);
+      const lx = (s.x0 ?? 0) + WALL;
+      roundRect(ctx, lx + 10, s.y0 + 10, w, 26, 13); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(label, lx + 21, s.y0 + 28);
     });
     // cíl
     const fy = this.race?.qualEndY ?? tr.finishY;
     if (fy > y0 - 80 && fy < y1 + 80) {
       const sq = 20;
-      for (let x = WALL, k = 0; x < WORLD_W - WALL; x += sq, k++) {
+      const fx0 = tr.finishX0 ?? 0;
+      for (let x = fx0 + WALL, k = 0; x < fx0 + WORLD_W - WALL; x += sq, k++) {
         for (let r = 0; r < 2; r++) { ctx.fillStyle = (k + r) % 2 ? '#f4f4f4' : '#151515'; ctx.fillRect(x, fy - sq + r * sq, sq, sq); }
       }
       const g = ctx.createLinearGradient(0, fy - 90, 0, fy - 20);
       g.addColorStop(0, 'rgba(255,182,39,0)'); g.addColorStop(1, 'rgba(255,182,39,0.25)');
-      ctx.fillStyle = g; ctx.fillRect(WALL, fy - 90, WORLD_W - 2 * WALL, 70);
+      ctx.fillStyle = g; ctx.fillRect(fx0 + WALL, fy - 90, WORLD_W - 2 * WALL, 70);
       ctx.font = '900 34px Segoe UI'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffb627';
-      ctx.fillText(this.race?.qualEndY ? 'CÍL KVALIFIKACE' : 'CÍL', WORLD_W / 2, fy - 36);
+      ctx.fillText(this.race?.qualEndY ? 'CÍL KVALIFIKACE' : 'CÍL', fx0 + WORLD_W / 2, fy - 36);
     }
     // dráhy oběžnic
     ctx.setLineDash([4, 10]); ctx.lineWidth = 2;
@@ -428,7 +450,7 @@ export class Renderer {
     ctx.setLineDash([]);
     // statická tělesa se stíny
     for (const body of this.staticBodies) {
-      if (body.bounds.max.y < y0 - 40 || body.bounds.min.y > y1 + 40) continue;
+      if (body.bounds.max.y < y0 - 40 || body.bounds.min.y > y1 + 40 || body.bounds.max.x < x0 - 40 || body.bounds.min.x > x1 + 40) continue;
       drawBody(ctx, body, 'blur', res, this.style, this.theme);
     }
     // čísla startovních pozic na roštu
@@ -453,8 +475,8 @@ export class Renderer {
       ctx.fillStyle = d.color || 'rgba(255,255,255,0.75)'; ctx.fillText(d.text, d.x, d.y + 1);
     }
     t = { c, used: performance.now() };
-    this.tiles.set(i, t);
-    if (this.tiles.size > 16) {
+    this.tiles.set(key, t);
+    if (this.tiles.size > 24) {
       const old = [...this.tiles.entries()].sort((a, b) => a[1].used - b[1].used)[0];
       this.tiles.delete(old[0]);
     }
@@ -519,9 +541,14 @@ export class Renderer {
 
     // dlaždice
     const i0 = Math.max(0, Math.floor((viewTop - tr.top) / TILE_H)), i1 = Math.floor((Math.min(viewBot, tr.bottom) - tr.top) / TILE_H);
+    const xm = tr.xMin ?? 0, nJ = Math.ceil(((tr.xMax ?? WORLD_W) - xm) / WORLD_W);
+    const vl = c.x - W / 2 / c.scale, vr = c.x + W / 2 / c.scale;
+    const j0 = Math.max(0, Math.floor((vl - xm) / WORLD_W)), j1 = Math.min(nJ - 1, Math.floor((vr - xm) / WORLD_W));
     for (let i = i0; i <= i1; i++) {
-      const t = this.getTile(i);
-      ctx.drawImage(t.c, 0, tr.top + i * TILE_H, WORLD_W, TILE_H);
+      for (let j = j0; j <= j1; j++) {
+        const t = this.getTile(i, j);
+        ctx.drawImage(t.c, xm + j * WORLD_W, tr.top + i * TILE_H, WORLD_W, TILE_H);
+      }
     }
 
     this.drawFields(viewTop, viewBot);
@@ -816,12 +843,12 @@ export class Renderer {
   }
 
   // ------------------------------------------------------------- prostředí: motiv v dlaždicích
-  tileMotif(ctx, th, y0, y1) {
-    let h = Math.floor(y0) * 2654435761 >>> 0;
+  tileMotif(ctx, th, y0, y1, x0 = 0) {
+    let h = (Math.floor(y0) * 2654435761 + Math.floor(x0) * 97) >>> 0;
     const rnd = () => { h = (h * 1664525 + 1013904223) >>> 0; return h / 4294967296; };
     const n = 26;
     for (let i = 0; i < n; i++) {
-      const x = WALL + rnd() * (WORLD_W - 2 * WALL), y = y0 + rnd() * (y1 - y0), s = rnd();
+      const x = x0 + WALL + rnd() * (WORLD_W - 2 * WALL), y = y0 + rnd() * (y1 - y0), s = rnd();
       switch (th.ambient) {
         case 'space': ctx.fillStyle = `rgba(255,255,255,${0.15 + s * 0.35})`; ctx.beginPath(); ctx.arc(x, y, 0.8 + s * 1.6, 0, TAU); ctx.fill(); break;
         case 'forest': ctx.fillStyle = `rgba(150,230,110,${0.04 + s * 0.05})`; ctx.beginPath(); ctx.ellipse(x, y, 10 + s * 10, 4 + s * 4, s * 6, 0, TAU); ctx.fill(); break;
@@ -955,7 +982,8 @@ export class Renderer {
   // siluety po stranách mimo trať (stromy, řasy, skály, ledové špičáky)
   edgeSilhouettes(W, H, dpr, color, kind) {
     const ctx = this.ctx, t = performance.now() / 1000;
-    const [lx] = this.worldToScreen(0, 0), [rx] = this.worldToScreen(WORLD_W, 0);
+    const wn = this.race?.winAt ? this.race.winAt(this.cam.y) : { x0: 0, x1: WORLD_W };
+    const [lx] = this.worldToScreen(wn.x0, 0), [rx] = this.worldToScreen(wn.x1, 0);
     ctx.fillStyle = color;
     for (const [x0, x1, side] of [[0, lx, -1], [rx, W, 1]]) {
       const w = x1 - x0;
@@ -2473,22 +2501,23 @@ export class Renderer {
     const t = this.race.track;
     const W = this.mini.width, H = this.mini.height;
     const h = t.bottom - t.top;
-    const s = Math.min(W / WORLD_W, H / h);
-    const ox = (W - WORLD_W * s) / 2;
-    return { s, ox, top: t.top };
+    const xm = t.xMin ?? 0, ww = (t.xMax ?? WORLD_W) - xm;
+    const s = Math.min(W / ww, H / h);
+    const ox = (W - ww * s) / 2 - xm * s;
+    return { s, ox, top: t.top, xm, ww };
   }
 
   drawMinimap() {
     const { mctx: ctx, mini, race } = this;
     if (!race) return;
-    const { s, ox, top } = this.miniTransform();
+    const { s, ox, top, xm, ww } = this.miniTransform();
     if (!this.miniCache) {
       const c = document.createElement('canvas');
       c.width = mini.width; c.height = mini.height;
       const cx = c.getContext('2d');
       cx.fillStyle = '#080b12'; cx.fillRect(0, 0, c.width, c.height);
       cx.save(); cx.translate(ox, -top * s); cx.scale(s, s);
-      race.track.sections.forEach((sec, k) => { cx.fillStyle = `hsla(${this.sectionHue[k]},40%,18%,1)`; cx.fillRect(0, sec.y0, WORLD_W, sec.y1 - sec.y0); });
+      race.track.sections.forEach((sec, k) => { cx.fillStyle = `hsla(${this.sectionHue[k]},40%,18%,1)`; cx.fillRect(sec.x0 ?? 0, sec.y0, (sec.x1 ?? WORLD_W) - (sec.x0 ?? 0), sec.y1 - sec.y0); });
       for (const body of race.track.bodies.concat(race.track.dynamic)) {
         if (body.kind === 'side') continue;
         cx.fillStyle = (STYLE[body.kind] || STYLE.wall).hi;
@@ -2501,17 +2530,18 @@ export class Renderer {
         }
       }
       for (const wa of race.track.waters) { cx.fillStyle = 'rgba(60,160,255,0.55)'; cx.fillRect(wa.x0, wa.y0, wa.x1 - wa.x0, wa.yb - wa.y0); }
-      for (const pen of race.track.pens) { cx.fillStyle = 'rgba(255,182,39,0.6)'; cx.fillRect(0, pen.y1 - 10, WORLD_W, 20); }
-      cx.fillStyle = '#fff'; cx.fillRect(0, race.track.finishY - 15, WORLD_W, 30);
+      for (const pen of race.track.pens) { cx.fillStyle = 'rgba(255,182,39,0.6)'; cx.fillRect(pen.x0 - 20, pen.y1 - 10, pen.x1 - pen.x0 + 40, 20); }
+      cx.fillStyle = '#fff'; cx.fillRect(race.track.finishX0 ?? 0, race.track.finishY - 15, WORLD_W, 30);
       cx.restore();
       this.miniCache = c;
     }
     ctx.drawImage(this.miniCache, 0, 0);
     const c = this.cam, H = this.canvas.height;
     const vy0 = c.y - H / 2 / c.scale, vy1 = c.y + H / 2 / c.scale;
-    ctx.fillStyle = 'rgba(255,182,39,0.08)'; ctx.fillRect(ox, (vy0 - top) * s, WORLD_W * s, (vy1 - vy0) * s);
+    const vx0 = c.x - this.canvas.width / 2 / c.scale, vw = this.canvas.width / c.scale;
+    ctx.fillStyle = 'rgba(255,182,39,0.08)'; ctx.fillRect(ox + vx0 * s, (vy0 - top) * s, vw * s, (vy1 - vy0) * s);
     ctx.strokeStyle = 'rgba(255,182,39,0.85)'; ctx.lineWidth = 1.5 * this.dpr;
-    ctx.strokeRect(ox, (vy0 - top) * s, WORLD_W * s, (vy1 - vy0) * s);
+    ctx.strokeRect(ox + vx0 * s, (vy0 - top) * s, vw * s, (vy1 - vy0) * s);
     for (const m of race.marbles) {
       ctx.beginPath();
       ctx.arc(ox + m.body.position.x * s, (m.body.position.y - top) * s, 3.4 * this.dpr, 0, TAU);

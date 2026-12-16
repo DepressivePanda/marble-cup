@@ -153,7 +153,7 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
 Svět se ukládá v prohlížeči (IndexedDB). Svět ze starší verze (tenisový okruh) se nenačte – stačí založit nový.
 
 ## 🛤 Velký svah (nová trať, ve vývoji)
-První trať nové generace – místo padání svisle dolů se jezdí po **dlouhých mírných svazích přes celou šířku**, na konci
+První trať nové generace **bez omezení šířky**: trať se posouvá do stran (svět má přes 4 000 px), **kamera jede za kuličkami i vodorovně** a stěny se posouvají s tratí. Úseky spojují **dlouhé přejezdy** – mírný svah do strany v kanálu se stropem. Místo padání svisle dolů se jezdí po **dlouhých mírných svazích**, na konci
 každého svahu kuličku **obloukem otočí** dolů a zpátky na další svah (jako skutečná kuličková dráha), jeden svah je
 „schodovitý" (střídá prudší a mírnější kousky). **Rozcestí** posílá kuličky výhybkou (flip-flop, přehodí se po každé
 kuličce) na 2–3 trasy: **ZKRATKA** (prudké rampy a pinballové odrážeče), **VLNOVKA** a **SERPENTINA** (víc otoček).

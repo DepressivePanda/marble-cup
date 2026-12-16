@@ -22,13 +22,23 @@ def module_name(file):
     return file[:-3] if file.endswith(".js") else file
 
 
+LET_RE = re.compile(r"^export\s+let\s+([A-Za-z_$][\w$]*)", re.M)
+
+
+def let_exports(name):
+    """Názvy exportované jako `let` – mění se za běhu, importéři je musí číst živě."""
+    return LET_RE.findall((SRC / f"{name}.js").read_text(encoding="utf-8"))
+
+
 def transform(name):
     code = (SRC / f"{name}.js").read_text(encoding="utf-8")
     deps = []
+    live = {}  # název -> modul (živé `let` exporty, čtou se přes __m[...] při každém použití)
 
     def repl_import(m):
         dep = m.group(2)
         deps.append(dep)
+        lets = set(let_exports(dep))
         names = []
         for part in m.group(1).split(","):
             part = part.strip()
@@ -37,14 +47,20 @@ def transform(name):
             if " as " in part:
                 a, b = [x.strip() for x in part.split(" as ")]
                 names.append(f"{a}: {b}")
+            elif part in lets:
+                live[part] = dep
             else:
                 names.append(part)
-        return f"const {{ {', '.join(names)} }} = __m['{dep}'];"
+        return f"const {{ {', '.join(names)} }} = __m['{dep}'];" if names else ""
 
     if MULTI_RE.search(code):
         raise SystemExit(f"{name}.js: export s více deklaracemi na jednom řádku – rozepiš je (exportuje se jen první název)")
     code = IMPORT_RE.sub(repl_import, code)
+    for nm, dep in live.items():
+        code = re.sub(r"(?<![\w$.'\"])" + re.escape(nm) + r"\b(?!\s*:)", f"__m['{dep}'].{nm}", code)
+    lets_here = set(let_exports(name))
     exports = [m.group(2) for m in EXPORT_DECL_RE.finditer(code)]
+    exports = [f"get {e}() {{ return {e}; }}" if e in lets_here else e for e in exports]
     code = EXPORT_DECL_RE.sub(lambda m: f"{m.group(1)} {m.group(2)}", code)
     if re.search(r"^\s*(import|export)\b", code, re.M):
         raise SystemExit(f"{name}.js: nepodporovaný import/export (podporuji jen 'import {{..}} from' a 'export const/function/class')")

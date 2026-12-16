@@ -542,11 +542,13 @@ __m['track'] = (function () {
 // Trať vede shora dolů, kuličky padají gravitací. Mezi etapami jsou fronty s hromadným startem.
 const { Bodies, Body, Constraint, Vertices } = Matter;
 
-const WORLD_W = 900;
+const WORLD_W = 900;      // šířka jednoho „okna" trati (trať se může posouvat do stran)
 const WALL = 20;           // vnitřní hrana levé stěny
 const MARBLE_R = 20;
 const D = MARBLE_R * 2;
-const L = WALL, R = WORLD_W - WALL, INNER = R - L;
+let L = WALL, R = WORLD_W - WALL, INNER = R - L, CX = WORLD_W / 2;
+// okno trati: všechny překážky se staví mezi L a R; přejezd (traverse) okno posune do strany
+function setWin(ox) { L = ox + WALL; R = ox + WORLD_W - WALL; INNER = R - L; CX = ox + WORLD_W / 2; }
 
 class Builder {
   constructor(rng) {
@@ -576,6 +578,7 @@ class Builder {
     this.saucers = [];      // pinballové jamky (chytí kuličku a vykopnou ji)
     this.drops = [];        // padací terče (banky)
     this.wires = [];        // drátěné rampy s loopingem (vstup = čidlo, pak jízda trubkou)
+    this.ox = 0;            // levý okraj aktuálního okna
     this.noHop = [];        // obdélníky, kde kulička neskáče (otočky)
     this.paths = [];        // osy tras v sekci (pořadí podle ujeté dráhy, ne jen podle výšky)
   }
@@ -989,7 +992,7 @@ function shelves(b, rng) {
 
 // ---------------------------------------------------------------- 13. Výhybka (krátká vs. dlouhá)
 function switcher(b, rng) {
-  const cx = WORLD_W / 2 + rng.range(-50, 50);
+  const cx = CX + rng.range(-50, 50);
   const y0 = b.y + 40;
   const fy = y0 + 210;
   funnelTo(b, y0, cx, fy, 100);
@@ -1014,7 +1017,7 @@ function switcher(b, rng) {
 
 // ---------------------------------------------------------------- 14. Tři cesty (zkratka / past / oklika)
 function threeWay(b, rng) {
-  const cx = WORLD_W / 2;
+  const cx = CX;
   const y0 = b.y + 40;
   const fy = y0 + 200;
   funnelTo(b, y0, cx, fy, 120);
@@ -1215,7 +1218,7 @@ function flippers(b, rng) {
   const tiers = rng.int(2, 3);
   let y = b.y + 60;
   for (let i = 0; i < tiers; i++) {
-    const cx = WORLD_W / 2 + rng.range(-120, 120);
+    const cx = CX + rng.range(-120, 120);
     const len = rng.range(120, 145), drain = rng.range(84, 100), rest = 0.42, swing = 0.95;
     const py = y + 210;
     const pxL = cx - drain / 2 - len * Math.cos(rest), pxR = cx + drain / 2 + len * Math.cos(rest);
@@ -1267,7 +1270,7 @@ function fans(b, rng) {
     b.circle(xw - s * 5, py + 14, 8, 'hub');
     b.text('KAPSA', xw - (s * pw) / 2, py - 30, '#ff6b6b');
   }
-  funnelTo(b, py + 120, WORLD_W / 2 + rng.range(-60, 60), py + 300, 130);
+  funnelTo(b, py + 120, CX + rng.range(-60, 60), py + 300, 130);
   return py + 360;
 }
 
@@ -1277,7 +1280,7 @@ function magnet(b, rng) {
   const y0 = b.y + 40;
   const cy = y0 + 280;
   const two = rng.chance(0.55);
-  const xs = two ? [L + INNER * 0.28, R - INNER * 0.28] : [WORLD_W / 2 + rng.range(-80, 80)];
+  const xs = two ? [L + INNER * 0.28, R - INNER * 0.28] : [CX + rng.range(-80, 80)];
   b.line(L, y0, L + 90, y0 + 60, 14, 'ramp');
   b.line(R, y0, R - 90, y0 + 60, 14, 'ramp');
   for (const x of xs) {
@@ -1294,7 +1297,7 @@ function magnet(b, rng) {
     }
   }
   const by = cy + 230;
-  funnelTo(b, by, WORLD_W / 2 + rng.range(-60, 60), by + 170, 130);
+  funnelTo(b, by, CX + rng.range(-60, 60), by + 170, 130);
   return by + 230;
 }
 
@@ -1305,7 +1308,7 @@ function magnet(b, rng) {
 function serpentine(b, rng, p = {}) {
   const tower = !!p.tower;
   const w = tower ? rng.range(330, 440) : rng.range(INNER - 140, INNER - 30);
-  const cx = WORLD_W / 2 + (tower ? rng.range(-160, 160) : rng.range(-(INNER - w) / 2, (INNER - w) / 2));
+  const cx = CX + (tower ? rng.range(-160, 160) : rng.range(-(INNER - w) / 2, (INNER - w) / 2));
   const Rc = tower ? 52 : 62, fo = 36, t = 18, h = fo - t / 2;
   const slope = tower ? rng.range(0.08, 0.1) : rng.range(0.055, 0.07);
   const legs = tower ? rng.int(6, 8) : rng.int(3, 5);
@@ -1358,7 +1361,7 @@ function tower(b, rng, p = {}) { return serpentine(b, rng, { ...p, tower: true }
 // Ve vodě kuličky zpomalí a klesají – těžké rychleji, lehké a velké pomaleji. Uvnitř šikmé přepážky.
 function tank(b, rng) {
   const w = rng.range(440, 600);
-  const cx = WORLD_W / 2 + rng.range(-(INNER - w) / 2 + 60, (INNER - w) / 2 - 60);
+  const cx = CX + rng.range(-(INNER - w) / 2 + 60, (INNER - w) / 2 - 60);
   const x0 = cx - w / 2, x1 = cx + w / 2, t = 18;
   const y0 = b.y + 40, mouth = y0 + 190;
   b.line(L, y0, x0 + 2, mouth, t, 'ramp');
@@ -1392,7 +1395,7 @@ function tank(b, rng) {
 // Gravitační studna přitahuje a roztáčí kuličky. Kdo spadne do jádra, chvíli krouží a pak ho díra vyplivne dolů.
 function blackhole(b, rng) {
   const y0 = b.y + 40;
-  const cx = WORLD_W / 2 + rng.range(-110, 110);
+  const cx = CX + rng.range(-110, 110);
   const cy = y0 + 360;
   b.line(L, y0, cx - 190, y0 + 150, 18, 'ramp');
   b.line(R, y0 + rng.range(-25, 25), cx + 190, y0 + 150, 18, 'ramp');
@@ -1424,7 +1427,7 @@ function makeTunnel(A, B, kind, hue = 190) {
       });
     }
   };
-  const side = (A.x + B.x) / 2 < WORLD_W / 2 ? WALL + 34 : WORLD_W - WALL - 34;
+  const side = (A.x + B.x) / 2 < CX ? L + 34 : R - 34;
   const d1 = { x: A.x, y: A.y + 46 };
   pts.push(d1);
   const span = B.y - d1.y;
@@ -1466,7 +1469,7 @@ function makeLaunchTube(A, B, hue = 330) {
       pts.push({ x: u * u * u * p0.x + 3 * u * u * t * c1.x + 3 * u * t * t * c2.x + t * t * t * p1.x, y: u * u * u * p0.y + 3 * u * u * t * c1.y + 3 * u * t * t * c2.y + t * t * t * p1.y });
     }
   };
-  const side = (A.x + B.x) / 2 < WORLD_W / 2 ? WALL + 34 : WORLD_W - WALL - 34;
+  const side = (A.x + B.x) / 2 < CX ? L + 34 : R - 34;
   const d1 = { x: A.x, y: A.y + 40 };
   pts.push(d1);
   const y2 = A.y - 40;
@@ -1530,7 +1533,7 @@ function orbit(b, rng) {
   const two = rng.chance(0.5);
   const centers = two
     ? [{ x: L + INNER * 0.33 + rng.range(-20, 20), y: y0 + 330, rings: 2 }, { x: R - INNER * 0.33 + rng.range(-20, 20), y: y0 + 700, rings: 2 }]
-    : [{ x: WORLD_W / 2 + rng.range(-50, 50), y: y0 + 400, rings: 3 }];
+    : [{ x: CX + rng.range(-50, 50), y: y0 + 400, rings: 3 }];
   if (two && rng.chance(0.5)) { const t = centers[0].x; centers[0].x = centers[1].x; centers[1].x = t; }
   let bottom = 0;
   for (const c of centers) {
@@ -1553,7 +1556,7 @@ function orbit(b, rng) {
     }
     bottom = Math.max(bottom, c.y + 105 + (c.rings - 1) * 72 + 60);
   }
-  funnelTo(b, bottom, WORLD_W / 2 + rng.range(-80, 80), bottom + 160, 140);
+  funnelTo(b, bottom, CX + rng.range(-80, 80), bottom + 160, 140);
   return bottom + 220;
 }
 
@@ -1565,7 +1568,7 @@ function crystals(b, rng) {
   let side = rng.sign();
   for (let i = 0; i < tiers; i++) {
     const count = rng.int(3, 4), sp = 58, gw = count * sp;
-    const gx = WORLD_W / 2 + side * rng.range(60, 200);
+    const gx = CX + side * rng.range(60, 200);
     const depth = rng.range(150, 200);
     const yd = y + depth;
     b.line(L, y, gx - gw / 2 - 6, yd, 18, 'ramp');
@@ -1646,7 +1649,7 @@ function makeCoil(A, hx, hy, s, turns = 2) {
 }
 // drátěná rampa s loopingem: čidlo pod hrdlem trychtýře, smyčka, dlouhá zatáčka a výjezd
 function makeWire(A, dir, yLb) {
-  const r = 112, lx = WORLD_W / 2 - dir * 70;
+  const r = 112, lx = CX - dir * 70;
   const pts = [{ x: A.x, y: A.y }];
   const bot = { x: lx - dir * 70, y: yLb };
   cubicInto(pts, A, { x: A.x, y: A.y + 120 }, { x: bot.x - dir * 120, y: bot.y }, bot, 14);
@@ -1658,9 +1661,9 @@ function makeWire(A, dir, yLb) {
     pts.push({ x: lx + r * Math.cos(th) + dir * shift * f, y: cy + r * Math.sin(th), loop: true });
   }
   const e = pts[pts.length - 1];
-  const far = { x: WORLD_W / 2 + dir * 330, y: yLb + 40 };
+  const far = { x: CX + dir * 330, y: yLb + 40 };
   cubicInto(pts, e, { x: e.x + dir * 90, y: yLb }, { x: far.x - dir * 40, y: far.y - 10 }, far, 10);
-  const B = { x: WORLD_W / 2 + dir * 140, y: yLb + 230 };
+  const B = { x: CX + dir * 140, y: yLb + 230 };
   cubicInto(pts, far, { x: far.x + dir * 60, y: far.y + 40 }, { x: B.x + dir * 120, y: B.y - 30 }, B, 14);
   const len = finishPath(pts);
   return { kind: 'wire', hue: 200, ax: A.x, ay: A.y, bx: B.x, by: B.y, odx: -dir, ody: 0.4, pts, len, noEntry: true, loopC: { x: lx + dir * shift / 2, y: cy, r } };
@@ -1680,7 +1683,7 @@ function exitApron(b, tn) {
 function wireRamp(b, rng) {
   const dir = rng.sign();
   const y0 = b.y + 30;
-  const ax = WORLD_W / 2 - dir * 250;
+  const ax = CX - dir * 250;
   const neckY = y0 + 190;
   b.line(L, y0, ax - 42, neckY, 18, 'ramp');
   b.line(R, y0, ax + 42, neckY, 18, 'ramp');
@@ -1689,7 +1692,7 @@ function wireRamp(b, rng) {
   tn.sensor = { x0: ax - 46, x1: ax + 46, y0: neckY - 46, y1: neckY + 80 };
   b.wires.push(tn);
   exitApron(b, tn);
-  b.text('🎢 LOOPING', WORLD_W / 2 + dir * 40, neckY - 40, '#9fe3ff');
+  b.text('🎢 LOOPING', CX + dir * 40, neckY - 40, '#9fe3ff');
   return tn.by + 200;
 }
 
@@ -1907,7 +1910,7 @@ function flipFlop(b, cx, y, len, states) {
 }
 function routes(b, rng, p = {}) {
   const nR = p.n ?? rng.int(2, 3);
-  const cx = WORLD_W / 2;
+  const cx = CX;
   const y0 = b.y + 40, fy = y0 + 190;
   funnelTo(b, y0, cx, fy, 104);
   const sy = fy + 70;
@@ -1961,6 +1964,37 @@ function routes(b, rng, p = {}) {
   return y1 + 240;
 }
 
+// ---------------------------------------------------------------- Přejezd: dlouhý mírný svah do strany, trať se posune
+function traverse(b, rng, p = {}) {
+  const d = Math.sign(p.dx ?? rng.sign() * 1700) || 1, dx = Math.abs(p.dx ?? 1700) * d;
+  const t = 18, y = b.y + 90;
+  const newOx = b.ox + dx;
+  const xs = d > 0 ? L : R;                                   // začíná u vzdálené stěny starého okna
+  const xe = d > 0 ? newOx + WORLD_W - 190 : newOx + 190;     // končí v novém okně, kuličky z konce spadnou dál
+  const len = Math.abs(xe - xs), slope = p.slope ?? rng.range(0.06, 0.075);
+  // profil: střídá mírné a prudší kousky (pořád z kopce) + jeden „skokánek" – krátký zlom nahoru, přes který kuličky poskočí
+  const n = Math.max(6, Math.round(len / 260));
+  const w = []; for (let i = 0; i < n; i++) w.push(i % 2 ? 0.6 : 1.4);
+  const ws = w.reduce((a, q) => a + q, 0), drop = len * slope;
+  const path = [{ x: xs, y: y - OFF }];
+  let px = xs, py = y;
+  for (let i = 0; i < n; i++) {
+    const x = xs + ((xe - xs) * (i + 1)) / n, yy = py + (drop * w[i]) / ws;
+    b.line(px, py, x, yy, t, 'ramp', { noFillet: i > 0 });
+    path.push({ x, y: yy - OFF });
+    px = x; py = yy;
+  }
+  // strop nad úsekem mimo okna (kanál) – při skoku kulička nevyletí
+  const oEdge = d > 0 ? b.ox + WORLD_W + 30 : b.ox - 30, nEdge = d > 0 ? newOx - 30 : newOx + WORLD_W + 30;
+  const yAt = (x) => y + (Math.abs(x - xs) / len) * drop;
+  if (Math.abs(nEdge - oEdge) > 200) b.line(oEdge, yAt(oEdge) - 110, nEdge, yAt(nEdge) - 110, 14, 'wall', { noFillet: true });
+  // šipky na podlaze
+  for (let k = 1; k < 4; k++) { const x = xs + ((xe - xs) * k) / 4; b.text(d > 0 ? '➜' : '⬅', x, yAt(x) - 70, '#9fe3ff'); }
+  b.paths.push(path);
+  b.ox = newOx; setWin(newOx);
+  return py + 150;
+}
+
 const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
@@ -1997,6 +2031,7 @@ const SEGMENTS = {
   queue: { name: 'Fronta', fn: queue },
   slopes: { name: 'Dlouhé svahy', fn: slopes },
   routes: { name: 'Rozcestí', fn: routes },
+  traverse: { name: 'Přejezd', fn: traverse },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
 
@@ -2004,7 +2039,7 @@ const SEGMENTS = {
 function exitClear(b, B, secCheck = true) {
   const sec = b.sections.find((q) => B.y >= q.y0 && B.y < q.y1);
   if (secCheck && (!sec || sec.narrow || FLOW.includes(sec.key) || sec.key === 'queue' || sec.key === 'blackhole')) return false;
-  if (B.x < WALL + 50 || B.x > WORLD_W - WALL - 50) return false;
+  if (B.x < L + 50 || B.x > R - 50) return false;
   const pts = [[0, 0], [26, 0], [-26, 0], [0, -30], [0, 26], [18, 18], [-18, 18]].map(([dx, dy]) => ({ x: B.x + dx, y: B.y + dy }));
   for (const o of b.bodies) {
     if (o.kind === 'side' || o.bounds.max.y < B.y - 40 || o.bounds.min.y > B.y + 40) continue;
@@ -2052,6 +2087,11 @@ function placeZones(b, rng, finishY, finishTop, top0 = -640) {
     const c = pool.pop();
     if (!c) break;
     const { body, len } = c;
+    // okno sekce, ve které rampa leží (trať se může posouvat do stran)
+    const sec = b.sections.find((q) => body.position.y >= q.y0 && body.position.y < q.y1);
+    setWin(sec ? sec.ox : 0);
+    if (sec && sec.x1 - sec.x0 > WORLD_W && kind !== 'boost') continue; // přes přejezd žádné tunely
+    const near = (o) => o.position.x > L - 40 && o.position.x < R + 40;
     const a = body.angle, ca = Math.cos(a), sa = Math.sin(a);
     const f = rng.range(-0.28, 0.28) * len;
     // horní povrch rampy (normála směřuje nahoru)
@@ -2064,7 +2104,7 @@ function placeZones(b, rng, finishY, finishTop, top0 = -640) {
       // tajná chodba = skrytý boční tunel o kus níž (nikdy přes frontu, nikdy do cíle)
       const pen = b.pens.find((p) => p.y0 > y);
       const lim = Math.min(y + 1700, pen ? pen.y0 - 180 : Infinity, finishTop - 450);
-      const outs = b.bodies.filter((o) => o.kind === 'ramp' && o.len >= 220 && Math.abs(Math.tan(o.angle)) < 0.6 &&
+      const outs = b.bodies.filter((o) => o.kind === 'ramp' && near(o) && o.len >= 220 && Math.abs(Math.tan(o.angle)) < 0.6 &&
         o.position.y > y + 450 && o.position.y < lim && !b.pens.some((p) => o.position.y > p.y0 - 60 && o.position.y < p.y1 + 40));
       const B = pickExit(b, rng, outs);
       if (!B) { z.kind = 'boost'; z.p = 1; zones.push(z); continue; }
@@ -2074,7 +2114,7 @@ function placeZones(b, rng, finishY, finishTop, top0 = -640) {
       // pinballová past: vystřelí kuličku trubkou zpátky nahoru – o pár pater výš, ale ne před předchozí frontu
       const pen = b.pens.filter((p) => p.y1 < y).pop();
       const lo = Math.max(pen ? pen.y1 + 120 : top0 + 700, y - 1500);
-      const outs = b.bodies.filter((o) => o.kind === 'ramp' && o.len >= 220 && Math.abs(Math.tan(o.angle)) < 0.6 &&
+      const outs = b.bodies.filter((o) => o.kind === 'ramp' && near(o) && o.len >= 220 && Math.abs(Math.tan(o.angle)) < 0.6 &&
         o.position.y < y - 380 && o.position.y > lo && !b.pens.some((p) => o.position.y > p.y0 - 60 && o.position.y < p.y1 + 40));
       const B = pickExit(b, rng, outs);
       if (!B) { z.kind = 'boost'; z.p = 1; zones.push(z); continue; }
@@ -2115,6 +2155,7 @@ function courseY(track, x, y) {
   return y;
 }
 function buildTrack(sequence, rng, count = 8, theme = null) {
+  setWin(0);
   const b = new Builder(rng);
   b.count = count;
   const top = -640;
@@ -2155,13 +2196,13 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
     const key = typeof item === 'string' ? item : item.type;
     const seg = SEGMENTS[key];
     if (!seg) return;
-    const y0 = b.y;
+    const y0 = b.y, ox0 = b.ox;
     b.narrow = null;
     b.paths = [];
     b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
     let name = (typeof item === 'object' && item.name) || theme?.names?.[key] || seg.name;
     if (key === 'queue') name = `Fronta ${stage++}`;
-    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow, paths: b.paths.length ? prepPaths(b.paths) : null });
+    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow, paths: b.paths.length ? prepPaths(b.paths) : null, x0: Math.min(ox0, b.ox), x1: Math.max(ox0, b.ox) + WORLD_W, ox: b.ox });
     b.labels.push({ text: name, y: y0 + 30 });
   });
 
@@ -2171,15 +2212,18 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
   b.line(R, y0, R - INNER * 0.3, y0 + 120, 18, 'ramp');
   const finishY = y0 + 230;
   const basin = finishY + 260;
-  b.line(L, basin - 60, WORLD_W / 2, basin, 24, 'wall');
-  b.line(WORLD_W / 2, basin, R, basin - 60, 24, 'wall');
+  b.line(L, basin - 60, CX, basin, 24, 'wall');
+  b.line(CX, basin, R, basin - 60, 24, 'wall');
   const bottom = basin + 60;
 
-  // boční stěny
-  const h = bottom - top;
-  for (const x of [L - 30, R + 30]) {
-    b.add(Bodies.rectangle(x, top + h / 2, 60, h + 60, { isStatic: true, friction: 0.02, restitution: 0.2 }), 'side');
+  // boční stěny: kolem každého okna (start, sekce, cíl); u přejezdu jen vnější stěny
+  const s0 = b.sections[0]?.y0 ?? y0;
+  const wins = [{ x0: 0, x1: WORLD_W, y0: top, y1: s0 }].concat(b.sections.map((q) => ({ x0: q.x0, x1: q.x1, y0: q.y0, y1: q.y1 })), [{ x0: b.ox, x1: b.ox + WORLD_W, y0, y1: bottom }]);
+  for (const wn of wins) {
+    const hh = wn.y1 - wn.y0 + 60;
+    for (const x of [wn.x0 + WALL - 30, wn.x1 - WALL + 30]) b.add(Bodies.rectangle(x, (wn.y0 + wn.y1) / 2, 60, hh, { isStatic: true, friction: 0.02, restitution: 0.2 }), 'side');
   }
+  const xMin = Math.min(...wins.map((q) => q.x0)), xMax = Math.max(...wins.map((q) => q.x1));
 
   // poslední fronta před cílem: přísnější pravidlo
   // fronty čekají na čím dál méně kuliček: např. 16 kuliček a 3 fronty → 12, 8, 4
@@ -2196,7 +2240,7 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
     sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
     wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
-    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop,
+    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop, wins, xMin, xMax, finishX0: b.ox, finishX1: b.ox + WORLD_W,
   };
 }
 
@@ -2404,8 +2448,9 @@ const themed = Object.values(THEMES).map((t) => ({
 
 const MAPS = [
   {
-    id: 'velky-svah', name: '🛤 Velký svah', desc: 'Nová trať: dlouhé mírné svahy s obloukovými otočkami a rozcestí – zkratka, vlnovka nebo serpentina. Výhybka se přehodí po každé kuličce.',
-    sequence: ['slopes', { type: 'routes', n: 2 }, 'queue', { type: 'slopes', count: 5 }, { type: 'routes', n: 3 }, 'queue', 'slopes', { type: 'routes', n: 3 }], flow: false,
+    id: 'velky-svah', name: '🛤 Velký svah', desc: 'Nová trať bez omezení šířky: kamera jede i do stran, dlouhé přejezdy, mírné svahy s obloukovými otočkami a rozcestí – zkratka, vlnovka nebo serpentina. Výhybka se přehodí po každé kuličce.',
+    sequence: ['slopes', { type: 'traverse', dx: 1700 }, { type: 'routes', n: 2 }, 'queue', { type: 'traverse', dx: 1700 }, { type: 'slopes', count: 5 },
+      { type: 'routes', n: 3 }, { type: 'traverse', dx: -1700 }, 'queue', 'slopes', { type: 'traverse', dx: -1700 }, { type: 'routes', n: 3 }], flow: false,
   },
   ...themed,
   {
@@ -3574,7 +3619,7 @@ function toRacer(w, m) {
   };
 }
 
-return { WORLD_KEY, LIVE_KEY, LIVE_RESULT_KEY, WORLD_V, POINTS, SEXES, WEEK_DAYS, RELAY_LEGS, RELAY_DAY, RELAY_TEAMS, YEAR0, yr, ERAS, eraOf, LEAGUES, LG_SIZE, QUAL, MOVE, LG_PTS, LG, lgName, L5_STAY, Q_UP, applyEra, CUP_FROM, OLY_FROM, RELAY_FROM, QST, qTab, ROUNDS, isLeagueDay, roundOfDay, CUP_DAY, OLY_DAY, CUP_QUAL, isOlyS, TIERS, alive, seasonOf, dayInSeason, weekOf, getMarble, titleCount, createWorld, qualGroup, qualAdv, tabRow, standings, rankOrder, makeTrack, seqKey, evById, planDay, simulateRace, runDay, saveWorld, loadWorld, deleteWorld, toRelayRacer, toRacer };
+return { WORLD_KEY, LIVE_KEY, LIVE_RESULT_KEY, WORLD_V, POINTS, SEXES, WEEK_DAYS, RELAY_LEGS, RELAY_DAY, RELAY_TEAMS, YEAR0, yr, ERAS, eraOf, get LEAGUES() { return LEAGUES; }, get LG_SIZE() { return LG_SIZE; }, QUAL, get MOVE() { return MOVE; }, LG_PTS, LG, lgName, get L5_STAY() { return L5_STAY; }, get Q_UP() { return Q_UP; }, applyEra, CUP_FROM, OLY_FROM, RELAY_FROM, QST, qTab, ROUNDS, isLeagueDay, roundOfDay, CUP_DAY, OLY_DAY, CUP_QUAL, isOlyS, TIERS, alive, seasonOf, dayInSeason, weekOf, getMarble, titleCount, createWorld, qualGroup, qualAdv, tabRow, standings, rankOrder, makeTrack, seqKey, evById, planDay, simulateRace, runDay, saveWorld, loadWorld, deleteWorld, toRelayRacer, toRacer };
 })();
 
 __m['teams'] = (function () {
@@ -3758,7 +3803,7 @@ return { TEAMS, drawFlag, makeMarbleTexture, flagDataUrl };
 
 __m['world-ui'] = (function () {
 // Svět kuliček – uživatelské rozhraní.
-const { createWorld, loadWorld, saveWorld, deleteWorld, runDay, planDay, alive, getMarble, seasonOf, dayInSeason, weekOf, titleCount, evById, toRacer, toRelayRacer, LIVE_KEY, LIVE_RESULT_KEY, SEXES, TIERS, WEEK_DAYS, isOlyS, RELAY_DAY, LEAGUES, LG_SIZE, QUAL, MOVE, LG_PTS, LG, lgName, standings, tabRow, isLeagueDay, roundOfDay, ROUNDS, CUP_DAY, OLY_DAY, CUP_QUAL, POINTS, QST, qTab, qualGroup, qualAdv, L5_STAY, Q_UP, yr, YEAR0, ERAS, eraOf, simulateRace } = __m['world'];
+const { createWorld, loadWorld, saveWorld, deleteWorld, runDay, planDay, alive, getMarble, seasonOf, dayInSeason, weekOf, titleCount, evById, toRacer, toRelayRacer, LIVE_KEY, LIVE_RESULT_KEY, SEXES, TIERS, WEEK_DAYS, isOlyS, RELAY_DAY, QUAL, LG_PTS, LG, lgName, standings, tabRow, isLeagueDay, roundOfDay, ROUNDS, CUP_DAY, OLY_DAY, CUP_QUAL, POINTS, QST, qTab, qualGroup, qualAdv, yr, YEAR0, ERAS, eraOf, simulateRace } = __m['world'];
 const { ATTRS, TRAITS, current, ovr, potOvr, ageOf, fullName, shortName, humanAge, SEASON_DAYS, YEAR_DAYS, g, traitName } = __m['people'];
 const { NATIONS, NATION_IDS, NAT_SHARE } = __m['nations'];
 const { makeMarbleTexture, flagDataUrl } = __m['teams'];
@@ -3789,7 +3834,7 @@ const STATUS = { baby: 'mimina', kid: 'žáci', dorost: 'dorost', pro: 'profíci
 const stat = (m, k) => (m.sex === 'm' ? STATUS_M : STATUS_F)[k ?? (m.died != null ? 'dead' : m.status)] || k;
 const sexIcon = (m) => (m.sex === 'm' ? '<span class="sx m">♂</span>' : '<span class="sx f">♀</span>');
 const SXN = { m: '♂ Muži', f: '♀ Ženy' };
-const lgButtons = () => Array.from({ length: LEAGUES }, (_, i) => [String(i + 1), `${i + 1}. liga`]);
+const lgButtons = () => Array.from({ length: __m['world'].LEAGUES }, (_, i) => [String(i + 1), `${i + 1}. liga`]);
 const lgShort = (k) => (k === QUAL ? 'Kval.' : `${k}. liga`);
 const qStage = (m) => { const q = w.cur.q?.[m.sex]; return q ? q.r[m.id] || 0 : 0; };
 const qStageName = (m) => { const st = qStage(m), q = w.cur.q?.[m.sex]; if (!st) return 'kvalifikace'; return st < (q?.st || 1) ? `vypadl(a) – ${QST[st].name.toLowerCase()}` : QST[st].name.toLowerCase(); };
@@ -3800,11 +3845,11 @@ const TW = [['L1', '🏆 Mistr 1. ligy'], ['CUP', '🏆 Světový pohár'], ['OG
 const posOf = (m) => {
   if (!m.rank || !m.lg) return null;
   let pre = 0;
-  for (let k = 1; k < m.lg; k++) pre += w.lg[m.sex][k - 1]?.length ?? LG_SIZE;
+  for (let k = 1; k < m.lg; k++) pre += w.lg[m.sex][k - 1]?.length ?? __m['world'].LG_SIZE;
   return m.rank - pre;
 };
 const where = (m) => (m.lg ? `${lgShort(m.lg)} · ${posOf(m)}.` : '');
-const bestStr = (r) => (!r ? '' : r <= LEAGUES * LG_SIZE ? `${Math.ceil(r / LG_SIZE)}. liga · ${((r - 1) % LG_SIZE) + 1}.` : `${r}. celkově`);
+const bestStr = (r) => (!r ? '' : r <= __m['world'].LEAGUES * __m['world'].LG_SIZE ? `${Math.ceil(r / __m['world'].LG_SIZE)}. liga · ${((r - 1) % __m['world'].LG_SIZE) + 1}.` : `${r}. celkově`);
 
 function marblePic(m, size = 44) {
   const key = m.id + ':' + size;
@@ -3928,7 +3973,7 @@ function leagueTable(sx, k, opts = {}) {
   const n = list.length;
   const rows = (opts.limit ? list.slice(0, opts.limit) : list).map((m, i) => {
     const r = (k === QUAL ? w.cur.tab[sx][qTab(qStage(m) || 1)]?.[m.id] : tabRow(w, sx, k, m.id)) || { p: 0, r: 0, w: 0, pod: 0 };
-    const zone = k === QUAL ? (i < Q_UP && qStage(m) === 3 ? 'up' : '') : (k > 1 && i < MOVE ? 'up' : '') || (k === LEAGUES ? (i >= L5_STAY ? 'dn' : '') : (i >= n - MOVE && n > MOVE ? 'dn' : '')) || (k === 1 && i === 0 ? 'ch' : '');
+    const zone = k === QUAL ? (i < __m['world'].Q_UP && qStage(m) === 3 ? 'up' : '') : (k > 1 && i < __m['world'].MOVE ? 'up' : '') || (k === __m['world'].LEAGUES ? (i >= __m['world'].L5_STAY ? 'dn' : '') : (i >= n - __m['world'].MOVE && n > __m['world'].MOVE ? 'dn' : '')) || (k === 1 && i === 0 ? 'ch' : '');
     const val = r.p;
     const gap = opts.full && i > 0 && k !== QUAL ? `<td class="n muted">${val - (tabRow(w, sx, k, list[0].id)?.p || 0)}</td>` : opts.full ? '<td class="n muted">–</td>' : '';
     return `<tr class="${zone}${favCls(m)}"><td class="n"><b>${i + 1}.</b></td>${opts.full ? `<td>${move(m)}</td>` : ''}<td>${star(m)}${flag(m.nat)} ${mlink(m)}${opts.full && m.academy ? ` <span class="muted" title="akademie">✈</span>` : ''}</td>
@@ -3955,11 +4000,11 @@ function qualView(sx) {
   const q = w.cur.q?.[sx];
   if (!q) return '<p class="muted">Kvalifikace se rozlosuje s prvním kolem.</p>';
   const nq = alive(w).filter((m) => m.status === 'pro' && m.sex === sx && m.lg === QUAL).length;
-  const steps = [1, 2, 3].map((st) => `<span class="qstep${q.st === st ? ' on' : q.st > st ? ' done' : ''}"><b>${st}. ${QST[st].name}</b><br><span class="muted">kola ${QST[st].from + 1}–${QST[st].to + 1}${st === 1 ? ` · postupuje ~40 %` : st === 2 ? ` · postupuje ${QST[2].size}` : ` · ${Q_UP} do ${lgName(LEAGUES)}`}</span></span>`).join('<span class="qarr">→</span>');
+  const steps = [1, 2, 3].map((st) => `<span class="qstep${q.st === st ? ' on' : q.st > st ? ' done' : ''}"><b>${st}. ${QST[st].name}</b><br><span class="muted">kola ${QST[st].from + 1}–${QST[st].to + 1}${st === 1 ? ` · postupuje ~40 %` : st === 2 ? ` · postupuje ${QST[2].size}` : ` · ${__m['world'].Q_UP} do ${lgName(__m['world'].LEAGUES)}`}</span></span>`).join('<span class="qarr">→</span>');
   const adv = qualAdv(w, sx);
   const S = QST[q.st];
-  return `<p class="muted">Amatérská pyramida pro všech ${nq} profíků mimo ligy (i ty, kdo spadli z 5. ligy). Postup jen krok po kroku: okres → kraj → republikové finále → <b>${lgName(LEAGUES)}</b>.
-    Ve skupinách ${q.st < 3 ? `postupuje prvních <b>${adv}</b>` : `postupuje prvních <b>${Q_UP}</b> rovnou do ${lgName(LEAGUES)}`}.</p>
+  return `<p class="muted">Amatérská pyramida pro všech ${nq} profíků mimo ligy (i ty, kdo spadli z 5. ligy). Postup jen krok po kroku: okres → kraj → republikové finále → <b>${lgName(__m['world'].LEAGUES)}</b>.
+    Ve skupinách ${q.st < 3 ? `postupuje prvních <b>${adv}</b>` : `postupuje prvních <b>${__m['world'].Q_UP}</b> rovnou do ${lgName(__m['world'].LEAGUES)}`}.</p>
     <div class="qsteps">${steps}</div>
     <h2>${S.name} – ${q.g.length} ${q.g.length === 1 ? 'skupina' : q.g.length < 5 ? 'skupiny' : 'skupin'}</h2>
     <div class="grid2 tight">${q.g.map((_, gi) => `<div><h3>${q.st === 3 ? '🏁 Republikové finále' : `${S.short} ${esc(q.gn[gi])}`}</h3>${qualTable(sx, gi, { full: q.g.length <= 2 })}</div>`).join('')}</div>`;
@@ -4020,7 +4065,7 @@ function favInfo(m) {
   }
   const k = m.lg, list = standings(w, m.sex, k), pos = list.indexOf(m), row = tabRow(w, m.sex, k, m.id), p = row?.p || 0;
   const n = list.length;
-  const zone = (k > 1 && pos < MOVE) ? 'up' : (k === LEAGUES ? pos >= L5_STAY : pos >= n - MOVE) ? 'dn' : k === 1 && pos === 0 ? 'ch' : '';
+  const zone = (k > 1 && pos < __m['world'].MOVE) ? 'up' : (k === __m['world'].LEAGUES ? pos >= L5_STAY : pos >= n - __m['world'].MOVE) ? 'dn' : k === 1 && pos === 0 ? 'ch' : '';
   return { m, comp: lgTag(k) + (m.sex === 'f' ? ' ♀' : ''), pos: pos + 1, pts: p, lead: (tabRow(w, m.sex, k, list[0].id)?.p || 0) - p, above: pos > 0 ? (tabRow(w, m.sex, k, list[pos - 1].id)?.p || 0) - p : null, zone, key: m.rank || 9999, grp: `L${m.sex}${k}`, row };
 }
 function favPanel() {
@@ -4103,7 +4148,7 @@ function today() {
     ${empty}
     ${other.length ? `<p class="hotline">Dnes se jede i ${[...new Set(other.map((r) => r.comp === 'relay' ? '🏃 štafeta národů' : TIERS[r.tier].icon + ' ' + TIERS[r.tier].name))].join(', ')} – <a data-td="cup">ukázat</a>.</p>` : ''}
     <div class="races">${shown.map(card).join('')}</div>
-    ${lgSel && lgSel <= LEAGUES ? `<div class="grid2 tight">${SEXES.filter((sx) => !tdSex || sx === tdSex).map((sx) => `<div><h2>${lgName(lgSel)} – ${SXN[sx]}</h2>${leagueTable(sx, lgSel)}</div>`).join('')}</div>` : ''}
+    ${lgSel && lgSel <= __m['world'].LEAGUES ? `<div class="grid2 tight">${SEXES.filter((sx) => !tdSex || sx === tdSex).map((sx) => `<div><h2>${lgName(lgSel)} – ${SXN[sx]}</h2>${leagueTable(sx, lgSel)}</div>`).join('')}</div>` : ''}
     <h2>🗒 Poslední výsledky</h2>
     <table class="t">${recent.map((r) => {
       if (r.comp === 'relay') return `<tr class="click" data-race="${r.id}"><td class="muted">${dateStr(r.d)}</td><td>🏃 ${esc(r.title)}${r.live ? ' <span class="tag">živě</span>' : ''}</td><td>🥇 ${flag(r.res[0])} ${NATIONS[r.res[0]].name}</td><td class="muted">${r.res.slice(1, 3).map((n) => NATIONS[n].name).join(', ')}</td></tr>`;
@@ -4116,8 +4161,8 @@ function liveTable(r) {
   if (r.comp !== 'league' || r.lg === QUAL) return null;
   const k = r.lg, sx = r.sx;
   return {
-    name: `${lgName(k)}${sx === 'f' ? ' žen' : ''}`, left: ROUNDS - r.rnd, pts: LG_PTS, champ: k === 1 ? (LEAGUES === 1 ? 'mistr ligy' : 'mistr 1. ligy') : null,
-    up: k > 1 ? MOVE : 0, down: k === LEAGUES ? LG_SIZE - L5_STAY : MOVE,
+    name: `${lgName(k)}${sx === 'f' ? ' žen' : ''}`, left: ROUNDS - r.rnd, pts: LG_PTS, champ: k === 1 ? (__m['world'].LEAGUES === 1 ? 'mistr ligy' : 'mistr 1. ligy') : null,
+    up: k > 1 ? MOVE : 0, down: k === __m['world'].LEAGUES ? __m['world'].LG_SIZE - L5_STAY : __m['world'].MOVE,
     rows: standings(w, sx, k).map((m) => { const t = tabRow(w, sx, k, m.id) || {}; return { id: 'M' + m.id, name: shortName(m), p: t.p || 0, w: t.w || 0 }; }),
   };
 }
@@ -4150,14 +4195,14 @@ function leagues() {
   let body = '';
   const k = +lgView;
   if (k) {
-    const bottom = `${L5_STAY < LG_SIZE ? `<b>${L5_STAY + 1}.–${LG_SIZE}. padá do kvalifikace</b>, místo nich přijde ${Q_UP} nejlepších z republikového finále` : ''}`;
-    const note = LEAGUES === 1 ? `Jediná profesionální liga (${LG_SIZE} kuliček). Vítěz po ${ROUNDS} kolech je <b>mistr ligy</b>; ${bottom}.`
-      : k === 1 ? `Elita. Vítěz po ${ROUNDS} kolech je <b>mistr 1. ligy</b>, ${MOVE} poslední sestupují do 2. ligy.`
-        : k === LEAGUES ? `Nejnižší profesionální liga. ${MOVE} nejlepší postupují do ${lgName(k - 1)}, ${bottom}.`
-          : `${MOVE} nejlepší postupují do ${lgName(k - 1)}, ${MOVE} poslední sestupují do ${lgName(k + 1)}.`;
+    const bottom = `${__m['world'].L5_STAY < __m['world'].LG_SIZE ? `<b>${__m['world'].L5_STAY + 1}.–${__m['world'].LG_SIZE}. padá do kvalifikace</b>, místo nich přijde ${__m['world'].Q_UP} nejlepších z republikového finále` : ''}`;
+    const note = __m['world'].LEAGUES === 1 ? `Jediná profesionální liga (${__m['world'].LG_SIZE} kuliček). Vítěz po ${ROUNDS} kolech je <b>mistr ligy</b>; ${bottom}.`
+      : k === 1 ? `Elita. Vítěz po ${ROUNDS} kolech je <b>mistr 1. ligy</b>, ${__m['world'].MOVE} poslední sestupují do 2. ligy.`
+        : k === __m['world'].LEAGUES ? `Nejnižší profesionální liga. ${__m['world'].MOVE} nejlepší postupují do ${lgName(k - 1)}, ${bottom}.`
+          : `${__m['world'].MOVE} nejlepší postupují do ${lgName(k - 1)}, ${__m['world'].MOVE} poslední sestupují do ${lgName(k + 1)}.`;
     body = k === QUAL ? qualView(lgSex) : `<p class="muted">${note} Kdo sestoupí, jezdí příští sezónu opravdu níž – zpátky se musí probojovat. Odjeto ${Math.max(0, played)}/${ROUNDS} kol. Body za umístění: ${LG_PTS.slice(0, 10).join(', ')}…</p>${leagueTable(lgSex, k, { full: true })}`;
   } else if (lgView === 'all') {
-    body = `<div class="grid2 tight">${Array.from({ length: LEAGUES }, (_, i) => i + 1).map((q) => `<div><h3>${lgName(q)}</h3>${leagueTable(lgSex, q)}</div>`).join('')}<div><h3>Kvalifikace (top 16)</h3>${leagueTable(lgSex, QUAL, { limit: 16 })}</div></div>`;
+    body = `<div class="grid2 tight">${Array.from({ length: __m['world'].LEAGUES }, (_, i) => i + 1).map((q) => `<div><h3>${lgName(q)}</h3>${leagueTable(lgSex, q)}</div>`).join('')}<div><h3>Kvalifikace (top 16)</h3>${leagueTable(lgSex, QUAL, { limit: 16 })}</div></div>`;
   } else {
     const J = w.cur.junior[lgView];
     const rows = Object.entries(J).map(([id, x]) => ({ m: w.marbles[id], ...x })).filter((x) => x.m && (lgView === 'kid' || x.m.sex === lgSex)).sort((a, b) => b.pts - a.pts).slice(0, 50);
@@ -4189,13 +4234,13 @@ function season() {
     return `<tr><td>${tierTag(tier)} <b>${e0 ? esc(e0.name) : label}</b>${e0 ? ` ${flag(e0.nat)}` : ''}<br><span class="muted small">od ${day}. dne${e0?.sig ? ' · ' + e0.sig.map((q) => SEGMENTS[q]?.name || q).join(' · ') : ''}</span></td><td>♂ ${st('m')}</td><td>♀ ${st('f')}</td></tr>`;
   };
   return `<h2>🗓 Sezóna ${yr(s)}</h2>
-    <div class="grid2"><section><h3>Kola 1. ligy – vítězové</h3><p class="muted">Ligy jedou každý 5. den (3., 8., 13. … 98. den), ${LEAGUES === 1 ? 'liga' : `všech ${LEAGUES} lig`} a kvalifikace najednou.</p>
+    <div class="grid2"><section><h3>Kola 1. ligy – vítězové</h3><p class="muted">Ligy jedou každý 5. den (3., 8., 13. … 98. den), ${__m['world'].LEAGUES === 1 ? 'liga' : `všech ${__m['world'].LEAGUES} lig`} a kvalifikace najednou.</p>
     <table class="t cal"><tr><th class="n">Kolo</th><th></th><th>Místo</th><th>♂ Vítěz</th><th>♀ Vítězka</th></tr>${rows}</table></section>
     <section><h3>Poháry a reprezentace</h3><table class="t">
       ${evRow('CUP', CUP_DAY, 'Světový pohár')}
       ${isOlyS(s) ? evRow('OG', OLY_DAY, 'Olympijské hry') : `<tr><td colspan="3" class="muted">🏅 Olympiáda je jednou za 4 sezóny – příště v sezóně ${[1, 2, 3, 4].map((q) => s + q).find(isOlyS)}.</td></tr>`}
       <tr><td>🏃 <b>Smíšená štafeta národů</b><br><span class="muted small">${RELAY_DAY}. den · 8 nejlepších zemí, 2 muži + 2 ženy</span></td><td colspan="2">${w.cur.relay ? `🥇 ${flag(w.cur.relay)} ${NATIONS[w.cur.relay].name}` : ''}</td></tr></table>
-      <p class="muted">Světový pohár: všech ${LEAGUES * LG_SIZE} kuliček z lig + ${CUP_QUAL} nejlepších z kvalifikace, vyřazovací rozjížďky po 8, postupují první čtyři. Tady se rodí senzace – kulička z nižší ligy může vyřadit mistra.
+      <p class="muted">Světový pohár: všech ${__m['world'].LEAGUES * __m['world'].LG_SIZE} kuliček z lig + ${CUP_QUAL} nejlepších z kvalifikace, vyřazovací rozjížďky po 8, postupují první čtyři. Tady se rodí senzace – kulička z nižší ligy může vyřadit mistra.
       Olympiáda: nejlepší podle lig, nejvýš 2 kuličky za zemi.</p>
       <h3>Body v lize</h3><table class="t small"><tr>${LG_PTS.map((_, i) => `<th class="n">${i + 1}.</th>`).join('')}</tr><tr>${LG_PTS.map((p) => `<td class="n">${p}</td>`).join('')}</tr></table>
     </section></div>`;
@@ -4317,7 +4362,7 @@ function nations() {
     const pros = ms.filter((m) => m.status === 'pro');
     const best = (sx) => pros.filter((m) => m.sex === sx && m.rank).sort((a, b) => a.rank - b.rank)[0];
     const S = w.nat[n];
-    return { n, N: NATIONS[n], alive: ms.length, pm: pros.filter((m) => m.sex === 'm').length, pf: pros.filter((m) => m.sex === 'f').length, l1: pros.filter((m) => m.lg === 1).length, lgs: pros.filter((m) => m.lg && m.lg <= LEAGUES).length, bm: best('m'), bf: best('f'), S };
+    return { n, N: NATIONS[n], alive: ms.length, pm: pros.filter((m) => m.sex === 'm').length, pf: pros.filter((m) => m.sex === 'f').length, l1: pros.filter((m) => m.lg === 1).length, lgs: pros.filter((m) => m.lg && m.lg <= __m['world'].LEAGUES).length, bm: best('m'), bf: best('f'), S };
   });
   const key = { top: (r) => r.l1 * 100 + r.lgs, champ: (r) => r.S.champ * 1000 + r.S.wins, cups: (r) => r.S.cups, wins: (r) => r.S.wins, og: (r) => r.S.og[0] * 1e6 + r.S.og[1] * 1e3 + r.S.og[2], pop: (r) => r.N.pop, sport: (r) => r.N.sport, alive: (r) => r.alive, l1s: (r) => r.S.l1 }[natSort];
   rows.sort((a, b) => key(b) - key(a));
