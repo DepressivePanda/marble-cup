@@ -1,6 +1,6 @@
 // Simulace závodu – fyzika Matter.js s pevným časovým krokem (deterministická).
 import { makeRng } from './rng.js';
-import { buildTrack, tunnelAt, MARBLE_R, WALL, WORLD_W } from './track.js';
+import { buildTrack, tunnelAt, courseY, MARBLE_R, WALL, WORLD_W } from './track.js';
 import { resolveSequence } from './maps.js';
 
 const { Engine, Composite, Bodies, Body, Events, Query } = Matter;
@@ -19,7 +19,7 @@ const sizePush = (r) => 1 + ((r / MARBLE_R) ** 1.8 - 1) * 0.12; // velká kulič
 const PERF_G = 0.45; // o kolik % silnější „gravitace" na každých 0,1 výkonu nad průměr (×4,5 %)
 const sizeCap = (r) => (r / MARBLE_R) ** 0.7 * (1 + Math.max(0, r - 21) * 0.035);
 const V_SOFT = 3.2;
-const NO_HOP = new Set(['queue', 'relay', 'tank', 'tower', 'serpentine', 'sieve', 'scale', 'switcher', 'threeWay', 'split', 'drum', 'blackhole', 'portals', 'saucers']);                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
+const NO_HOP = new Set(['queue', 'relay', 'tank', 'tower', 'serpentine', 'sieve', 'scale', 'switcher', 'threeWay', 'split', 'drum', 'blackhole', 'portals', 'saucers', 'routes']);                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
 const PENALTY = 3;                     // s – trest za předčasný start
 const gauss = (rng) => { let u = 0; for (let i = 0; i < 6; i++) u += rng.next(); return (u - 3) / 1.22; };
 
@@ -121,6 +121,16 @@ export class Race {
     this.stageStartRank = new Map(this.order.map((m, i) => [m, i]));
 
     Events.on(engine, 'collisionStart', (ev) => this.onCollision(ev));
+    // výhybka (flip-flop): když z ní kulička sjede, přehodí se na další stranu
+    Events.on(engine, 'collisionEnd', (ev) => {
+      for (const pair of ev.pairs) {
+        const a = pair.bodyA.parent, c = pair.bodyB.parent;
+        const fl = a.flip ? a : c.flip ? c : null;
+        if (!fl || (a.kind !== 'marble' && c.kind !== 'marble')) continue;
+        const f = fl.flip;
+        if (this.time - f.last > 0.35) { f.i = (f.i + 1) % f.states.length; f.last = this.time; }
+      }
+    });
     Events.on(engine, 'collisionActive', (ev) => {
       for (const pair of ev.pairs) {
         const a = pair.bodyA.parent, c = pair.bodyB.parent;
@@ -729,7 +739,8 @@ export class Race {
     // ne ve frontách, úzkých trubkách, akváriu a sítech (skok by kuličku vyhodil mimo dráhu)
     const y = b.position.y;
     const sec = this.track.sections.find((q) => y >= q.y0 && y < q.y1);
-    if (!sec || NO_HOP.has(sec.key) || sec.narrow || this.track.pens.some((p) => y > p.y0 - 120 && y < p.y1 + 260)) { m.hopAt = this.time + 0.4; return; }
+    const bx = b.position.x;
+    if (!sec || NO_HOP.has(sec.key) || sec.narrow || this.track.noHop?.some((z) => bx > z.x0 && bx < z.x1 && y > z.y0 && y < z.y1) || this.track.pens.some((p) => y > p.y0 - 120 && y < p.y1 + 260)) { m.hopAt = this.time + 0.4; return; }
     const acc = m.perf ? m.perf.accel : 0.6;
     const dir = Math.abs(vx) > 0.05 ? Math.sign(vx) : this.rng.chance(0.5) ? 1 : -1;
     const boost = 0.9 + 0.9 * acc + this.rng.range(0, 0.4);
@@ -1052,7 +1063,7 @@ export class Race {
     const done = this.finishOrder.slice();
     const rest = this.order.filter((m) => !m.finished);
     for (const m of rest) {
-      const y = m.body.position.y;
+      const y = courseY(this.track, m.body.position.x, m.body.position.y);
       m.pv = m.pv == null ? y : m.pv + (y - m.pv) * 0.12;
     }
     const gx = this.track.grid.exitY;
@@ -1079,7 +1090,7 @@ export class Race {
   progress(m) {
     if (m.finished) return 1;
     const t = this.track;
-    return Math.max(0, Math.min(1, (m.body.position.y - t.grid.exitY) / ((this.qualEndY ?? t.finishY) - t.grid.exitY)));
+    return Math.max(0, Math.min(1, (courseY(t, m.body.position.x, m.body.position.y) - t.grid.exitY) / ((this.qualEndY ?? t.finishY) - t.grid.exitY)));
   }
 
   // Dramatické zpomalení: souboj o vedení těsně před cílem

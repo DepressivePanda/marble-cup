@@ -607,15 +607,17 @@ function life(w, rng) {
   for (const a of men) {
     if (!rng.chance(TS / 140) || !women.length) continue;
     let best = null, bs = -1e9;
+    // partnera si kulička hledá skoro vždy doma; jen občas v cizině (přestěhování, závody v zahraničí)
+    const home = women.filter((q) => q.nat === a.nat), pool = home.length && !rng.chance(0.06) ? home : women;
     for (let k = 0; k < 10; k++) {
-      const b = rng.pick(women);
+      const b = rng.pick(pool);
       if (b.spouse || (a.parents && b.parents && a.parents[0] === b.parents[0])) continue;
       const dAge = Math.abs(ageOf(a, day) - ageOf(b, day));
       if (dAge > 1) continue;
       const sc = -Math.abs(fame(a) - fame(b)) * 1.2 + (a.nat === b.nat ? 1.5 : 0) - dAge + gauss(rng) * 0.5;
       if (sc > bs) { bs = sc; best = b; }
     }
-    if (!best || (a.nat !== best.nat && !rng.chance(0.3))) continue;
+    if (!best || (a.nat !== best.nat && !rng.chance(0.25))) continue;
     a.spouse = best.id; best.spouse = a.id; a.marriedAt = best.marriedAt = day;
     event(a, w, `💍 Oženil se s ${link(best)}.`);
     event(best, w, `💍 Vdala se za ${link(a)}.`);
@@ -638,8 +640,11 @@ function life(w, rng) {
     if (!rng.chance(0.0042 * TS * glob * loc)) continue;
     const twins = rng.chance(0.03) ? 2 : 1;
     for (let t = 0; t < twins; t++) {
-      const nat = father.nat === mother.nat ? father.nat : rng.pick([father.nat, mother.nat]);
-      const kid = makeMarble(rng, { id: w.nextId++, born: day, nat, father, mother, used: w.used });
+      // smíšený pár: dítě většinou patří k zemi otce (a nese jeho příjmení); když vyrůstá v zemi matky,
+      // většinou dostane tamní příjmení – cizí jméno v zemi je výjimka (přistěhovalci), ne pravidlo
+      const nat = father.nat === mother.nat ? father.nat : rng.chance(0.75) ? father.nat : mother.nat;
+      const localName = nat !== (father.lastNat || father.nat) && rng.chance(0.7);
+      const kid = makeMarble(rng, { id: w.nextId++, born: day, nat, father, mother, used: w.used, localName, school: czSchool(w, nat, rng) });
       w.marbles[kid.id] = kid;
       father.children.push(kid.id); mother.children.push(kid.id);
       event(kid, w, `👶 ${g(kid, 'Narodil se', 'Narodila se')} – rodiče ${link(father)} a ${link(mother)}${twins > 1 ? ' (dvojče)' : ''}.`);
@@ -654,7 +659,7 @@ function life(w, rng) {
     const T = target(n), c = cnt[n] || 0;
     const p = (c < T * 0.6 ? 0.004 * (T * 0.6 - c) : T < 3 ? 0.0006 : 0) * TS;
     if (p && rng.chance(Math.min(0.5, p))) {
-      const kid = makeMarble(rng, { id: w.nextId++, born: day, nat: n, used: w.used });
+      const kid = makeMarble(rng, { id: w.nextId++, born: day, nat: n, used: w.used, school: czSchool(w, n, rng) });
       w.marbles[kid.id] = kid;
       event(kid, w, `👶 ${g(kid, 'Narodil se', 'Narodila se')} v zemi ${natName(n)}.`);
     }
@@ -673,6 +678,14 @@ function life(w, rng) {
 }
 
 // velký talent ze sportovně slabé země může odejít do zahraniční akademie
+// Česko: málo kuliček, ale skvělá škola – zhruba každých 5 let se narodí talent, který bude patřit k nejlepším
+function czSchool(w, nat, rng) {
+  if (nat !== 'CZE') return false;
+  if (w.czNext == null) w.czNext = w.day + Math.round(rng.range(0.5, 4) * SEASON_DAYS);
+  if (w.day < w.czNext) return false;
+  w.czNext = w.day + Math.round(rng.range(4, 6) * SEASON_DAYS);
+  return true;
+}
 function academy(w, m, rng) {
   const home = NATIONS[m.nat];
   if (!home || home.sport >= 0.6 || potOvr(m) < 68 || !rng.chance(0.4)) return;
@@ -914,13 +927,13 @@ function endSeason(w, rng) {
     const over = age - m.genes.peakEnd;
     if (m.lg && m.lg <= LEAGUES) {
       // ligová kulička končí jen výjimečně – z jedné ligy za sezónu většinou nikdo nebo jedna, nanejvýš dvě
-      const p = over > 1.1 || age > 4.6 ? 0.9 : 0.01 + Math.max(0, over - 0.3) * 0.3;
+      const p = over > 1.1 || age > 4.6 ? 0.9 : age < 2.6 ? 0 : 0.01 + Math.max(0, over - 0.3) * 0.3; // mladá ligová kulička nekončí
       (lgCand[m.sex + m.lg] ||= []).push([m, p]);
       continue;
     }
     // kvalifikace: konec hlavně po vrcholu kariéry, slabší občas skončí i dřív
     const r = m.rank || 9999;
-    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.06 : 0.004) : 0.02 + Math.max(0, over + 0.2) * 0.12 + (r > 120 ? 0.05 : 0);
+    const p = age < 2.6 ? (r > 160 && o < 52 ? 0.06 : o >= 65 ? 0 : 0.004) : 0.02 + Math.max(0, over + 0.2) * 0.12 + (r > 120 ? 0.05 : 0);
     if (over > 0.8 || age > 4.4 || rng.chance(clamp(p, 0, 1))) { if (!retire(w, m)) quiet++; }
   }
   for (const list of Object.values(lgCand)) {

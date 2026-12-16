@@ -24,7 +24,7 @@ const NATIONS = {
   ARG: { name: 'Argentina', pop: 46, sport: 0.74, ph: 'es', cities: ['Buenos Aires', 'Córdoba'], flag: { h: ['#74acdf', '#fff', '#74acdf'], disc: ['#f6b40e', 0.5, 0.5, 0.1] } },
   MEX: { name: 'Mexiko', pop: 128, sport: 0.45, ph: 'es', cities: ['Ciudad de México', 'Guadalajara'], flag: { v: ['#006847', '#fff', '#ce1126'], disc: ['#8c5a2b', 0.5, 0.5, 0.1] } },
   POL: { name: 'Polsko', pop: 37, sport: 0.7, ph: 'pl', cities: ['Varšava', 'Krakov', 'Vratislav'], flag: { h: ['#fff', '#dc143c'] } },
-  CZE: { name: 'Česko', pop: 10.5, sport: 0.82, ph: 'cz', cities: ['Praha', 'Brno', 'Ostrava'] },
+  CZE: { name: 'Česko', pop: 10.5, sport: 0.9, ph: 'cz', cities: ['Praha', 'Brno', 'Ostrava'] },
   SVK: { name: 'Slovensko', pop: 5.4, sport: 0.66, ph: 'sk', cities: ['Bratislava', 'Košice'] },
   SRB: { name: 'Srbsko', pop: 6.7, sport: 0.8, ph: 'yu', cities: ['Bělehrad', 'Novi Sad'], flag: { h: ['#c6363c', '#0c4076', '#fff'] } },
   CRO: { name: 'Chorvatsko', pop: 3.9, sport: 0.8, ph: 'yu', cities: ['Záhřeb', 'Split'], flag: { h: ['#ff0000', '#fff', '#171796'], sq: ['#ff0000', 0.4, 0.3, 0.2, 0.32] } },
@@ -137,7 +137,7 @@ function genderLast(base, nat, sex) {
   }
   if (ph === 'ru') {
     if (/skij$/.test(base)) return base.slice(0, -4) + 'skaja';
-    if (/(ov|ev|in)$/.test(base)) return base + 'a';
+    if (/(ov|ev|ěv|in|yn)$/.test(base)) return base + 'a';
   }
   return base;
 }
@@ -159,9 +159,83 @@ function glue(rng, parts) {
   }
   return '';
 }
+
+// skutečná křestní jména a častá příjmení podle země (generované slabiky jen doplňují rozmanitost příjmení)
+const L = (t) => t.split(' ');
+const REAL = {
+  cz: { m: L('Jan Petr Jiří Pavel Tomáš Martin Jakub Lukáš Ondřej David Michal Filip Vojtěch Adam Matěj Dominik Radek Karel Josef Václav Marek Roman Zdeněk Aleš Stanislav Vladimír Antonín Libor Daniel Šimon Vít Kryštof Hynek Bohumil Jaroslav Miroslav Ladislav Oldřich Patrik Robin'),
+    f: L('Jana Petra Lucie Tereza Kateřina Barbora Eliška Anna Veronika Markéta Klára Lenka Martina Hana Monika Zuzana Michaela Kristýna Adéla Nikola Šárka Alena Ivana Jitka Simona Pavla Denisa Natálie Karolína Ester Vendula Radka Magdaléna Dagmar'),
+    l: L('Novák Svoboda Novotný Dvořák Černý Procházka Kučera Veselý Horák Němec Pokorný Marek Pospíšil Hájek Jelínek Král Růžička Beneš Fiala Sedláček Doležal Zeman Kolář Navrátil Čermák Vaněk Urban Blažek Kříž Kovář Bartoš Vlček Polák Kopecký Musil Šimek Konečný Malý Holub Štěpánek Kadlec Dostál Soukup Mareš Sýkora Bureš Kubíček Hruška Říha Toman Matoušek Vávra Bednář Mach Šťastný Ptáček Krejčí Skála Hrubý') },
+  sk: { m: L('Marek Juraj Štefan Ľubomír Branislav Michal Peter Martin Tomáš Matej Miroslav Dušan Rastislav Zoltán Igor Patrik Ján Samuel Andrej Vladimír'),
+    f: L('Zuzana Jana Lucia Mária Katarína Ivana Martina Dominika Veronika Simona Michaela Lenka Petra Monika Barbora Natália Soňa Andrea'),
+    l: L('Horváth Kováč Varga Tóth Nagy Baláž Szabó Molnár Šimko Lukáč Kollár Hudák Gajdoš Kráľ Polák Bartoš Oravec Hlavatý Šuster Mráz') },
+  ru: { m: L('Vladimir Boris Ivan Sergej Dmitrij Pavel Michail Oleg Anatolij Jurij Gleb Stěpan Timur Artěm Konstantin Jaroslav Roman Fjodor Alexej Nikolaj Andrej Maxim Ilja Viktor'),
+    f: L('Anna Jelena Olga Taťána Natalja Irina Marija Svetlana Jekatěrina Darja Polina Ksenija Alina Viktorija Anastasija Ljudmila Věra Galina Sofja'),
+    l: L('Ivanov Smirnov Kuzněcov Popov Vasiljev Petrov Sokolov Michajlov Novikov Fjodorov Morozov Volkov Aleksejev Lebeděv Semjonov Jegorov Pavlov Kozlov Stěpanov Nikolajev Orlov Andrejev Makarov Zajcev') },
+  fi: { m: L('Juha Eero Veikko Kari Mikko Aatu Pekka Oiva Tapio Risto Ilkka Jouni Paavo Toivo Sami Kimi Lauri Antti Jari Teemu Valtteri Mika'),
+    f: L('Aino Eeva Kaisa Minna Anu Pirjo Tiina Riikka Satu Laura Sanna Hanna Johanna Elina Noora Venla Emilia Helmi'),
+    l: L('Korhonen Virtanen Mäkinen Nieminen Mäkelä Hämäläinen Laine Heikkinen Koskinen Järvinen Lehtonen Lehtinen Saarinen Salminen Heinonen Niemi Kinnunen Salonen Turunen Räikkönen') },
+  nord: { m: L('Sven Björn Olaf Lars Gustav Nils Erik Håkan Axel Linus Rune Ingvar Magnus Tor Ulf Fredrik Anders Sigurd Henrik Mats Johan Oskar Jonas'),
+    f: L('Ingrid Astrid Karin Linnea Freja Sigrid Elsa Maja Ebba Saga Annika Hanna Ida Sofia Märta Tove Liv Malin'),
+    l: L('Andersson Johansson Karlsson Nilsson Eriksson Larsson Olsson Persson Svensson Gustafsson Lindberg Lindqvist Berg Holm Lund Dahl Hansen Johansen Olsen Larsen Nielsen Jensen Haugen Bakken Solberg') },
+  de: { m: L('Lukas Felix Maximilian Jonas Leon Paul Tobias Florian Stefan Markus Andreas Thomas Michael Matthias Sebastian Dominik Fabian Moritz Niklas Jan Simon Daniel Kai Ralf'),
+    f: L('Anna Lena Laura Julia Sarah Lisa Katharina Johanna Hannah Sophie Marie Lea Leonie Franziska Sabine Petra Heike Nina Clara Greta Ursula'),
+    l: L('Müller Schmidt Schneider Fischer Weber Meyer Wagner Becker Schulz Hoffmann Koch Richter Klein Wolf Schröder Neumann Schwarz Zimmermann Braun Hofmann Hartmann Krüger Lange Werner Huber Keller Frei Brunner') },
+  en: { m: L('James John Robert Michael William David Richard Thomas Daniel Matthew Ryan Tyler Brandon Kevin Justin Jason Eric Kyle Jacob Ethan Noah Liam Mason Logan Connor Owen Harry Jack George Oliver Charlie'),
+    f: L('Mary Jennifer Linda Sarah Jessica Emily Ashley Megan Hannah Olivia Emma Ava Sophia Madison Chloe Grace Lily Amelia Ella Abigail Brooke Taylor Kayla Holly'),
+    l: L('Smith Johnson Williams Brown Jones Miller Davis Wilson Anderson Taylor Thomas Moore Jackson White Harris Martin Thompson Clark Lewis Walker Hall Allen Young King Wright Scott Green Baker Adams Nelson Hill Campbell Mitchell Carter Roberts Evans Turner Parker Collins Edwards Stewart Morris Murphy Cook Rogers') },
+  fr: { m: L('Gaston Jean Lucas Mathis Hugo Louis Gabriel Arthur Raphaël Théo Antoine Julien Nicolas Pierre Olivier Sébastien Maxime Thomas Alexandre Clément Bastien Florian Rémi'),
+    f: L('Camille Léa Manon Chloé Emma Inès Jade Louise Lucie Juliette Sarah Mathilde Pauline Margaux Céline Amélie Élodie Claire Océane Zoé'),
+    l: L('Martin Bernard Dubois Thomas Robert Richard Petit Durand Leroy Moreau Simon Laurent Lefebvre Michel Garcia David Bertrand Roux Vincent Fournier Morel Girard Bonnet Dupont Lambert Fontaine Rousseau Blanc Guérin Chevalier') },
+  pl: { m: L('Jakub Piotr Krzysztof Michał Tomasz Karol Marek Wojciech Łukasz Kamil Mateusz Paweł Bartosz Adam Szymon Przemysław Jarosław Hubert Robert Grzegorz'),
+    f: L('Agnieszka Zofia Anna Katarzyna Małgorzata Joanna Magdalena Monika Natalia Aleksandra Julia Maja Karolina Iga Weronika Ewa Marta'),
+    l: L('Nowak Kowalski Wiśniewski Wójcik Kowalczyk Kamiński Lewandowski Zieliński Szymański Woźniak Dąbrowski Kozłowski Jankowski Mazur Kwiatkowski Krawczyk Piotrowski Grabowski Pawłowski Michalski Nowicki Adamczyk') },
+  yu: { m: L('Novak Miloš Dragan Stefan Luka Marko Ivan Nikola Bojan Goran Petar Jovan Vuk Dušan Srđan Filip Matej Ante Dario Igor'),
+    f: L('Ana Jelena Milica Ivana Marija Nina Jovana Maja Tamara Sara Katarina Dragana Snežana Lana Petra Mia'),
+    l: L('Jovanović Petrović Nikolić Marković Đorđević Stojanović Ilić Pavlović Popović Kovačević Babić Horvat Kovačić Knežević Perić Radić Modrić Tomić Lukić Matić') },
+  es: { m: L('Alejandro Carlos Diego Javier Mateo Rafael Pablo Luis Sebastián Fernando Gonzalo Rodrigo Andrés Sergio Miguel Antonio Manuel Álvaro Iker Hugo Santiago Martín'),
+    f: L('Lucía María Sofía Paula Valentina Camila Martina Daniela Carmen Elena Laura Marta Isabel Alba Julia Ana Claudia Sara'),
+    l: L('García Rodríguez Martínez Fernández López González Pérez Sánchez Romero Moreno Álvarez Navarro Jiménez Ruiz Torres Ramírez Flores Díaz Vázquez Castro Ortega Herrera Medina Silva Rojas') },
+  it: { m: L('Luca Marco Giovanni Francesco Andrea Stefano Matteo Alessandro Riccardo Paolo Davide Simone Roberto Federico Vittorio Lorenzo Gianluca Fabio Antonio Leonardo'),
+    f: L('Giulia Francesca Chiara Sara Martina Valentina Alessia Elisa Federica Silvia Laura Elena Sofia Aurora Beatrice Giorgia Alice Bianca'),
+    l: L('Rossi Russo Ferrari Esposito Bianchi Romano Colombo Ricci Marino Greco Bruno Gallo Conti Costa Giordano Mancini Rizzo Lombardi Moretti Barbieri Fontana Santoro Mariani Rinaldi') },
+  pt: { m: L('João Pedro Lucas Gabriel Rafael Felipe Tiago Mateus Guilherme Ricardo Bruno Bernardo Gustavo Diogo Rodrigo Thiago Vinícius Caio'),
+    f: L('Júlia Beatriz Ana Larissa Mariana Fernanda Camila Letícia Rafaela Gabriela Inês Leonor Carolina Bruna Isabela'),
+    l: L('Silva Santos Oliveira Souza Rodrigues Ferreira Alves Pereira Lima Gomes Costa Ribeiro Martins Carvalho Almeida Lopes Sousa Fernandes Araújo Barbosa') },
+  nl: { m: L('Jan Pieter Dirk Daan Ruud Arjen Frenk Wesley Stijn Bram Tim Sem Lars Thijs Joost Bas Koen Jesse Robin Wout'),
+    f: L('Anke Saar Lieke Femke Sanne Emma Julia Lotte Fleur Iris Eva Noor Anouk Marieke Esther Ilse'),
+    l: L('de Jong Jansen de Vries van den Berg van Dijk Bakker Janssen Visser Smit Meijer de Boer Mulder de Groot Bos Vos Peters Hendriks Dekker Brouwer Peeters Maes Wouters Claes') },
+  jp: { m: L('Hiroši Takeši Kenta Džun Kazuki Masaki Šota Takuja Naoki Rjóta Kódži Satoši Haruto Jamato Daiki Jusuke Kaito Tecuja Sóta Ren'),
+    f: L('Haruka Jui Sakura Aiko Juki Mai Rina Misaki Nanami Ajaka Hana Kaori Jumi Emi Saki Mio Nacuki Akane'),
+    l: L('Sató Suzuki Takahaši Tanaka Watanabe Itó Jamamoto Nakamura Kobajaši Kató Jošida Jamada Sasaki Jamaguči Macumoto Inoue Kimura Hajaši Šimizu Mori Ikeda Hašimoto Okada Ogawa') },
+  cn: { m: L('Wej Ťie Siao Ming Chao Jün Čen Fang Lej Ťing Chung Lung Kang Pin Pcheng Tchao Chua Ťün Bo Jang'),
+    f: L('Mej Lan Jing Siu Fang Li Na Tching Jen Chua Siao-mej Ťing Lu Chung Ping Jü'),
+    l: L('Wang Li Čang Liou Čchen Jang Chuang Čao Wu Čou Sü Sun Ma Ču Chu Kuo Lin Kao Luo Čeng Sie Tchang') },
+  kr: { m: L('Min-ho Ťi-hun Sung-min Hjun-u Tong-hjun Čun-ho Se-džin Jong-su Te-jang Ki-sung Do-hjon Si-u Ha-džun Ťi-ho'),
+    f: L('Ťi-jon Min-ťi Su-ah Hje-rim Jun-a Se-jon Ha-na Jong-hi Su-ťin Ťi-u Da-in Mi-rae'),
+    l: L('Kim I Pak Čchoe Čong Kang Čo Jun Čang Lim Han O Sin Jang Son Ko') },
+  in: { m: L('Rahul Vikram Arjun Aditja Sandžaj Anil Karan Dev Rohit Suresh Mahesh Nikhil Amit Rádž Viraj Kunal Prakáš Ravi'),
+    f: L('Prija Ananja Kavita Déepika Sunita Ánjá Neha Púdža Šrija Isha Lakšmí Diveja Meera Radhika'),
+    l: L('Šarma Patel Kumar Singh Gupta Mehta Reddy Čaudhari Jádav Nair Bhatt Desai Kapur Iyer Malhotra Joshi Rao') },
+  af: { m: L('Kipchoge Oluwaseun Chidi Obi Wanjiru Kamau Mustafa Ade Bukola Ngozi Emeka Jabari Amadou Kofi Femi Kwame Tendai Sizwe Thabo Moussa'),
+    f: L('Amara Wanjiku Chioma Nia Zainab Folake Ama Esi Thandiwe Naledi Aminata Faith Grace Adaeze Kemi Imani'),
+    l: L('Kiprotich Otieno Mwangi Adeyemi Okafor Kiptum Njoroge Kamau Wanjala Olawale Eze Bekele Gebremariam Diallo Traoré Mensah Asante Ndlovu Dlamini Okoye Chebet') },
+  ar: { m: L('Mohamed Ahmed Chálid Jásin Hasan Amír Karím Rašíd Bilál Júsuf Omar Zijád Faris Tárik Sámí Ibráhím'),
+    f: L('Fatima Lajla Sára Jasmína Nadia Salma Amira Mariam Nour Hana Rania Dina Zajnab Jasmín'),
+    l: L('El-Sajed Ben Ali Abdalla Hassan Mansur Nasser Kassim Kamal Haddad Farúk Saleh Bakr Amrani Idrísí Benani Šaríf Mustafa Júsuf Džabir') },
+};
 const PHG = (nat) => PH[NATIONS[nat]?.ph] || PH.en;
-const genFirst = (rng, nat, sex) => { const P = PHG(nat); return glue(rng, [P.a, P.mid, sex === 'm' ? P.m : P.f]); };
-const genLastBase = (rng, nat) => { const P = PHG(nat); return glue(rng, [P.ra, P.rs]); };
+const RG = (nat) => REAL[NATIONS[nat]?.ph] || REAL.en;
+// křestní jméno vždy skutečné; příjmení většinou skutečné, občas složené ze slabik dané země (víc různých rodů)
+const genFirst = (rng, nat, sex) => rng.pick(RG(nat)[sex === 'm' ? 'm' : 'f']);
+const genLastBase = (rng, nat) => {
+  if (rng.chance(0.7)) {
+    const l = rng.pick(RG(nat).l);
+    // slovanské ženské tvary se dělají až genderLast(); tady jen mužský základ
+    return l;
+  }
+  const P = PHG(nat); return glue(rng, [P.ra, P.rs]);
+};
 
 // Easter eggy: slavná sportovní příjmení a jazykové vtípky – dostávají je hlavně velké talenty
 const LEGENDS = ['Messi', 'Ronaldo', 'Bryant', 'Brady', 'Jordan', 'Gretzky', 'Jágr', 'Federer', 'Nadal', 'Bolt', 'Phelps', 'Senna',
@@ -283,7 +357,7 @@ function derivePot(genes, sex = 'm', dev = 1) {
 }
 
 // Nová kulička. father/mother volitelně (dědí se geny, vzhled, příjmení).
-function makeMarble(rng, { id, born, nat, sex, father = null, mother = null, used = {} }) {
+function makeMarble(rng, { id, born, nat, sex, father = null, mother = null, used = {}, localName = false, school = false }) {
   sex = sex || (rng.chance(0.5) ? 'm' : 'f');
   const pa = father, pb = mother;
   const genes = {};
@@ -294,15 +368,24 @@ function makeMarble(rng, { id, born, nat, sex, father = null, mother = null, use
   });
   genes.prodigy = rng.chance(0.02);
   if (genes.prodigy) genes.budget = clamp(genes.budget + rng.range(8, 13), 45, 97);
+  // česká škola: jednou za pár let vychová mimořádný talent, který brzy dozraje (ve 14–16 na úrovni 1.–3. ligy)
+  if (school) {
+    genes.prodigy = true; genes.school = true;
+    genes.budget = clamp(Math.max(genes.budget, 77) + rng.range(5, 10), 45, 97);
+    genes.bloom = rng.range(0.9, 1.08);
+    genes.consistency = clamp(genes.consistency + 12, 15, 95);
+  }
   const traitPool = TRAITS.map((t) => t.id);
   const trait = pa && rng.chance(0.3) ? rng.pick([pa.trait, pb.trait]) : rng.pick(traitPool);
   if (trait === 'veteran') { genes.life += 0.6; genes.peakEnd += 0.3; }
   for (const k of ['budget', 'r', 'w', 'b', 'bloom', 'peakEnd', 'decline', 'life']) genes[k] = +genes[k].toFixed(3);
   genes.consistency = Math.round(genes.consistency);
 
-  const nm = pickName(rng, nat, sex, genes.budget, pa ? pa.lastBase : null, used);
-  const lastNat = pa ? pa.lastNat || pa.nat : nat;   // ženský tvar podle země, odkud rod pochází
-  const fixed = nm.fixed || (pa && pa.lastFixed);
+  // localName: dítě ze smíšeného páru vyrůstá v zemi matky a nese tamní příjmení
+  const inheritName = pa && !localName;
+  const nm = pickName(rng, nat, sex, genes.budget, inheritName ? pa.lastBase : null, used);
+  const lastNat = inheritName ? pa.lastNat || pa.nat : nat;   // ženský tvar podle země, odkud rod pochází
+  const fixed = nm.fixed || (inheritName && pa.lastFixed);
   const look = makeLook(rng, pa && pb ? rng.pick([pa, pb]) : null);
   const phys = { r: +(genes.r * SEX_PHYS[sex].r).toFixed(1), w: +(genes.w * SEX_PHYS[sex].w).toFixed(2), b: +genes.b.toFixed(2) };
   return {
@@ -625,6 +708,8 @@ class Builder {
     this.saucers = [];      // pinballové jamky (chytí kuličku a vykopnou ji)
     this.drops = [];        // padací terče (banky)
     this.wires = [];        // drátěné rampy s loopingem (vstup = čidlo, pak jízda trubkou)
+    this.noHop = [];        // obdélníky, kde kulička neskáče (otočky)
+    this.paths = [];        // osy tras v sekci (pořadí podle ujeté dráhy, ne jen podle výšky)
   }
 
   add(body, kind) {
@@ -1866,6 +1951,148 @@ const FLOW = ['serpentine', 'tower', 'tank'];
 const MAGIC = ['blackhole', 'portals', 'orbit', 'crystals', 'geysers'];
 const PINBALL = ['wireRamp', 'saucers', 'dropTargets'];
 
+
+// ================================================================ VELKÝ SVAH: dlouhé mírné svahy, oblouky, rozcestí
+const OFF = MARBLE_R + 9; // střed kuličky nad osou rampy (tloušťka 18)
+// oblouk z krátkých úseček – střed (cx, cy), poloměr osy stěny ra, úhly a0 → a1
+function arcWall(b, cx, cy, ra, a0, a1, t = 16) {
+  const n = Math.max(5, Math.ceil(Math.abs(a1 - a0) / 0.2));
+  let px = cx + Math.cos(a0) * ra, py = cy + Math.sin(a0) * ra;
+  for (let i = 1; i <= n; i++) {
+    const a = a0 + ((a1 - a0) * i) / n, x = cx + Math.cos(a) * ra, y = cy + Math.sin(a) * ra;
+    b.line(px, py, x, y, t, 'ramp', { noFillet: true, fillet: true });
+    px = x; py = y;
+  }
+}
+// rampa ze schodků: střídá prudší a mírnější kousky (pořád klesá → nikde se nezastaví, ale je vidět zrychlování a brzdění)
+function stepRail(b, x0, y0, x1, y1, t, path) {
+  const n = Math.max(3, Math.round(Math.abs(x1 - x0) / 85));
+  const tot = y1 - y0, w = [];
+  for (let i = 0; i < n; i++) w.push(i % 2 ? 0.35 : 1.65);
+  const ws = w.reduce((a, q) => a + q, 0);
+  let px = x0, py = y0;
+  for (let i = 0; i < n; i++) {
+    const x = x0 + ((x1 - x0) * (i + 1)) / n, y = py + (tot * w[i]) / ws;
+    b.line(px, py, x, y, t, 'ramp', { noFillet: i > 0 });
+    path.push({ x, y: y - OFF });
+    px = x; py = y;
+  }
+}
+// Série ramp s obloukovými otočkami: rampa vede k otočce, oblouk kuličku stočí dolů a pošle zpátky o patro níž.
+// Vrací { y, x } konce poslední rampy (z jejího konce kulička spadne dál).
+function runs(b, rng, o) {
+  const { left = L, right = R, n, rp = 56, slope = [0.06, 0.09], t = 18, path, steps = [] } = o;
+  let dir = o.dir;
+  // oblouk má poloměr o kus větší než dráha kuličky a střed posunutý ven: kulička z konce rampy vletí do jeho vnitřní
+  // strany (žádná hrana proti hlavě), oblouk ji stočí dolů a na konci plynule předá další rampě
+  const clr = 14, dx0 = 10, ra = rp + OFF + clr;
+  const xcR = right - ra - t / 2 - dx0, xcL = left + ra + t / 2 + dx0;
+  let x = o.x0 ?? (dir > 0 ? left : right), y = o.y;
+  path.push({ x, y: y - OFF });
+  let ye = y;
+  for (let i = 0; i < n; i++) {
+    const sl = Array.isArray(slope[0]) ? rng.range(slope[i][0], slope[i][1]) : rng.range(slope[0], slope[1]);
+    const xe = dir > 0 ? xcR : xcL;
+    ye = y + Math.abs(xe - x) * sl;
+    if (steps.includes(i)) stepRail(b, x, y, xe, ye, t, path);
+    else { b.line(x, y, xe, ye, t, 'ramp', { noFillet: i > 0 }); path.push({ x: xe, y: ye - OFF }); }
+    if (i < n - 1) {
+      const cx = xe + dir * dx0, cy = ye - OFF + rp;
+      const a0 = dir > 0 ? -0.8 : Math.PI + 0.8;
+      arcWall(b, cx, cy, ra, a0, Math.PI / 2, 16);
+      // výplň mezi špičkou oblouku a stěnou: žádná kapsa, kde by kulička shora zůstala ležet
+      const tx = cx + Math.cos(a0) * ra, ty = cy + Math.sin(a0) * ra, wx = dir > 0 ? right : left;
+      b.line(wx, ty - 30 - Math.abs(wx - tx) * 0.6, tx, ty, 14, 'ramp', { noFillet: true, fillet: true });
+      const pr = ra - OFF;
+      b.noHop.push({ x0: cx - ra - 40, x1: cx + ra + 40, y0: cy - ra - 90, y1: cy + ra + 30 });
+      for (let k = 1; k <= 6; k++) { const a = -Math.PI / 2 + (Math.PI * k) / 6; path.push({ x: cx + dir * Math.cos(a) * pr, y: cy + Math.sin(a) * pr }); }
+      x = cx; y = cy + ra; dir = -dir;
+    }
+  }
+  return { x: dir > 0 ? xcR : xcL, y: ye, dir };
+}
+
+// ---------------------------------------------------------------- Dlouhé svahy
+function slopes(b, rng, p = {}) {
+  const n = p.count ?? rng.int(4, 5);
+  const dir = p.dir ?? rng.sign();
+  const y = b.y + 90;
+  const path = [];
+  // stříška nad první otočkou: kdo přiletí shora mimo rampu, sklouzne na ni
+  const ra = 56 + OFF;
+  if (dir > 0) b.line(R, y - 120, R - ra * 2 - 40, y - 40, 16, 'ramp'); else b.line(L, y - 120, L + ra * 2 + 40, y - 40, 16, 'ramp');
+  const steps = p.wavy === false ? [] : [rng.int(1, n - 2)];
+  const end = runs(b, rng, { n, dir, y, path, steps, slope: [0.055, 0.085] });
+  b.paths.push(path);
+  return end.y + 120;
+}
+
+// ---------------------------------------------------------------- Rozcestí (2–3 trasy, výhybka se přehodí po každé kuličce)
+function flipFlop(b, cx, y, len, states) {
+  const body = Bodies.rectangle(cx, y, len, 16, { isStatic: true, chamfer: { radius: 7 }, friction: 0.04, restitution: 0.15 });
+  b.add(body, 'door');
+  const f = { i: 0, cur: states[0], states, last: -9 };
+  body.flip = f;
+  b.kinematic.push({ body, update: () => { f.cur += (f.states[f.i] - f.cur) * 0.07; Body.setAngle(body, f.cur, true); Body.setPosition(body, { x: cx, y }, true); } });
+  b.circle(cx, y, 10, 'hub');
+  return body;
+}
+function routes(b, rng, p = {}) {
+  const nR = p.n ?? rng.int(2, 3);
+  const cx = WORLD_W / 2;
+  const y0 = b.y + 40, fy = y0 + 190;
+  funnelTo(b, y0, cx, fy, 104);
+  const sy = fy + 70;
+  const t = 20;
+  const st = nR === 2 ? [-0.55, 0.55] : [-0.55, Math.PI / 2, 0.55];
+  flipFlop(b, cx, sy, 130, st);
+  let top = sy + 70;
+  if (nR === 3) {
+    // vodítka pod koncem výhybky: z levé/pravé polohy pošlou kuličku do krajní trasy, ze svislé spadne doprostřed
+    b.line(cx - 52, sy + 34, cx - 175, sy + 92, 16, 'ramp', { noFillet: true });
+    b.line(cx + 52, sy + 34, cx + 175, sy + 92, 16, 'ramp', { noFillet: true });
+    top = sy + 120;
+  }
+  const head = [{ x: cx, y: y0 }, { x: cx, y: sy - 30 }];
+  const cw = INNER / nR;
+  const kinds = nR === 2 ? rng.shuffle(['short', 'long']) : rng.shuffle(['short', 'wave', 'long']);
+  const ends = [];
+  const NAME = { short: ['ZKRATKA', '#5fe08a'], wave: ['VLNOVKA', '#ffd166'], long: ['SERPENTINA', '#7db4ff'] };
+  kinds.forEach((kind, k) => {
+    const a = L + k * cw + (k ? t / 2 : 0), z = L + (k + 1) * cw - (k < nR - 1 ? t / 2 : 0);
+    // kulička do trasy padá u výhybky → první rampa začíná u stěny bližší středu
+    const dir = (a + z) / 2 < cx - 5 ? -1 : (a + z) / 2 > cx + 5 ? 1 : rng.sign();
+    const path = head.slice();
+    const w = z - a, rp = w > 380 ? 46 : 36;
+    let yEnd;
+    if (kind === 'short') {
+      // přímá: dvě prudké rampy a pod nimi pinballové odrážeče – rychlá, ale loterie
+      const r = runs(b, rng, { left: a, right: z, n: 2, rp, dir, y: top + 40, path, slope: [0.24, 0.3] });
+      const by = r.y + 110, mx = (a + z) / 2;
+      b.circle(mx + rng.range(-40, 40), by, 22, 'bumper', { restitution: 0.9 });
+      b.circle(mx - w * 0.28, by + 120, 18, 'bumper', { restitution: 0.85 });
+      b.circle(mx + w * 0.28, by + 120, 18, 'bumper', { restitution: 0.85 });
+      path.push({ x: mx, y: by + 160 });
+      yEnd = by + 190;
+    } else if (kind === 'wave') {
+      const r = runs(b, rng, { left: a, right: z, n: 3, rp, dir, y: top + 40, path, steps: [1], slope: [0.1, 0.13] });
+      yEnd = r.y + 60;
+    } else {
+      const r = runs(b, rng, { left: a, right: z, n: nR === 2 ? 4 : 4, rp, dir, y: top + 40, path, slope: [0.08, 0.11] });
+      yEnd = r.y + 60;
+    }
+    b.text(NAME[kind][0], (a + z) / 2, top + 6, NAME[kind][1]);
+    ends.push(yEnd);
+    path.push({ x: cx, y: 0 }); // doplní se níž
+    b.paths.push(path);
+  });
+  const y1 = Math.max(...ends);
+  for (let k = 1; k < nR; k++) b.line(L + k * cw, nR === 3 ? sy + 100 : sy + 58, L + k * cw, y1, t, 'wall');
+  funnelTo(b, y1 + 10, cx, y1 + 170, 110);
+  for (const pth of b.paths) pth[pth.length - 1].y = y1 + 170;
+  return y1 + 240;
+}
+
 const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
@@ -1900,6 +2127,8 @@ const SEGMENTS = {
   saucers: { name: 'Pinballové jamky', fn: saucers },
   dropTargets: { name: 'Padací terče', fn: dropTargets },
   queue: { name: 'Fronta', fn: queue },
+  slopes: { name: 'Dlouhé svahy', fn: slopes },
+  routes: { name: 'Rozcestí', fn: routes },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
 
@@ -1992,6 +2221,31 @@ function placeZones(b, rng, finishY, finishTop, top0 = -640) {
 
 // ---------------------------------------------------------------- celá trať
 
+// osy tras: kumulativní délky, aby šlo pořadí počítat podle ujeté dráhy
+function prepPaths(paths) {
+  return paths.map((pts) => {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    return { pts, cum, len: cum[cum.length - 1] || 1 };
+  });
+}
+// „virtuální výška" kuličky: v sekcích s trasami podíl ujeté dráhy převedený na výšku sekce, jinak skutečná výška
+function courseY(track, x, y) {
+  for (const s of track.sections) {
+    if (!s.paths || y < s.y0 - 40 || y > s.y1) continue;
+    let best = 1e9, frac = 0;
+    for (const P of s.paths) {
+      for (let i = 1; i < P.pts.length; i++) {
+        const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
+        const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
+        const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
+        if (d < best) { best = d; frac = (P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len; }
+      }
+    }
+    return best < 110 ? s.y0 + frac * (s.y1 - s.y0) : y;
+  }
+  return y;
+}
 function buildTrack(sequence, rng, count = 8, theme = null) {
   const b = new Builder(rng);
   b.count = count;
@@ -2035,10 +2289,11 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
     if (!seg) return;
     const y0 = b.y;
     b.narrow = null;
+    b.paths = [];
     b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
     let name = (typeof item === 'object' && item.name) || theme?.names?.[key] || seg.name;
     if (key === 'queue') name = `Fronta ${stage++}`;
-    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow });
+    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow, paths: b.paths.length ? prepPaths(b.paths) : null });
     b.labels.push({ text: name, y: y0 + 30 });
   });
 
@@ -2073,11 +2328,11 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
     sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
     wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
-    saucers: b.saucers, drops: b.drops, wires: b.wires,
+    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop,
   };
 }
 
-return { WORLD_W, WALL, MARBLE_R, TUNNEL_R, makeTunnel, tunnelAt, makeLaunchTube, makeCoil, ruleText, FLOW, MAGIC, PINBALL, SEGMENTS, buildTrack };
+return { WORLD_W, WALL, MARBLE_R, TUNNEL_R, makeTunnel, tunnelAt, makeLaunchTube, makeCoil, ruleText, FLOW, MAGIC, PINBALL, SEGMENTS, courseY, buildTrack };
 })();
 
 __m['themes'] = (function () {
@@ -2280,6 +2535,10 @@ const themed = Object.values(THEMES).map((t) => ({
 }));
 
 const MAPS = [
+  {
+    id: 'velky-svah', name: '🛤 Velký svah', desc: 'Nová trať: dlouhé mírné svahy s obloukovými otočkami a rozcestí – zkratka, vlnovka nebo serpentina. Výhybka se přehodí po každé kuličce.',
+    sequence: ['slopes', { type: 'routes', n: 2 }, 'queue', { type: 'slopes', count: 5 }, { type: 'routes', n: 3 }, 'queue', 'slopes', { type: 'routes', n: 3 }], flow: false,
+  },
   ...themed,
   {
     id: 'cup', name: '🏆 Velká cena', desc: '18 různých překážek v 6 etapách. Mezi etapami fronty s různými pravidly startu.',
@@ -2409,7 +2668,7 @@ return { makeRng, randomSeed };
 __m['race'] = (function () {
 // Simulace závodu – fyzika Matter.js s pevným časovým krokem (deterministická).
 const { makeRng } = __m['rng'];
-const { buildTrack, tunnelAt, MARBLE_R, WALL, WORLD_W } = __m['track'];
+const { buildTrack, tunnelAt, courseY, MARBLE_R, WALL, WORLD_W } = __m['track'];
 const { resolveSequence } = __m['maps'];
 const { Engine, Composite, Bodies, Body, Events, Query } = Matter;
 
@@ -2427,7 +2686,7 @@ const sizePush = (r) => 1 + ((r / MARBLE_R) ** 1.8 - 1) * 0.12; // velká kulič
 const PERF_G = 0.45; // o kolik % silnější „gravitace" na každých 0,1 výkonu nad průměr (×4,5 %)
 const sizeCap = (r) => (r / MARBLE_R) ** 0.7 * (1 + Math.max(0, r - 21) * 0.035);
 const V_SOFT = 3.2;
-const NO_HOP = new Set(['queue', 'relay', 'tank', 'tower', 'serpentine', 'sieve', 'scale', 'switcher', 'threeWay', 'split', 'drum', 'blackhole', 'portals', 'saucers']);                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
+const NO_HOP = new Set(['queue', 'relay', 'tank', 'tower', 'serpentine', 'sieve', 'scale', 'switcher', 'threeWay', 'split', 'drum', 'blackhole', 'portals', 'saucers', 'routes']);                    // px/krok – nad touto rychlostí kuličky jemně brzdí (pomalejší pády)
 const PENALTY = 3;                     // s – trest za předčasný start
 const gauss = (rng) => { let u = 0; for (let i = 0; i < 6; i++) u += rng.next(); return (u - 3) / 1.22; };
 
@@ -2529,6 +2788,16 @@ class Race {
     this.stageStartRank = new Map(this.order.map((m, i) => [m, i]));
 
     Events.on(engine, 'collisionStart', (ev) => this.onCollision(ev));
+    // výhybka (flip-flop): když z ní kulička sjede, přehodí se na další stranu
+    Events.on(engine, 'collisionEnd', (ev) => {
+      for (const pair of ev.pairs) {
+        const a = pair.bodyA.parent, c = pair.bodyB.parent;
+        const fl = a.flip ? a : c.flip ? c : null;
+        if (!fl || (a.kind !== 'marble' && c.kind !== 'marble')) continue;
+        const f = fl.flip;
+        if (this.time - f.last > 0.35) { f.i = (f.i + 1) % f.states.length; f.last = this.time; }
+      }
+    });
     Events.on(engine, 'collisionActive', (ev) => {
       for (const pair of ev.pairs) {
         const a = pair.bodyA.parent, c = pair.bodyB.parent;
@@ -3137,7 +3406,8 @@ class Race {
     // ne ve frontách, úzkých trubkách, akváriu a sítech (skok by kuličku vyhodil mimo dráhu)
     const y = b.position.y;
     const sec = this.track.sections.find((q) => y >= q.y0 && y < q.y1);
-    if (!sec || NO_HOP.has(sec.key) || sec.narrow || this.track.pens.some((p) => y > p.y0 - 120 && y < p.y1 + 260)) { m.hopAt = this.time + 0.4; return; }
+    const bx = b.position.x;
+    if (!sec || NO_HOP.has(sec.key) || sec.narrow || this.track.noHop?.some((z) => bx > z.x0 && bx < z.x1 && y > z.y0 && y < z.y1) || this.track.pens.some((p) => y > p.y0 - 120 && y < p.y1 + 260)) { m.hopAt = this.time + 0.4; return; }
     const acc = m.perf ? m.perf.accel : 0.6;
     const dir = Math.abs(vx) > 0.05 ? Math.sign(vx) : this.rng.chance(0.5) ? 1 : -1;
     const boost = 0.9 + 0.9 * acc + this.rng.range(0, 0.4);
@@ -3460,7 +3730,7 @@ class Race {
     const done = this.finishOrder.slice();
     const rest = this.order.filter((m) => !m.finished);
     for (const m of rest) {
-      const y = m.body.position.y;
+      const y = courseY(this.track, m.body.position.x, m.body.position.y);
       m.pv = m.pv == null ? y : m.pv + (y - m.pv) * 0.12;
     }
     const gx = this.track.grid.exitY;
@@ -3487,7 +3757,7 @@ class Race {
   progress(m) {
     if (m.finished) return 1;
     const t = this.track;
-    return Math.max(0, Math.min(1, (m.body.position.y - t.grid.exitY) / ((this.qualEndY ?? t.finishY) - t.grid.exitY)));
+    return Math.max(0, Math.min(1, (courseY(t, m.body.position.x, m.body.position.y) - t.grid.exitY) / ((this.qualEndY ?? t.finishY) - t.grid.exitY)));
   }
 
   // Dramatické zpomalení: souboj o vedení těsně před cílem

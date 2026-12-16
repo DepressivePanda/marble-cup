@@ -67,6 +67,10 @@ const themed = Object.values(THEMES).map((t) => ({
 }));
 
 export const MAPS = [
+  {
+    id: 'velky-svah', name: '🛤 Velký svah', desc: 'Nová trať: dlouhé mírné svahy s obloukovými otočkami a rozcestí – zkratka, vlnovka nebo serpentina. Výhybka se přehodí po každé kuličce.',
+    sequence: ['slopes', { type: 'routes', n: 2 }, 'queue', { type: 'slopes', count: 5 }, { type: 'routes', n: 3 }, 'queue', 'slopes', { type: 'routes', n: 3 }], flow: false,
+  },
   ...themed,
   {
     id: 'cup', name: '🏆 Velká cena', desc: '18 různých překážek v 6 etapách. Mezi etapami fronty s různými pravidly startu.',

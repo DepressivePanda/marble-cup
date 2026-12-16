@@ -140,12 +140,24 @@ Stránka `world.html` (tlačítko **🌍 Svět kuliček**) – kuličky jako lid
 
 - **Rodiny a genetika:** muži i ženy, svatby (úspěšní si berou úspěšné), děti jen v párech. Dítě dědí od rodičů
   talent, velikost, váhu, povahu i průběh kariéry – vznikají sportovní dynastie (Rekordy → Nejslavnější rodiny).
+- **Jména sedí k zemi**: skutečná křestní jména a běžná příjmení dané země (Novák, Dvořák, Kim, Rossi…), občas doplněná
+  vygenerovaným příjmením. Svatby jsou skoro vždy doma; dítě ze smíšeného páru vyrůstající v zemi matky většinou dostane
+  tamní příjmení – cizí jméno v zemi je vzácný přistěhovalec, ne pravidlo.
+- **Česká škola**: Česko má málo kuliček, ale skvělou školu – zhruba každých 5 let vychová mimořádný talent, který je
+  už ve 14–16 letech na úrovni 1.–3. ligy.
 - **Jména** jsou náhodná podle země, ženy mají ženský tvar příjmení. Velké talenty občas dostanou easter egg:
   příjmení legendy (Messi, Bryant, Brady, Jágr…), jazykový vtípek (Hulmiho Ukolen, Justin Case…) nebo je rodiče
   pojmenují po legendě (LeBron, Serena…). Čím větší potenciál, tím větší šance.
 - V živém přenosu ligového kola: rychlá volba **Sledovat místo 1.–4.** (kamera drží toho, kdo je právě na daném místě; Shift+1–4) a panel **„tabulka – kdyby teď dojeli“**: body před závodem + aktuální zisk, posun v tabulce, kolik chybí na titul, postup či záchranu a kdy je o mistrovi rozhodnuto.
 
 Svět se ukládá v prohlížeči (IndexedDB). Svět ze starší verze (tenisový okruh) se nenačte – stačí založit nový.
+
+## 🛤 Velký svah (nová trať, ve vývoji)
+První trať nové generace – místo padání svisle dolů se jezdí po **dlouhých mírných svazích přes celou šířku**, na konci
+každého svahu kuličku **obloukem otočí** dolů a zpátky na další svah (jako skutečná kuličková dráha), jeden svah je
+„schodovitý" (střídá prudší a mírnější kousky). **Rozcestí** posílá kuličky výhybkou (flip-flop, přehodí se po každé
+kuličce) na 2–3 trasy: **ZKRATKA** (prudké rampy a pinballové odrážeče), **VLNOVKA** a **SERPENTINA** (víc otoček).
+Pořadí se na trasách počítá podle ujeté dráhy, ne jen podle výšky.
 
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):

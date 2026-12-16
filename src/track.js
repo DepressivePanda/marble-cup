@@ -36,6 +36,8 @@ class Builder {
     this.saucers = [];      // pinballové jamky (chytí kuličku a vykopnou ji)
     this.drops = [];        // padací terče (banky)
     this.wires = [];        // drátěné rampy s loopingem (vstup = čidlo, pak jízda trubkou)
+    this.noHop = [];        // obdélníky, kde kulička neskáče (otočky)
+    this.paths = [];        // osy tras v sekci (pořadí podle ujeté dráhy, ne jen podle výšky)
   }
 
   add(body, kind) {
@@ -1277,6 +1279,148 @@ export const FLOW = ['serpentine', 'tower', 'tank'];
 export const MAGIC = ['blackhole', 'portals', 'orbit', 'crystals', 'geysers'];
 export const PINBALL = ['wireRamp', 'saucers', 'dropTargets'];
 
+
+// ================================================================ VELKÝ SVAH: dlouhé mírné svahy, oblouky, rozcestí
+const OFF = MARBLE_R + 9; // střed kuličky nad osou rampy (tloušťka 18)
+// oblouk z krátkých úseček – střed (cx, cy), poloměr osy stěny ra, úhly a0 → a1
+function arcWall(b, cx, cy, ra, a0, a1, t = 16) {
+  const n = Math.max(5, Math.ceil(Math.abs(a1 - a0) / 0.2));
+  let px = cx + Math.cos(a0) * ra, py = cy + Math.sin(a0) * ra;
+  for (let i = 1; i <= n; i++) {
+    const a = a0 + ((a1 - a0) * i) / n, x = cx + Math.cos(a) * ra, y = cy + Math.sin(a) * ra;
+    b.line(px, py, x, y, t, 'ramp', { noFillet: true, fillet: true });
+    px = x; py = y;
+  }
+}
+// rampa ze schodků: střídá prudší a mírnější kousky (pořád klesá → nikde se nezastaví, ale je vidět zrychlování a brzdění)
+function stepRail(b, x0, y0, x1, y1, t, path) {
+  const n = Math.max(3, Math.round(Math.abs(x1 - x0) / 85));
+  const tot = y1 - y0, w = [];
+  for (let i = 0; i < n; i++) w.push(i % 2 ? 0.35 : 1.65);
+  const ws = w.reduce((a, q) => a + q, 0);
+  let px = x0, py = y0;
+  for (let i = 0; i < n; i++) {
+    const x = x0 + ((x1 - x0) * (i + 1)) / n, y = py + (tot * w[i]) / ws;
+    b.line(px, py, x, y, t, 'ramp', { noFillet: i > 0 });
+    path.push({ x, y: y - OFF });
+    px = x; py = y;
+  }
+}
+// Série ramp s obloukovými otočkami: rampa vede k otočce, oblouk kuličku stočí dolů a pošle zpátky o patro níž.
+// Vrací { y, x } konce poslední rampy (z jejího konce kulička spadne dál).
+function runs(b, rng, o) {
+  const { left = L, right = R, n, rp = 56, slope = [0.06, 0.09], t = 18, path, steps = [] } = o;
+  let dir = o.dir;
+  // oblouk má poloměr o kus větší než dráha kuličky a střed posunutý ven: kulička z konce rampy vletí do jeho vnitřní
+  // strany (žádná hrana proti hlavě), oblouk ji stočí dolů a na konci plynule předá další rampě
+  const clr = 14, dx0 = 10, ra = rp + OFF + clr;
+  const xcR = right - ra - t / 2 - dx0, xcL = left + ra + t / 2 + dx0;
+  let x = o.x0 ?? (dir > 0 ? left : right), y = o.y;
+  path.push({ x, y: y - OFF });
+  let ye = y;
+  for (let i = 0; i < n; i++) {
+    const sl = Array.isArray(slope[0]) ? rng.range(slope[i][0], slope[i][1]) : rng.range(slope[0], slope[1]);
+    const xe = dir > 0 ? xcR : xcL;
+    ye = y + Math.abs(xe - x) * sl;
+    if (steps.includes(i)) stepRail(b, x, y, xe, ye, t, path);
+    else { b.line(x, y, xe, ye, t, 'ramp', { noFillet: i > 0 }); path.push({ x: xe, y: ye - OFF }); }
+    if (i < n - 1) {
+      const cx = xe + dir * dx0, cy = ye - OFF + rp;
+      const a0 = dir > 0 ? -0.8 : Math.PI + 0.8;
+      arcWall(b, cx, cy, ra, a0, Math.PI / 2, 16);
+      // výplň mezi špičkou oblouku a stěnou: žádná kapsa, kde by kulička shora zůstala ležet
+      const tx = cx + Math.cos(a0) * ra, ty = cy + Math.sin(a0) * ra, wx = dir > 0 ? right : left;
+      b.line(wx, ty - 30 - Math.abs(wx - tx) * 0.6, tx, ty, 14, 'ramp', { noFillet: true, fillet: true });
+      const pr = ra - OFF;
+      b.noHop.push({ x0: cx - ra - 40, x1: cx + ra + 40, y0: cy - ra - 90, y1: cy + ra + 30 });
+      for (let k = 1; k <= 6; k++) { const a = -Math.PI / 2 + (Math.PI * k) / 6; path.push({ x: cx + dir * Math.cos(a) * pr, y: cy + Math.sin(a) * pr }); }
+      x = cx; y = cy + ra; dir = -dir;
+    }
+  }
+  return { x: dir > 0 ? xcR : xcL, y: ye, dir };
+}
+
+// ---------------------------------------------------------------- Dlouhé svahy
+function slopes(b, rng, p = {}) {
+  const n = p.count ?? rng.int(4, 5);
+  const dir = p.dir ?? rng.sign();
+  const y = b.y + 90;
+  const path = [];
+  // stříška nad první otočkou: kdo přiletí shora mimo rampu, sklouzne na ni
+  const ra = 56 + OFF;
+  if (dir > 0) b.line(R, y - 120, R - ra * 2 - 40, y - 40, 16, 'ramp'); else b.line(L, y - 120, L + ra * 2 + 40, y - 40, 16, 'ramp');
+  const steps = p.wavy === false ? [] : [rng.int(1, n - 2)];
+  const end = runs(b, rng, { n, dir, y, path, steps, slope: [0.055, 0.085] });
+  b.paths.push(path);
+  return end.y + 120;
+}
+
+// ---------------------------------------------------------------- Rozcestí (2–3 trasy, výhybka se přehodí po každé kuličce)
+function flipFlop(b, cx, y, len, states) {
+  const body = Bodies.rectangle(cx, y, len, 16, { isStatic: true, chamfer: { radius: 7 }, friction: 0.04, restitution: 0.15 });
+  b.add(body, 'door');
+  const f = { i: 0, cur: states[0], states, last: -9 };
+  body.flip = f;
+  b.kinematic.push({ body, update: () => { f.cur += (f.states[f.i] - f.cur) * 0.07; Body.setAngle(body, f.cur, true); Body.setPosition(body, { x: cx, y }, true); } });
+  b.circle(cx, y, 10, 'hub');
+  return body;
+}
+function routes(b, rng, p = {}) {
+  const nR = p.n ?? rng.int(2, 3);
+  const cx = WORLD_W / 2;
+  const y0 = b.y + 40, fy = y0 + 190;
+  funnelTo(b, y0, cx, fy, 104);
+  const sy = fy + 70;
+  const t = 20;
+  const st = nR === 2 ? [-0.55, 0.55] : [-0.55, Math.PI / 2, 0.55];
+  flipFlop(b, cx, sy, 130, st);
+  let top = sy + 70;
+  if (nR === 3) {
+    // vodítka pod koncem výhybky: z levé/pravé polohy pošlou kuličku do krajní trasy, ze svislé spadne doprostřed
+    b.line(cx - 52, sy + 34, cx - 175, sy + 92, 16, 'ramp', { noFillet: true });
+    b.line(cx + 52, sy + 34, cx + 175, sy + 92, 16, 'ramp', { noFillet: true });
+    top = sy + 120;
+  }
+  const head = [{ x: cx, y: y0 }, { x: cx, y: sy - 30 }];
+  const cw = INNER / nR;
+  const kinds = nR === 2 ? rng.shuffle(['short', 'long']) : rng.shuffle(['short', 'wave', 'long']);
+  const ends = [];
+  const NAME = { short: ['ZKRATKA', '#5fe08a'], wave: ['VLNOVKA', '#ffd166'], long: ['SERPENTINA', '#7db4ff'] };
+  kinds.forEach((kind, k) => {
+    const a = L + k * cw + (k ? t / 2 : 0), z = L + (k + 1) * cw - (k < nR - 1 ? t / 2 : 0);
+    // kulička do trasy padá u výhybky → první rampa začíná u stěny bližší středu
+    const dir = (a + z) / 2 < cx - 5 ? -1 : (a + z) / 2 > cx + 5 ? 1 : rng.sign();
+    const path = head.slice();
+    const w = z - a, rp = w > 380 ? 46 : 36;
+    let yEnd;
+    if (kind === 'short') {
+      // přímá: dvě prudké rampy a pod nimi pinballové odrážeče – rychlá, ale loterie
+      const r = runs(b, rng, { left: a, right: z, n: 2, rp, dir, y: top + 40, path, slope: [0.24, 0.3] });
+      const by = r.y + 110, mx = (a + z) / 2;
+      b.circle(mx + rng.range(-40, 40), by, 22, 'bumper', { restitution: 0.9 });
+      b.circle(mx - w * 0.28, by + 120, 18, 'bumper', { restitution: 0.85 });
+      b.circle(mx + w * 0.28, by + 120, 18, 'bumper', { restitution: 0.85 });
+      path.push({ x: mx, y: by + 160 });
+      yEnd = by + 190;
+    } else if (kind === 'wave') {
+      const r = runs(b, rng, { left: a, right: z, n: 3, rp, dir, y: top + 40, path, steps: [1], slope: [0.1, 0.13] });
+      yEnd = r.y + 60;
+    } else {
+      const r = runs(b, rng, { left: a, right: z, n: nR === 2 ? 4 : 4, rp, dir, y: top + 40, path, slope: [0.08, 0.11] });
+      yEnd = r.y + 60;
+    }
+    b.text(NAME[kind][0], (a + z) / 2, top + 6, NAME[kind][1]);
+    ends.push(yEnd);
+    path.push({ x: cx, y: 0 }); // doplní se níž
+    b.paths.push(path);
+  });
+  const y1 = Math.max(...ends);
+  for (let k = 1; k < nR; k++) b.line(L + k * cw, nR === 3 ? sy + 100 : sy + 58, L + k * cw, y1, t, 'wall');
+  funnelTo(b, y1 + 10, cx, y1 + 170, 110);
+  for (const pth of b.paths) pth[pth.length - 1].y = y1 + 170;
+  return y1 + 240;
+}
+
 export const SEGMENTS = {
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
@@ -1311,6 +1455,8 @@ export const SEGMENTS = {
   saucers: { name: 'Pinballové jamky', fn: saucers },
   dropTargets: { name: 'Padací terče', fn: dropTargets },
   queue: { name: 'Fronta', fn: queue },
+  slopes: { name: 'Dlouhé svahy', fn: slopes },
+  routes: { name: 'Rozcestí', fn: routes },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
 
@@ -1403,6 +1549,31 @@ function placeZones(b, rng, finishY, finishTop, top0 = -640) {
 
 // ---------------------------------------------------------------- celá trať
 
+// osy tras: kumulativní délky, aby šlo pořadí počítat podle ujeté dráhy
+function prepPaths(paths) {
+  return paths.map((pts) => {
+    const cum = [0];
+    for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+    return { pts, cum, len: cum[cum.length - 1] || 1 };
+  });
+}
+// „virtuální výška" kuličky: v sekcích s trasami podíl ujeté dráhy převedený na výšku sekce, jinak skutečná výška
+export function courseY(track, x, y) {
+  for (const s of track.sections) {
+    if (!s.paths || y < s.y0 - 40 || y > s.y1) continue;
+    let best = 1e9, frac = 0;
+    for (const P of s.paths) {
+      for (let i = 1; i < P.pts.length; i++) {
+        const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
+        const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
+        const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
+        if (d < best) { best = d; frac = (P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len; }
+      }
+    }
+    return best < 110 ? s.y0 + frac * (s.y1 - s.y0) : y;
+  }
+  return y;
+}
 export function buildTrack(sequence, rng, count = 8, theme = null) {
   const b = new Builder(rng);
   b.count = count;
@@ -1446,10 +1617,11 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
     if (!seg) return;
     const y0 = b.y;
     b.narrow = null;
+    b.paths = [];
     b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
     let name = (typeof item === 'object' && item.name) || theme?.names?.[key] || seg.name;
     if (key === 'queue') name = `Fronta ${stage++}`;
-    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow });
+    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow, paths: b.paths.length ? prepPaths(b.paths) : null });
     b.labels.push({ text: name, y: y0 + 30 });
   });
 
@@ -1484,6 +1656,6 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
     sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
     wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
-    saucers: b.saucers, drops: b.drops, wires: b.wires,
+    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop,
   };
 }
