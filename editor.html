@@ -3,72 +3,74 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Marble Cup – editor map</title>
-  <link rel="stylesheet" href="style.css?v=27" />
-  <link rel="stylesheet" href="editor.css?v=27" />
+  <title>Marble Cup – editor tratí</title>
+  <link rel="stylesheet" href="style.css?v=28" />
+  <link rel="stylesheet" href="pieces.css?v=28" />
   <script src="vendor/matter.min.js"></script>
 </head>
-<body class="editor">
+<body class="ped">
   <header>
-    <div class="logo">🛠 EDITOR <span>MAP</span></div>
+    <div class="logo">🛠 EDITOR <span>TRATÍ</span></div>
     <a class="btn" href="index.html">← Do závodu</a>
-    <label>Název <input id="mapName" size="18" maxlength="40" /></label>
-    <label>Popis <input id="mapDesc" size="26" maxlength="200" /></label>
-    <button id="testBtn" class="primary">▶ Vyzkoušet závod</button>
-    <button id="shareBtn" title="Zkopíruje odkaz, přes který si mapu může zahrát kdokoli">🔗 Sdílet</button>
-    <button id="exportBtn">⬇ Export</button>
+    <label>Název <input id="mapName" size="16" maxlength="40" /></label>
+    <label>Popis <input id="mapDesc" size="20" maxlength="200" /></label>
+    <label>Prostředí <select id="themeSel"></select></label>
+    <label title="Ve Světě kuliček se místo vybrané trati pojede tahle mapa">Trať světa <select id="slotSel"></select></label>
+    <button id="raceBtn" class="primary" title="Otevře závod na téhle mapě">🏁 Závod</button>
+    <button id="exportBtn" title="Stáhne mapu jako soubor (dej ho do složky maps/)">⬇ Mapa</button>
+    <button id="exportStart" title="Stáhne společný start (maps/start.json)">⬇ Start</button>
     <button id="importBtn">⬆ Import</button>
     <input type="file" id="importFile" accept=".json,application/json" hidden />
     <span id="saveState" class="muted"></span>
   </header>
 
   <main>
-    <aside class="left ed-left">
-      <h3>Moje mapy</h3>
-      <div id="myMaps"></div>
-      <div class="row">
-        <button id="newMap">+ Nová</button>
-        <button id="dupMap" title="Vytvořit kopii">⧉ Kopie</button>
-        <button id="delMap" title="Smazat mapu">🗑</button>
-      </div>
-      <label class="col">Začít z předlohy
-        <select id="templateSelect"><option value="">— vyber —</option></select>
-      </label>
+    <aside class="pl">
+      <h3>Moje tratě</h3>
+      <div id="maps"></div>
+      <div class="row"><button id="newMap">+ Nová</button><button id="dupMap" title="Kopie">⧉ Kopie</button><button id="delMap" title="Smazat">🗑</button></div>
 
-      <h3>Přidat sekci</h3>
-      <div id="palette"></div>
-      <p class="muted">Sekce se vloží za vybranou. Generované sekce se při každém závodě vylosují znovu (jiné úhly, pozice, rychlosti).</p>
+      <h3>Díly <small>(vloží se za vybraný)</small></h3>
+      <div id="tpls" class="grid2"></div>
+
+      <h3>Nástroje</h3>
+      <div class="grid2">
+        <button data-tool="select">👆 Výběr / posun</button>
+        <button data-tool="erase">🧽 Guma</button>
+        <button data-tool="rail" class="wide">✏ Kreslit kolej: <select id="surfSel"></select></button>
+      </div>
+      <h3>Překážky <small>(klikni do trati)</small></h3>
+      <div id="obsts" class="grid2"></div>
+      <h3>Vzhled</h3>
+      <label class="f"><span>zarostlost dílů <b id="overV"></b></span><input type="range" id="over" min="0" max="1" step="0.05" /></label>
+      <p class="muted small">Tráva a mech zakryjí spoje mezi díly, z kolejí visí liány. Led má rampouchy.</p>
     </aside>
 
-    <div id="edStage">
-      <div id="toolbar">
-        <span class="muted" id="toolHint">Vyber nebo přidej <b>Vlastní sekci</b> a kresli do ní překážky.</span>
-        <div id="tools" class="hidden">
-          <button data-tool="move" title="Posun (táhni překážku nebo konec rampy)">✋ Posun</button>
-          <button data-tool="ramp" title="Táhni myší od začátku ke konci">📏 Rampa</button>
-          <button data-tool="peg">• Kolík</button>
-          <button data-tool="bumper">⬤ Odrážeč</button>
-          <button data-tool="spinner">➖ Vrtule</button>
-          <button data-tool="cross">✚ Křížová vrtule</button>
-          <button data-tool="seesaw">⚖ Houpačka</button>
-          <button data-tool="erase">🧽 Guma</button>
-          <label>Velikost <input type="range" id="sizeRange" min="0" max="1" step="0.01" /></label>
-          <span id="sizeVal" class="muted"></span>
-          <label><input type="checkbox" id="snap" checked /> mřížka</label>
-          <button id="clearSection" title="Smazat všechny překážky v sekci">Vyčistit</button>
-        </div>
+    <div id="stage">
+      <div id="bar">
+        <button id="testBtn" class="primary">▶ Pustit kuličky</button>
+        <select id="testN" title="Počet kuliček"><option>1</option><option>4</option><option selected>8</option><option>16</option></select>
+        <select id="testSpeed" title="Rychlost"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+        <label><input type="checkbox" id="follow" checked /> sledovat</label>
+        <span id="testInfo" class="muted"></span>
+        <span class="sp"></span>
+        <button id="animBtn" title="Rozpohybovat kladiva, mlýnky a závory">⚙ Pohyb</button>
+        <button id="fitBtn" title="Celá trať">⤢ Celá trať</button>
+        <label><input type="checkbox" id="snap" checked /> mřížka 10</label>
       </div>
-      <canvas id="edCanvas"></canvas>
-      <div id="edHelp" class="muted">Kolečko = posun · Ctrl+kolečko = zoom · Ctrl+Z = zpět · Delete = smazat vybranou sekci</div>
+      <canvas id="pc"></canvas>
+      <div id="foot"><span id="hint"></span><span class="sp"></span><span id="err"></span><span id="coords" class="muted"></span></div>
     </div>
 
-    <aside class="right">
-      <h3>Trať <button id="reroll" class="tiny" title="Vylosovat jinou podobu generovaných sekcí">🎲 náhled</button></h3>
-      <ol id="sections"></ol>
+    <aside class="pr">
+      <h3>Trať</h3>
+      <div id="stats" class="muted small"></div>
+      <ol id="pieces"></ol>
       <div id="props"></div>
+      <p class="muted small help">Kolečko = zoom · táhni prázdné místo nebo pravým tlačítkem = posun · Ctrl+Z / Ctrl+Y = zpět / znovu · Delete = smazat bod / prvek · F = zaměřit díl · Alt při tažení překážky = nepřichytávat ke koleji · Shift při vkládání = vložit víc</p>
     </aside>
   </main>
-
-  <script src="dist/editor.js?v=27"></script>
+  <div id="toast"></div>
+  <script src="dist/editor.js?v=28"></script>
 </body>
 </html>

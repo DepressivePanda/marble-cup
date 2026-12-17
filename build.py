@@ -11,7 +11,8 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 SRC = ROOT / "src"
 DIST = ROOT / "dist"
-ENTRIES = {"game.js": "main.js", "editor.js": "editor.js", "world.js": "world-ui.js"}
+ENTRIES = {"game.js": "main.js", "editor.js": "piece-editor.js", "editor-sekce.js": "editor.js", "world.js": "world-ui.js"}
+MAPS_DIR = ROOT / "maps"
 
 IMPORT_RE = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*['\"]\./([\w\-]+)\.js['\"];?\s*$", re.M)
 MULTI_RE = re.compile(r"^export\s+(const|let)\s+[A-Za-z_$][\w$]*\s*=[^;\n]*,\s*[A-Za-z_$][\w$]*\s*=", re.M)
@@ -86,8 +87,27 @@ def bundle(entry):
     return header + "\n".join(bodies[n] for n in order) + "})();\n"
 
 
+def gen_map_data():
+    """Mapy z editoru uložené ve složce maps/ (*.json) a společný start (maps/start.json) přibalí do hry."""
+    import json
+    maps, start = [], None
+    if MAPS_DIR.exists():
+        for f in sorted(MAPS_DIR.glob("*.json")):
+            data = json.loads(f.read_text(encoding="utf-8"))
+            if f.name == "start.json":
+                start = data
+            elif isinstance(data, dict) and isinstance(data.get("pieces"), list):
+                maps.append(data)
+    code = ("// VYGENEROVÁNO skriptem build.py ze složky maps/ – neupravuj ručně.\n"
+            f"export const MAP_DATA = {json.dumps(maps, ensure_ascii=False)};\n"
+            f"export const START_DATA = {json.dumps(start, ensure_ascii=False)};\n")
+    (SRC / "map-data.js").write_text(code, encoding="utf-8")
+    print(f"src/map-data.js <- maps/ ({len(maps)} map{', start' if start else ''})")
+
+
 if __name__ == "__main__":
     DIST.mkdir(exist_ok=True)
+    gen_map_data()
     for out, entry in ENTRIES.items():
         (DIST / out).write_text(bundle(entry), encoding="utf-8")
         print(f"dist/{out} <- src/{entry}")

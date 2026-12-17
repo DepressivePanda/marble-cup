@@ -750,6 +750,8 @@ function themeStyle(t) {
     magnet:  mat('#d22f3b', '#ff6b7a'),
     ice:     { ...mat('#9fe6ff', '#d8f6ff'), ice: true },
     sand:    { ...mat('#d9a95b', null), sand: true },
+    grass:   { fill: '#6e4a2a', hi: '#a77c4c', lo: '#3a2414', stroke: '#1f130a', grass: true },
+    wood:    { fill: '#9a6a3a', hi: '#e0b07a', lo: '#56361a', stroke: '#2a1a0a', wood: true },
     planet:  mat(c.moving, c.moving),
     crystal: mat(c.accent, c.accent),
     flap:    mat(shade(c.door, 0.1), c.door),
@@ -2514,7 +2516,161 @@ function prologue(b, rng, p = {}) {
   return yEnd + 160;
 }
 
+// ================================================================ DÍLKOVÉ MAPY (z editoru)
+// Díl se položí tak, aby jeho začátek (0, 0) seděl na konci předchozího dílu (b.portX, b.portY).
+// Kolejnice jsou plynulé profily (b.poly) – navazující kolejnice stejného povrchu se na konci spojí do jednoho kusu.
+function polyYAt(pts, x) {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], c = pts[i];
+    if ((x - a.x) * (x - c.x) <= 0 && a.x !== c.x) return a.y + ((c.y - a.y) * (x - a.x)) / (c.x - a.x);
+  }
+  return null;
+}
+function piece(b, rng, p) {
+  const ox = b.portX, oy = b.portY;
+  const W = (q) => ({ x: ox + q[0], y: oy + q[1] });
+  let mnx = ox, mxx = ox, mny = oy, mxy = oy;
+  const grow = (x, y) => { mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mny = Math.min(mny, y); mxy = Math.max(mxy, y); };
+  const rails = [];
+  const pathA = [{ x: ox, y: oy - OFF }], pathB = [{ x: ox, y: oy - OFF }];
+  let lanes = false;
+  for (const e of p.els) {
+    if (e.t !== 'rail') continue;
+    const pts = e.pts.map(W);
+    pts.forEach((q) => grow(q.x, q.y));
+    const k = e.k === 'wall' ? 'wall' : e.k;
+    const opts = k === 'ice' || k === 'sand' ? { surf: k } : {};
+    b.poly(pts, e.th || 18, k, opts);
+    const rl = b.rails[b.rails.length - 1];
+    rl.pc = true; rl.over = p.over ?? 0.6;
+    if (k !== 'wall') {
+      rails.push({ pts, d: Math.sign(pts[pts.length - 1].x - pts[0].x) || 1 });
+      const sh = pts.map((q) => ({ x: q.x, y: q.y - OFF }));
+      if (e.lane) lanes = true;
+      if (e.lane !== 'b') pathA.push(...sh);
+      if (e.lane !== 'a') pathB.push(...sh);
+    }
+  }
+  // kolejnice pod bodem (x, y): nejbližší osa, na kterou se překážka „přichytí"
+  const railAt = (x, y) => {
+    let best = null, bd = 1e9;
+    for (const r of rails) {
+      const ry = polyYAt(r.pts, x);
+      if (ry == null) continue;
+      const dd = Math.abs(ry - y);
+      if (dd < bd) { bd = dd; best = r; }
+    }
+    return best && bd < 260 ? best : null;
+  };
+  for (const e of p.els) {
+    if (e.t === 'rail') continue;
+    const q = W([e.x, e.y]);
+    grow(q.x, q.y);
+    const r = railAt(q.x, q.y);
+    const yAt = r ? (x) => polyYAt(r.pts, x) ?? q.y : () => q.y;
+    const d = r ? r.d : 1;
+    switch (e.t) {
+      case 'hammer': {
+        const headR = 22, Lp = e.len, headY = yAt(q.x) - 9 - 8 - headR, py = headY - Lp;
+        const body = b.compound([Bodies.rectangle(q.x, py + Lp / 2, 10, Lp), Bodies.circle(q.x, headY, headR)], 'pendulum');
+        body.restitution = 0.15;
+        body.deco = { type: 'pendulum', px: q.x, py, Lp, headR };
+        const ph = rng.range(0, Math.PI * 2);
+        b.pivot(body, q.x, py, (t) => e.amp * Math.sin(e.spd * t + ph));
+        b.circle(q.x, py, 9, 'hub');
+        grow(q.x, py - 20);
+        break;
+      }
+      case 'wheel': {
+        const Rb = e.r, hy = yAt(q.x) - 9 - 24 - Rb, parts = [];
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2;
+          parts.push(Bodies.rectangle(q.x + Math.cos(a) * Rb / 2, hy + Math.sin(a) * Rb / 2, Rb, 12, { angle: a, chamfer: { radius: 5 } }));
+        }
+        parts.push(Bodies.circle(q.x, hy, 16));
+        const body = b.compound(parts, 'drum');
+        body.restitution = 0.1;
+        const w = -d * e.spd, ph = rng.range(0, 2);
+        b.pivot(body, q.x, hy, (t) => ph + w * t);
+        b.circle(q.x, hy, 8, 'hub');
+        grow(q.x, hy - Rb);
+        break;
+      }
+      case 'gate': {
+        const gx = q.x, ySurf = yAt(gx), h = e.h, y0 = ySurf - 9 - h / 2 - 6;
+        const bar = Bodies.rectangle(gx, y0, 14, h, { isStatic: true, chamfer: { radius: 6 }, restitution: 0 });
+        b.add(bar, 'gate');
+        const P = e.per, off = rng.range(0, P), up = h + 10;
+        let cur = -up;
+        const k = { body: bar, update: (t) => {
+          const target = -up * (1 - timedOpen(t, P, Math.min(e.shut, P * 0.6), off, 0.3));
+          if (target > cur) {
+            const bottom = y0 + cur + h / 2;
+            const blocked = b.live.bodies.some((m) => Math.abs(m.position.x - gx) < m.circleRadius + 12 && m.position.y > bottom - 4 && m.position.y < ySurf + 4);
+            if (!blocked) cur = Math.min(target, cur + 4);
+          } else cur = target;
+          Body.setPosition(bar, { x: gx, y: y0 + cur }, true);
+        } };
+        k.update(0);
+        b.kinematic.push(k);
+        grow(gx, y0 - up - h / 2);
+        break;
+      }
+      case 'flaps': {
+        const Lf = e.len;
+        for (let k = 0; k < e.n; k++) {
+          const x = q.x + d * (k - (e.n - 1) / 2) * e.gap, py = yAt(x) - 9 - 8 - Lf;
+          const flap = Bodies.rectangle(x, py + Lf / 2, 9, Lf, { density: 0.004, frictionAir: 0.05, friction: 0, frictionStatic: 0, restitution: 0.05, chamfer: { radius: 4 } });
+          flap.kind = 'flap';
+          b.dynamic.push(flap);
+          b.constraints.push(Constraint.create({ pointA: { x, y: py }, bodyB: flap, pointB: { x: 0, y: -Lf / 2 }, stiffness: 1, length: 0 }));
+          b.circle(x, py, 7, 'hub', { collisionFilter: { mask: 0 } });
+        }
+        break;
+      }
+      case 'blocks': {
+        const P = e.per, ph = rng.range(0, P);
+        for (let k = 0; k < e.n; k++) {
+          const x = q.x + d * (k - (e.n - 1) / 2) * e.gap, top = yAt(x) - 9;
+          const sl = (yAt(x + 2) - yAt(x - 2)) / 4, w = 46, h = 30;
+          const body = Bodies.rectangle(x, top + h / 2 + 3, w, h, { isStatic: true, chamfer: { radius: 6 }, angle: Math.atan(sl), restitution: 0.1, friction: 0 });
+          b.add(body, 'block');
+          body.clipY = { x, y: top, sl };
+          const off = ph + (k * P) / e.n, upH = e.up;
+          b.slide(body, (t) => {
+            const u = (((t + off) % P) + P) % P / P;
+            const up = u < 0.14 ? u / 0.14 : u < 0.42 ? 1 : u < 0.58 ? 1 - (u - 0.42) / 0.16 : 0;
+            return { x: 0, y: -upH * up * up * (3 - 2 * up) };
+          });
+        }
+        break;
+      }
+      case 'current': {
+        const x0 = q.x - e.len / 2, x1 = q.x + e.len / 2;
+        b.currents.push({ x0, x1, y0: yAt(x0) - 9, y1: yAt(x1) - 9, d, pow: e.pow });
+        break;
+      }
+      case 'bumper': b.circle(q.x, q.y, e.r, 'bumper', { restitution: e.bounce }); break;
+      case 'peg': b.circle(q.x, q.y, e.r, 'peg'); break;
+      case 'spinner': addSpinner(b, rng, q.x, q.y, e.r, !!e.cross, e.spd); grow(q.x - e.r, q.y - e.r); grow(q.x + e.r, q.y + e.r); break;
+      case 'switch': hingeFlap(b, q.x, q.y, e.len, e.d, [e.d * e.a0, e.d * e.a1]); grow(q.x + e.d * e.len, q.y + e.len); break;
+      case 'text': b.text(e.text, q.x, q.y, e.color); break;
+      default: break;
+    }
+  }
+  const ex = W(p.exit);
+  pathA.push({ x: ex.x, y: ex.y - OFF }); pathB.push({ x: ex.x, y: ex.y - OFF });
+  b.paths.push(pathA);
+  if (lanes) b.paths.push(pathB);
+  b.portX = ex.x; b.portY = ex.y; b.portD = p.dOut || 1;
+  const PAD = 170;
+  b.secX = [Math.min(mnx, ex.x) - PAD, Math.max(mxx, ex.x) + PAD];
+  b.secY = [Math.min(oy, mny) - 240, Math.max(ex.y, mxy) + 90];
+  return Math.max(ex.y, b.y + 20);
+}
+
 const SEGMENTS = {
+  piece: { name: 'Díl', fn: piece },
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
   spinners: { name: 'Vrtule', fn: spinners },
@@ -2660,60 +2816,99 @@ function prepPaths(paths) {
 }
 // „virtuální výška" kuličky: v sekcích s trasami podíl ujeté dráhy převedený na výšku sekce, jinak skutečná výška
 function courseY(track, x, y) {
+  // nejbližší osa trasy ze všech úseků, do kterých bod spadá (díly z editoru se ve výšce překrývají)
+  let best = 1e9, res = y;
   for (const s of track.sections) {
-    if (!s.paths || y < s.y0 - 40 || y > s.y1) continue;
-    let best = 1e9, frac = 0;
+    if (!s.paths) continue;
+    const ya = s.wy ? s.wy[0] : s.y0 - 40, yb = s.wy ? s.wy[1] : s.y1;
+    if (y < ya || y > yb) continue;
     for (const P of s.paths) {
       for (let i = 1; i < P.pts.length; i++) {
         const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
         const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
         const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
-        if (d < best) { best = d; frac = (P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len; }
+        if (d < best) { best = d; res = s.y0 + ((P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len) * (s.y1 - s.y0); }
       }
     }
-    return best < 110 ? s.y0 + frac * (s.y1 - s.y0) : y;
+    if (!s.wy) break; // staré tratě: úseky se nepřekrývají
   }
-  return y;
+  return best < 110 ? res : y;
 }
 // směr trasy v místě kuličky (tečna nejbližší osy trasy) – pro „inteligenci" kuliček; null mimo trasy
 function courseDir(track, x, y) {
+  let best = 1e9, out = null;
   for (const s of track.sections) {
-    if (!s.paths || y < s.y0 - 40 || y > s.y1) continue;
-    let best = 1e9, tx = 0, ty = 0;
+    if (!s.paths) continue;
+    const ya = s.wy ? s.wy[0] : s.y0 - 40, yb = s.wy ? s.wy[1] : s.y1;
+    if (y < ya || y > yb) continue;
     for (const P of s.paths) {
       for (let i = 1; i < P.pts.length; i++) {
         const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy;
         if (l2 < 1) continue;
         const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
         const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
-        if (d < best) { best = d; const l = Math.sqrt(l2); tx = dx / l; ty = dy / l; }
+        if (d < best) { best = d; const l = Math.sqrt(l2); out = { tx: dx / l, ty: dy / l, key: s.key }; }
       }
     }
-    return best < 90 ? { tx, ty, key: s.key } : null;
+    if (!s.wy) break;
   }
-  return null;
+  return best < 90 ? out : null;
+}
+// spojí navazující kolejnice dílků (konec jedné = začátek druhé, stejný povrch a tloušťka) do jednoho profilu
+// a označí spoje, kde se potkávají různé kusy – tam vyroste tráva/mech, který spoj zakryje
+function mergeRails(b) {
+  const near = (a, c) => Math.hypot(a.x - c.x, a.y - c.y) < 3;
+  const out = [];
+  for (const r of b.rails) {
+    let done = false;
+    for (let j = out.length - 1; r.pc && j >= Math.max(0, out.length - 12); j--) {
+      const q = out[j];
+      if (q.pc && q.kind === r.kind && q.t === r.t && near(q.pts[q.pts.length - 1], r.pts[0])) { q.pts = q.pts.concat(r.pts.slice(1)); done = true; break; }
+    }
+    if (!done) out.push({ ...r, pts: r.pts.slice() });
+  }
+  b.rails = out;
+  const joints = [];
+  const pcs = out.filter((r) => r.pc && r.kind !== 'wall');
+  for (const r of pcs) {
+    for (const e of [r.pts[0], r.pts[r.pts.length - 1]]) {
+      // konec kolejnice blízko jiné kolejnice = spoj
+      const hit = out.some((o) => o !== r && o.pts.some((q, i) => i > 0 && segDist(e, o.pts[i - 1], q) < 34));
+      if (hit) joints.push({ x: e.x, y: e.y, over: r.over ?? 0.6 });
+    }
+  }
+  b.joints = joints;
+}
+function segDist(p, a, c) {
+  const dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
+  const u = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  return Math.hypot(a.x + dx * u - p.x, a.y + dy * u - p.y);
 }
 function buildTrack(sequence, rng, count = 8, theme = null) {
   setWin(0);
   const b = new Builder(rng);
   b.count = count;
   b.kit = kitOf(theme);
-  const top = -640;
 
   // startovní plošina: dlouhá šikmá dráha přes celou šířku, kuličky stojí v řadě za sebou (pole position vpravo dole).
   // Víc kuliček, než se vejde → další plošina nad ní. Box je garáž vlevo nahoře – kdo ulije start, toho vyhodí až nakonec.
-  b.line(L, top, R, top, 30, 'wall'); // strop
-  const gslope = 0.12, xf = R - 70, yA = -150, laneGap = 150;
+  const first = sequence[0];
+  const st = typeof first === 'object' && first?.type === 'piece' ? first.start || { w: 790, slope: 0.12, gap: 150, ex: -60, ey: 120 } : null;
+  const xf = R - 70, yA = -150;
+  const gL = st ? xf - st.w : L;   // levý konec roštu (s dílkovou mapou libovolně široký)
+  const gslope = st ? st.slope : 0.12, laneGap = st ? st.gap : 150;
   const X0 = xf - 30, n = Math.max(2, count);
-  const sp = Math.max(46, Math.min(60, (X0 - L - 60) / Math.max(1, n - 1)));
-  const cap = Math.max(2, Math.floor((X0 - L - 60) / sp + 1e-6) + 1);
+  const sp = Math.max(46, Math.min(60, (X0 - gL - 60) / Math.max(1, n - 1)));
+  const cap = Math.max(2, Math.floor((X0 - gL - 60) / sp + 1e-6) + 1);
   const nLanes = Math.ceil(n / cap);
+  const top = st ? Math.min(-640, yA - (nLanes - 1) * laneGap - (xf - gL) * gslope - 260) : -640;
+  b.line(gL, top, R, top, 30, 'wall'); // strop
   const lanes = [];
   for (let li = 0; li < nLanes; li++) {
     const lf = xf + li * 30, yf = yA - li * laneGap;
     const ly = (x) => yf - (lf - x) * gslope;
-    b.line(L, ly(L), lf, yf, 18, 'grid');
-    lanes.push({ xf: lf, yf, slope: gslope, y0: ly(L) });
+    b.line(gL, ly(gL), lf, yf, 18, 'grid');
+    lanes.push({ xf: lf, yf, slope: gslope, y0: ly(gL) });
   }
   const slots = [];
   for (let i = 0; i < n; i++) {
@@ -2722,16 +2917,17 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
     slots.push({ x, lane: li, surf: lanes[li].yf - (lanes[li].xf - x) * gslope - 9 });
   }
   // svod pod plošinou doleva do první sekce (se startovní rovinkou kuličky sjedou z roštu rovnou na ni)
-  const first = sequence[0], longStart = (typeof first === 'string' ? first : first?.type) === 'prologue';
-  if (!longStart) b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
+  const longStart = (typeof first === 'string' ? first : first?.type) === 'prologue';
+  if (!longStart && !st) b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
   const top0 = lanes[nLanes - 1];
-  const pitX = L + 92, pitSurf = top0.yf - (top0.xf - pitX) * gslope - 9;
+  const pitX = gL + 92, pitSurf = top0.yf - (top0.xf - pitX) * gslope - 9;
   const gridInfo = {
     lanes, slots, exitY: yA + 30, lightsY: top0.y0 - 150, cy: (top0.y0 + yA) / 2 - 20,
-    pit: { x: pitX, y: pitSurf - 118, lane: nLanes - 1, land: { x: L + 96, y: pitSurf - 21 } },
+    pit: { x: pitX, y: pitSurf - 118, lane: nLanes - 1, land: { x: gL + 96, y: pitSurf - 21 } },
   };
   b.y = yA + 260;
   if (longStart) { b.y = yA + 50; b.landY = yA + 150; }
+  if (st) { b.portX = xf + st.ex; b.portY = yA + st.ey; b.y = b.portY; }
 
   let stage = 1;
   sequence.forEach((item, index) => {
@@ -2741,13 +2937,20 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
     const y0 = b.y, ox0 = b.ox;
     b.narrow = null;
     b.paths = [];
+    b.secX = null;
     b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
     let name = (typeof item === 'object' && item.name) || theme?.names?.[key] || seg.name;
     if (key === 'queue') name = `Fronta ${stage++}`;
-    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow, paths: b.paths.length ? prepPaths(b.paths) : null, x0: Math.min(ox0, b.ox), x1: Math.max(ox0, b.ox) + WORLD_W, ox: b.ox });
+    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow, paths: b.paths.length ? prepPaths(b.paths) : null, x0: b.secX ? b.secX[0] : Math.min(ox0, b.ox), x1: b.secX ? b.secX[1] : Math.max(ox0, b.ox) + WORLD_W, ox: b.secX ? b.secX[0] : b.ox, free: !!b.secX, wy: b.secX ? b.secY : null });
     b.labels.push({ text: name, y: y0 + 30 });
   });
 
+  // dílková mapa: cíl pod koncem posledního dílu; navazující kolejnice stejného povrchu = jeden plynulý kus
+  if (st) {
+    b.ox = Math.round(b.portX - WORLD_W / 2); setWin(b.ox);
+    b.y += 60;
+    mergeRails(b);
+  }
   // cílový trychtýř
   const y0 = b.y;
   b.line(L, y0, L + INNER * 0.3, y0 + 120, 18, 'ramp');
@@ -2760,10 +2963,11 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
 
   // boční stěny: kolem každého okna (start, sekce, cíl); u přejezdu jen vnější stěny
   const s0 = b.sections[0]?.y0 ?? y0;
-  const wins = [{ x0: 0, x1: WORLD_W, y0: top, y1: s0 }].concat(b.sections.map((q) => ({ x0: q.x0, x1: q.x1, y0: q.y0, y1: q.y1 })), [{ x0: b.ox, x1: b.ox + WORLD_W, y0, y1: bottom }]);
+  const wins = [{ x0: Math.min(0, gL - WALL - 40), x1: WORLD_W, y0: top, y1: s0, noR: !!st }].concat(b.sections.map((q) => ({ x0: q.x0, x1: q.x1, y0: q.wy ? q.wy[0] : q.y0, y1: q.wy ? q.wy[1] : q.y1, free: q.free })), [{ x0: b.ox, x1: b.ox + WORLD_W, y0, y1: bottom }]);
   for (const wn of wins) {
     const hh = wn.y1 - wn.y0 + 60;
-    for (const x of [wn.x0 + WALL - 30, wn.x1 - WALL + 30]) b.add(Bodies.rectangle(x, (wn.y0 + wn.y1) / 2, 60, hh, { isStatic: true, friction: 0.02, restitution: 0.2 }), 'side');
+    if (wn.free) continue;
+    for (const x of wn.noR ? [wn.x0 + WALL - 30] : [wn.x0 + WALL - 30, wn.x1 - WALL + 30]) b.add(Bodies.rectangle(x, (wn.y0 + wn.y1) / 2, 60, hh, { isStatic: true, friction: 0.02, restitution: 0.2 }), 'side');
   }
   const xMin = Math.min(...wins.map((q) => q.x0)), xMax = Math.max(...wins.map((q) => q.x1));
 
@@ -2775,14 +2979,14 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
   });
 
   // tajné prvky na rampách: tajná chodba (propadne na další frontu), past (zdržení), zrychlovač
-  const zones = placeZones(b, rng, finishY, y0, top);
+  const zones = st ? [] : placeZones(b, rng, finishY, y0, top);
 
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
     sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
     wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
-    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop, rails: b.rails, wins, xMin, xMax, finishX0: b.ox, finishX1: b.ox + WORLD_W, live: b.live, currents: b.currents,
+    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop, rails: b.rails, joints: b.joints || [], wins, xMin, xMax, finishX0: b.ox, finishX1: b.ox + WORLD_W, live: b.live, currents: b.currents,
   };
 }
 
@@ -3032,6 +3236,291 @@ function addFlow(seq, rng, share = 0.5) {
 return { ALL, LEN_INFO, mapSequence, WORLD_MAPS, mapById, MAPS, resolveSequence, addFlow };
 })();
 
+__m['map-data'] = (function () {
+// VYGENEROVÁNO skriptem build.py ze složky maps/ – neupravuj ručně.
+const MAP_DATA = [];
+const START_DATA = null;
+
+return { MAP_DATA, START_DATA };
+})();
+
+__m['pieces'] = (function () {
+// Dílkové mapy: trať složená ze startu a dílů, které na sebe přesně navazují (konec jednoho = začátek dalšího).
+// Díl vznikne ze šablony a pak jde upravit do detailu: body kolejí, povrch, tloušťka, stropy, překážky a jejich parametry.
+// Souřadnice dílu jsou místní – bod (0, 0) je začátek (osa kolejnice, kde díl navazuje na předchozí).
+const { MAP_DATA, START_DATA } = __m['map-data'];
+const KEY = 'marble-cup-pieces';
+const START_KEY = 'marble-cup-start';
+const OFF = 29; // střed kuličky nad osou kolejnice
+
+// ---------------------------------------------------------------- povrchy a prvky
+const SURF = {
+  ramp: 'Kámen', grass: 'Tráva', ice: 'Led', sand: 'Písek', wood: 'Dřevo', wall: 'Strop / zeď',
+};
+// překážky – parametry: [klíč, popis, min, max, krok, výchozí]
+const OBST = {
+  hammer: { name: 'Kladivo', icon: '⚒', rail: true, p: [['len', 'délka ramene', 40, 200, 5, 85], ['amp', 'rozkmit', 0.3, 1.5, 0.05, 1.2], ['spd', 'rychlost', 0.3, 2, 0.05, 0.9]] },
+  wheel: { name: 'Mlýnek', icon: '⚙', rail: true, p: [['r', 'poloměr', 30, 120, 2, 56], ['spd', 'rychlost', 0.3, 4, 0.1, 1.8]] },
+  gate: { name: 'Závora', icon: '⛔', rail: true, p: [['h', 'výška', 50, 200, 5, 100], ['per', 'perioda (s)', 2, 12, 0.5, 5], ['shut', 'zavřeno (s)', 0.3, 3, 0.1, 0.8]] },
+  flaps: { name: 'Lítačky', icon: '🚪', rail: true, p: [['n', 'počet', 1, 5, 1, 2], ['len', 'délka', 30, 80, 2, 50], ['gap', 'rozestup', 40, 160, 5, 80]] },
+  blocks: { name: 'Vyskakovací kameny', icon: '▣', rail: true, p: [['n', 'počet', 1, 6, 1, 3], ['gap', 'rozestup', 50, 200, 5, 100], ['up', 'výška', 10, 40, 1, 24], ['per', 'perioda (s)', 1.5, 6, 0.1, 2.8]] },
+  current: { name: 'Proud', icon: '≋', rail: true, p: [['len', 'délka', 100, 1500, 10, 460], ['pow', 'síla', 0.3, 2, 0.05, 1]] },
+  bumper: { name: 'Odrážeč', icon: '⬤', p: [['r', 'poloměr', 10, 50, 1, 22], ['bounce', 'odraz', 0.3, 1.2, 0.05, 0.9]] },
+  peg: { name: 'Kolík', icon: '•', p: [['r', 'poloměr', 4, 20, 1, 8]] },
+  spinner: { name: 'Vrtule', icon: '✢', p: [['r', 'poloměr', 40, 200, 5, 90], ['spd', 'rychlost', -4, 4, 0.1, 1.2], ['cross', 'křížová (0/1)', 0, 1, 1, 0]] },
+  switch: { name: 'Výhybka (klapka)', icon: '⤵', p: [['len', 'délka', 60, 200, 2, 116], ['a0', 'úhel rovně', -0.5, 0.5, 0.01, 0.06], ['a1', 'úhel dolů', 0.4, 1.6, 0.01, 1.15], ['d', 'směr (−1/1)', -1, 1, 2, 1]] },
+  text: { name: 'Popisek', icon: '🏷', p: [] },
+};
+
+// ---------------------------------------------------------------- šablony dílů
+// gen(p) → { els, exit: [x, y] } pro jízdu doprava; zrcadlí se podle směru
+const R = (pts, k = 'ramp', extra = {}) => ({ t: 'rail', pts: pts.map(([x, y]) => [Math.round(x), Math.round(y)]), k, th: k === 'wall' ? 14 : 18, ...extra });
+const arc = (cx, cy, ra, a0, a1) => {
+  const n = Math.max(6, Math.ceil(Math.abs(a1 - a0) / 0.16));
+  return Array.from({ length: n + 1 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / n; return [cx + Math.cos(a) * ra, cy + Math.sin(a) * ra]; });
+};
+const waveRail = (len, sl, bumps, amp = 9) => {
+  const pts = [];
+  for (let x = 0; x < len; x += 20) {
+    let y = x * sl;
+    for (let i = 0; i < bumps; i++) { const bx = (len * (i + 1)) / (bumps + 1), u = (x - bx) / 90; if (Math.abs(u) < 1) y -= amp * (1 + Math.cos(u * Math.PI)) / 2; }
+    pts.push([x, y]);
+  }
+  pts.push([len, len * sl]);
+  return pts;
+};
+
+const TEMPLATES = {
+  slope: {
+    name: 'Svah', icon: '╲', desc: 'Rovná kolej z kopce. Povrch, sklon, strop i vlnky jdou nastavit.',
+    p: [['len', 'délka', 200, 4000, 20, 1200], ['sl', 'sklon', 0.02, 0.4, 0.005, 0.06], ['k', 'povrch', 'surf', null, null, 'grass'], ['ceil', 'strop (0 = bez)', 0, 220, 2, 0], ['bumps', 'vlnky', 0, 8, 1, 0]],
+    gen: (p) => {
+      const els = [R(p.bumps ? waveRail(p.len, p.sl, p.bumps) : [[0, 0], [p.len, p.len * p.sl]], p.k)];
+      if (p.ceil) els.push(R([[40, 40 * p.sl - p.ceil], [p.len - 20, (p.len - 20) * p.sl - p.ceil]], 'wall'));
+      return { els, exit: [p.len, p.len * p.sl] };
+    },
+  },
+  turn: {
+    name: 'Otočka', icon: '↩', desc: 'Oblouk dolů a zpět opačným směrem (o patro níž).',
+    p: [['rp', 'poloměr', 36, 140, 2, 56], ['tail', 'kolej za obloukem', 100, 2000, 20, 500], ['sl', 'sklon', 0.02, 0.3, 0.005, 0.06], ['k', 'povrch', 'surf', null, null, 'grass']],
+    gen: (p) => {
+      const ra = p.rp + OFF + 14, cx = 10, cy = -OFF + p.rp;
+      const a = arc(cx, cy, ra, -0.8, Math.PI / 2);
+      const y1 = cy + ra, x2 = cx - p.tail;
+      const tip = a[0];
+      return {
+        els: [
+          R(a.concat([[x2, y1 + p.tail * p.sl]]), p.k),
+          R([[tip[0], tip[1]], [tip[0] + 10, tip[1] - 150]], 'wall'),
+        ],
+        exit: [x2, y1 + p.tail * p.sl], turn: true,
+      };
+    },
+  },
+  steps: {
+    name: 'Vlnovka', icon: '〰', desc: 'Kolej ze schodků – střídá prudší a mírnější kousky.',
+    p: [['len', 'délka', 300, 3000, 20, 1000], ['sl', 'sklon', 0.03, 0.3, 0.005, 0.08], ['n', 'schodů', 3, 30, 1, 10], ['k', 'povrch', 'surf', null, null, 'grass']],
+    gen: (p) => {
+      const pts = [[0, 0]], tot = p.len * p.sl, w = [];
+      for (let i = 0; i < p.n; i++) w.push(i % 2 ? 0.35 : 1.65);
+      const ws = w.reduce((a, q) => a + q, 0);
+      let y = 0;
+      for (let i = 0; i < p.n; i++) { y += (tot * w[i]) / ws; pts.push([(p.len * (i + 1)) / p.n, y]); }
+      return { els: [R(pts, p.k)], exit: [p.len, tot] };
+    },
+  },
+  jump: {
+    name: 'Skok', icon: '⤴', desc: 'Můstek a mezera. Kdo nedoskočí, spadne do písku pod ní a jede pomaleji.',
+    p: [['len', 'rozjezd', 300, 2000, 20, 800], ['gap', 'mezera', 40, 260, 2, 90], ['lift', 'můstek', 0, 30, 1, 9], ['drop', 'doskok níž o', 0, 80, 1, 16], ['land', 'doskok – délka', 200, 2000, 20, 700], ['sl', 'sklon', 0.02, 0.2, 0.005, 0.05], ['k', 'povrch', 'surf', null, null, 'grass']],
+    gen: (p) => {
+      const yA = p.len * p.sl, x1 = p.len + p.gap, y1 = yA + p.drop, x2 = x1 + p.land, y2 = y1 + p.land * p.sl;
+      const lo = (x) => yA + 135 + (x - (p.len - 160)) * 0.09;
+      const xe = x2 + 260;
+      return {
+        els: [
+          R([[0, 0], [p.len - 70, (p.len - 70) * p.sl], [p.len, yA - p.lift]], p.k, { lane: 'a' }),
+          R([[x1, y1], [x2, y2]], p.k, { lane: 'a' }),
+          R([[p.len - 160, lo(p.len - 160)], [xe, lo(xe)]], 'sand', { lane: 'b' }),
+          R([[x1 + 140, lo(x1 + 140) - 112], [x2 - 40, lo(x2 - 40) - 112]], 'wall'),
+          { t: 'text', x: p.len + p.gap / 2, y: yA - 140, text: '⤴ SKOK', color: '#ffd166' },
+        ],
+        exit: [xe, lo(xe)],
+      };
+    },
+  },
+  lanes: {
+    name: 'Dvě dráhy', icon: '⇉', desc: 'Výhybka pošle kuličku nahoru na rychlý led, nebo dolů do pomalejšího písku. Na konci se dráhy spojí.',
+    p: [['len', 'délka', 1500, 6000, 50, 3000], ['up', 'sklon ledu', 0.015, 0.08, 0.001, 0.028], ['lo', 'sklon písku', 0.05, 0.16, 0.001, 0.099], ['gap', 'mezera mezi drahami', 110, 220, 2, 135], ['ku', 'horní povrch', 'surf', null, null, 'ice'], ['kl', 'dolní povrch', 'surf', null, null, 'sand']],
+    gen: (p) => {
+      const uJ = 500, yJ = uJ * 0.08, CEIL = 112, uS = uJ + 130, uM = p.len - 600;
+      const upY = (u) => yJ + 8 + (u - uS) * p.up, loY = (u) => yJ + p.gap + (u - (uJ - 40)) * p.lo;
+      const cY = (u) => loY(uM + 160) + (u - (uM + 160)) * 0.06, uE = p.len;
+      return {
+        els: [
+          R([[0, 0], [uJ, yJ]], 'ramp'),
+          { t: 'switch', x: uJ + 6, y: yJ + 2, len: 116, a0: 0.06, a1: 1.15, d: 1 },
+          R([[uS, upY(uS)], [uM, upY(uM)]], p.ku, { lane: 'a' }),
+          R([[uS + 40, upY(uS + 40) - CEIL], [uM - 20, upY(uM - 20) - CEIL]], 'wall'),
+          R([[uJ - 40, loY(uJ - 40)], [uM + 160, loY(uM + 160)], [uE, cY(uE)]], p.kl, { lane: 'b' }),
+          R([[uS + 300, loY(uS + 300) - CEIL], [uM - 160, loY(uM - 160) - CEIL]], 'wall'),
+          { t: 'text', x: uS + 450, y: upY(uS + 450) - CEIL - 26, text: '❄ RYCHLÁ DRÁHA', color: '#bff0ff' },
+          { t: 'text', x: uS + 760, y: loY(uS + 760) + 46, text: '⏳ POMALEJŠÍ DRÁHA', color: '#ffd9a0' },
+        ],
+        exit: [uE, cY(uE)],
+      };
+    },
+  },
+  shaft: {
+    name: 'Šachta s kolíky', icon: '⁘', desc: 'Kulička spadne do šachty plné kolíků, trychtýř ji pošle na další kolej.',
+    p: [['w', 'šířka', 240, 900, 10, 420], ['drop', 'hloubka', 300, 2000, 20, 700], ['rows', 'řad kolíků', 0, 14, 1, 4], ['tail', 'kolej pod šachtou', 200, 2000, 20, 600], ['k', 'povrch koleje', 'surf', null, null, 'grass']],
+    gen: (p) => {
+      const w = p.w, D = p.drop, mid = w / 2, els = [];
+      els.push(R([[-70, 50], [-70, D - 160]], 'wall'));
+      els.push(R([[w + 60, -220], [w + 60, D - 160]], 'wall'));
+      els.push(R([[-70, D - 160], [mid - 52, D - 40]], 'ramp'));
+      els.push(R([[w + 60, D - 160], [mid + 52, D - 40]], 'ramp'));
+      const sp = 82;
+      for (let r = 0; r < p.rows; r++) {
+        const y = 160 + ((D - 380) * (r + 0.5)) / Math.max(1, p.rows);
+        for (let x = (r % 2 ? sp / 2 : 0) - 20; x <= w + 20; x += sp) els.push({ t: 'peg', x: Math.round(x), y: Math.round(y), r: 8 });
+      }
+      const y0 = D + 60;
+      els.push(R([[mid - 60, y0], [mid + p.tail, y0 + p.tail * 0.06]], p.k));
+      return { els, exit: [mid + p.tail, y0 + p.tail * 0.06] };
+    },
+  },
+  free: {
+    name: 'Prázdný díl', icon: '✏', desc: 'Jedna krátká kolej – zbytek si nakresli sám.',
+    p: [['len', 'délka', 100, 3000, 20, 600], ['sl', 'sklon', 0, 0.5, 0.005, 0.06], ['k', 'povrch', 'surf', null, null, 'grass']],
+    gen: (p) => ({ els: [R([[0, 0], [p.len, p.len * p.sl]], p.k)], exit: [p.len, p.len * p.sl] }),
+  },
+};
+
+function tplDefaults(tpl) {
+  const o = {};
+  for (const [k, , , , , def] of TEMPLATES[tpl].p) o[k] = def;
+  return o;
+}
+
+// vytvoří díl ze šablony (dir = směr jízdy na začátku dílu)
+function makePiece(tpl, params = null, dir = 1) {
+  const T = TEMPLATES[tpl];
+  const p = { ...tplDefaults(tpl), ...(params || {}) };
+  const g = T.gen(p);
+  const piece = { tpl, name: T.name, p, dir, els: g.els, exit: g.exit, dOut: g.turn ? -1 : 1 };
+  if (dir < 0) mirrorPiece(piece);
+  return piece;
+}
+function regenPiece(pc) {
+  const np = makePiece(pc.tpl, pc.p, pc.dir);
+  pc.els = np.els; pc.exit = np.exit; pc.dOut = np.dOut;
+  return pc;
+}
+// zrcadlení dílu podle svislé osy (směr jízdy se otočí)
+function mirrorPiece(pc) {
+  for (const e of pc.els) {
+    if (e.pts) e.pts = e.pts.map(([x, y]) => [-x, y]);
+    if (e.x != null) e.x = -e.x;
+    if (e.t === 'switch') e.d = -(e.d || 1);
+  }
+  pc.exit = [-pc.exit[0], pc.exit[1]];
+  pc.dOut = -pc.dOut;
+  return pc;
+}
+
+// ---------------------------------------------------------------- start (jeden pro všechny mapy)
+const START_P = [
+  ['w', 'délka roštu', 300, 5000, 10, 790], ['slope', 'sklon roštu', 0.04, 0.3, 0.005, 0.12], ['gap', 'mezera mezi řadami', 90, 300, 5, 150],
+  ['ex', 'napojení – x od konce', -600, 600, 5, -60], ['ey', 'napojení – y pod koncem', 40, 600, 5, 120],
+];
+const DEFAULT_START = Object.fromEntries(START_P.map(([k, , , , , d]) => [k, d]));
+const num = (v, min, max, def) => { const n = Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def; };
+function sanitizeStart(s) {
+  const o = {};
+  for (const [k, , mn, mx, , d] of START_P) o[k] = num(s?.[k], mn, mx, d);
+  return o;
+}
+function loadStart() {
+  try { const s = JSON.parse(localStorage.getItem(START_KEY)); if (s) return sanitizeStart(s); } catch { /* nic */ }
+  return sanitizeStart(START_DATA || DEFAULT_START);
+}
+function saveStart(s) { localStorage.setItem(START_KEY, JSON.stringify(sanitizeStart(s))); }
+
+// ---------------------------------------------------------------- validace a ukládání
+const P = (v) => num(v, -1e5, 1e5, 0);
+function sanitizeEl(e) {
+  if (!e || typeof e !== 'object') return null;
+  if (e.t === 'rail') {
+    const pts = Array.isArray(e.pts) ? e.pts.slice(0, 600).map((q) => [P(q?.[0]), P(q?.[1])]) : [];
+    if (pts.length < 2) return null;
+    const o = { t: 'rail', pts, k: SURF[e.k] ? e.k : 'ramp', th: num(e.th, 6, 60, 18) };
+    if (e.lane === 'a' || e.lane === 'b') o.lane = e.lane;
+    return o;
+  }
+  if (e.t === 'text') return { t: 'text', x: P(e.x), y: P(e.y), text: String(e.text || '').slice(0, 60), color: /^#[0-9a-f]{3,8}$/i.test(e.color) ? e.color : '#ffd166' };
+  const O = OBST[e.t];
+  if (!O) return null;
+  const o = { t: e.t, x: P(e.x), y: P(e.y) };
+  for (const [k, , mn, mx, , d] of O.p) o[k] = num(e[k], mn, mx, d);
+  if (e.t === 'switch') o.d = o.d < 0 ? -1 : 1;
+  return o;
+}
+function sanitizePiece(pc) {
+  if (!pc || typeof pc !== 'object' || !TEMPLATES[pc.tpl]) return null;
+  const p = { ...tplDefaults(pc.tpl) };
+  for (const [k, , mn, mx, , d] of TEMPLATES[pc.tpl].p) p[k] = mn === 'surf' ? (SURF[pc.p?.[k]] ? pc.p[k] : d) : num(pc.p?.[k], mn, mx, d);
+  const els = Array.isArray(pc.els) ? pc.els.slice(0, 800).map(sanitizeEl).filter(Boolean) : [];
+  const exit = Array.isArray(pc.exit) ? [P(pc.exit[0]), P(pc.exit[1])] : [0, 0];
+  return { tpl: pc.tpl, name: String(pc.name || TEMPLATES[pc.tpl].name).slice(0, 40), p, dir: pc.dir < 0 ? -1 : 1, dOut: pc.dOut < 0 ? -1 : 1, els, exit };
+}
+function sanitizePieceMap(m) {
+  if (!m || typeof m !== 'object' || !Array.isArray(m.pieces)) return null;
+  return {
+    id: typeof m.id === 'string' && /^[\w-]{1,40}$/.test(m.id) ? m.id : newPieceMapId(),
+    pieces: true,
+    name: String(m.name || 'Moje trať').slice(0, 40),
+    desc: String(m.desc || '').slice(0, 200),
+    theme: typeof m.theme === 'string' ? m.theme.slice(0, 20) : '',
+    slot: typeof m.slot === 'string' ? m.slot.slice(0, 40) : '',
+    over: num(m.over, 0, 1, 0.6),
+    list: m.pieces.slice(0, 80).map(sanitizePiece).filter(Boolean),
+  };
+}
+// uložený tvar: { id, name, desc, theme, slot, over, pieces: [...] } – v paměti má mapa pole `list`
+function packMap(m) { return { id: m.id, name: m.name, desc: m.desc, theme: m.theme, slot: m.slot, over: m.over, pieces: m.list }; }
+const newPieceMapId = () => 'dil-' + Date.now().toString(36) + Math.floor(Math.random() * 1e4).toString(36);
+
+function loadPieceMaps() {
+  let mine = [];
+  try { const l = JSON.parse(localStorage.getItem(KEY)); if (Array.isArray(l)) mine = l.map(sanitizePieceMap).filter(Boolean); } catch { /* nic */ }
+  // mapy přibalené ve hře (složka maps/) – vlastní kopie v prohlížeči má přednost
+  const built = (MAP_DATA || []).map(sanitizePieceMap).filter((m) => m && !mine.some((q) => q.id === m.id)).map((m) => ({ ...m, builtIn: true }));
+  return mine.concat(built);
+}
+function savePieceMap(m) {
+  let l = [];
+  try { l = JSON.parse(localStorage.getItem(KEY)) || []; } catch { l = []; }
+  const i = l.findIndex((q) => q.id === m.id);
+  if (i >= 0) l[i] = packMap(m); else l.push(packMap(m));
+  localStorage.setItem(KEY, JSON.stringify(l));
+}
+function deletePieceMap(id) {
+  let l = [];
+  try { l = JSON.parse(localStorage.getItem(KEY)) || []; } catch { l = []; }
+  localStorage.setItem(KEY, JSON.stringify(l.filter((q) => q.id !== id)));
+}
+// mapa pro konkrétní trať světa (editor: „Použít místo trati světa")
+function pieceMapForSlot(slot) { return loadPieceMaps().find((m) => m.slot === slot) || null; }
+
+// sekvence pro buildTrack: díly nesou start, aby trať nezávisela na tom, kde se staví
+function pieceSequence(m, start = null) {
+  const st = sanitizeStart(start || loadStart());
+  return m.list.map((pc, i) => ({ type: 'piece', name: pc.name, els: pc.els, exit: pc.exit, dOut: pc.dOut, start: i === 0 ? st : undefined, over: m.over }));
+}
+
+return { OFF, SURF, OBST, TEMPLATES, tplDefaults, makePiece, regenPiece, mirrorPiece, START_P, DEFAULT_START, sanitizeStart, loadStart, saveStart, sanitizePiece, sanitizePieceMap, packMap, newPieceMapId, loadPieceMaps, savePieceMap, deletePieceMap, pieceMapForSlot, pieceSequence };
+})();
+
 __m['world'] = (function () {
 // Svět kuliček – simulace na pozadí: život, vývoj, profesionální ligy jednotlivců (1.–5. liga po 16 kuličkách
 // + otevřená kvalifikace), postupy a sestupy, Světový pohár, olympiáda a reprezentační štafeta.
@@ -3042,6 +3531,7 @@ const { SEASON_DAYS, YEAR_DAYS, makeMarble, current, ovr, potOvr, ageOf, gauss, 
 const { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight } = __m['nations'];
 const { ALL, addFlow, MAPS, WORLD_MAPS, mapById, mapSequence } = __m['maps'];
 const { THEMES, THEME_IDS } = __m['themes'];
+const { pieceMapForSlot, pieceSequence } = __m['pieces'];
 const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
 const DB_NAME = 'marble-world', DB_STORE = 'world';
 const LIVE_KEY = 'marble-live-race';
@@ -3409,8 +3899,11 @@ const seqKey = (it) => (typeof it === 'string' ? it : it.type);
 // Trať pro závod: pevná podoba podle mapy (kuličky se ji učí). queues = počet front (štafeta: předávky).
 function mapTrack(id, venue = '', queues = null) {
   const m = mapById(id) || WORLD_MAPS[0];
-  const seq = queues != null && m.theme ? mapSequence({ id: m.id, theme: m.theme, len: m.len }, queues) : MAPS.find((q) => q.id === m.id).sequence;
-  return { venue: `${m.icon} ${m.name}${venue ? ' · ' + venue : ''}`, theme: m.theme, seq, seed: 'mapa:' + m.id + (queues != null ? ':q' + queues : ''), map: m.id, t: m.t };
+  // trať postavená v editoru může nahradit trať světa (editor: „Trať světa")
+  let cm = null;
+  try { cm = typeof localStorage !== 'undefined' ? pieceMapForSlot(m.id) : null; } catch { cm = null; }
+  const seq = cm ? pieceSequence(cm) : queues != null && m.theme ? mapSequence({ id: m.id, theme: m.theme, len: m.len }, queues) : MAPS.find((q) => q.id === m.id).sequence;
+  return { venue: `${m.icon} ${m.name}${venue ? ' · ' + venue : ''}`, theme: (cm && cm.theme) || m.theme, seq, seed: 'mapa:' + m.id + (queues != null ? ':q' + queues : ''), map: m.id, t: m.t };
 }
 const mapsOf = (f) => WORLD_MAPS.filter(f).map((m) => m.id);
 // kalendář sezóny ligy k: tratě „napevno" (každou sezónu ve stejných kolech) + střídající se tratě

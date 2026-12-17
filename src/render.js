@@ -34,6 +34,8 @@ export const STYLE = {
   grid:    { fill: '#2e323d', hi: '#7c8394', lo: '#111318', stroke: '#e9e9e9' },
   ice:     { fill: '#9fe6ff', hi: '#ffffff', lo: '#3f8fb8', stroke: '#1b4f6e', glow: '#d8f6ff', ice: true },
   sand:    { fill: '#d9a95b', hi: '#ffe7b3', lo: '#8a6125', stroke: '#4a3210', sand: true },
+  grass:   { fill: '#6e4a2a', hi: '#a77c4c', lo: '#3a2414', stroke: '#1f130a', grass: true },
+  wood:    { fill: '#9a6a3a', hi: '#e0b07a', lo: '#56361a', stroke: '#2a1a0a', wood: true },
   flap:    { fill: '#ff8a5a', hi: '#ffd6c2', lo: '#8f3a1d', stroke: '#3d140a' },
   block:   { fill: '#a08a6a', hi: '#f0dcb0', lo: '#5a4a32', stroke: '#2a2012' },
 };
@@ -328,10 +330,114 @@ export function drawRail(ctx, rail, shadow = null, res = 1, style = STYLE, theme
     }
     ctx.globalAlpha = 1;
   }
+  railDecor(ctx, rail, st, depth);
   if (st.glow && theme) {
     if (shadow === 'blur') { ctx.shadowColor = st.glow; ctx.shadowBlur = 12 * res; }
     ctx.globalAlpha = 0.55; ctx.strokeStyle = st.glow; ctx.lineWidth = 2;
     railPath(ctx, pts, 0, -t / 2); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- pixelartová výzdoba kolejí
+// Vše na mřížce 3 px a podle polohy ve světě (hash) – dlaždice na sebe navazují a nic se při překreslení nehýbe.
+const PG = 3;
+const GRASS = ['#3f8f2f', '#5fb83a', '#8fdc4a', '#2c6b22'];
+const FLOWERS = ['#ffffff', '#ffe066', '#ff8fb8', '#9fd8ff'];
+const cell = (ctx, x, y, c) => { ctx.fillStyle = c; ctx.fillRect(Math.round(x / PG) * PG, Math.round(y / PG) * PG, PG, PG); };
+function walkRail(pts, step, fn) {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 1) continue;
+    const tx = (b.x - a.x) / len, ty = (b.y - a.y) / len;
+    let nx = ty, ny = -tx; if (ny > 0) { nx = -nx; ny = -ny; } // normála nahoru
+    for (let s = 0; s < len; s += step) fn(a.x + tx * s, a.y + ty * s, nx, ny, tx, ty);
+  }
+}
+function railDecor(ctx, rail, st, depth) {
+  const t = rail.t, over = rail.over ?? 0, pts = rail.pts;
+  ctx.save(); ctx.globalAlpha = 1;
+  if (st.grass) {
+    // tráva: stébla na horní hraně (rostou svisle), sem tam květina; boky hlína s kamínky
+    walkRail(pts, PG, (x, y, nx, ny) => {
+      const tx = x + nx * t * 0.5, ty = y + ny * t * 0.5, gx = Math.round(tx / PG), h = hash2(gx, 7);
+      // drn: souvislý pás trávy přes horní hranu, převis dolů do boku koleje
+      cell(ctx, tx, ty + PG * 3, hash2(gx, 31) > 0.5 ? GRASS[3] : '#4a3018');
+      cell(ctx, tx, ty + PG * 2, GRASS[3]);
+      cell(ctx, tx, ty + PG, GRASS[0]);
+      cell(ctx, tx, ty, GRASS[1]);
+      if (hash2(gx, 37) > 0.7) cell(ctx, tx + depth * EX * 0.5, ty + PG * 4 + Math.floor(hash2(gx, 41) * 3) * PG, GRASS[3]);
+      // stébla
+      const n = Math.floor(h * h * 5.5);
+      for (let k = 1; k <= n; k++) cell(ctx, tx + (k > 2 && h > 0.5 ? PG : 0), ty - k * PG, GRASS[k === n ? 2 : 1]);
+      if (h > 0.955 && n) cell(ctx, tx, ty - n * PG - PG, FLOWERS[Math.floor(hash2(gx, 3) * 4)]);
+      const hs = hash2(gx, 11);
+      if (hs > 0.88) cell(ctx, x + (hs - 0.9) * 40, y + t * 0.1 + depth * 0.5, hs > 0.95 ? '#8a7a66' : '#2a1a0e');
+    });
+  } else if (st.wood) {
+    // prkna: spáry a hřebíky
+    let acc = 0;
+    walkRail(pts, PG, (x, y, nx, ny) => {
+      acc += PG;
+      if (acc % 30 < PG) for (let k = -2; k <= 2; k++) cell(ctx, x + nx * k * PG, y + ny * k * PG, '#3a220e');
+      if (acc % 30 === 6) { cell(ctx, x + nx * t * 0.25, y + ny * t * 0.25, '#d8d8d8'); }
+    });
+  }
+  if (st.ice) {
+    // led: sněhová čepička nahoře a rampouchy dole
+    walkRail(pts, PG, (x, y, nx, ny) => {
+      const gx = Math.round(x / PG);
+      cell(ctx, x + nx * t * 0.5, y + ny * t * 0.5 + PG, '#d6f3ff');
+      cell(ctx, x + nx * t * 0.5, y + ny * t * 0.5, hash2(gx, 5) > 0.3 ? '#ffffff' : '#e3f6ff');
+      const sn = Math.floor(hash2(gx >> 2, 9) * 3);
+      for (let k = 1; k <= sn; k++) cell(ctx, x + nx * t * 0.5, y + ny * t * 0.5 - k * PG, k === sn ? '#f4fcff' : '#ffffff');
+      const h = hash2(gx, 13);
+      if (h > 0.86) {
+        const len = 2 + Math.floor(hash2(gx, 17) * 7), bx = x + depth * EX, by = y + t * 0.5 + depth - 2;
+        for (let k = 0; k < len; k++) {
+          const c = k < 1 ? '#bfeaff' : k < len - 2 ? '#e6f8ff' : '#ffffff';
+          cell(ctx, bx, by + k * PG, c);
+          if (k < len / 2 - 1) cell(ctx, bx + PG, by + k * PG, '#9fd8f5');
+        }
+      }
+    });
+  }
+  if (over > 0 && !st.ice) {
+    // zarostlé díly: mech na hraně a visící liány s lístky (hustota podle „zarostlosti")
+    walkRail(pts, PG, (x, y, nx, ny) => {
+      const gx = Math.round(x / PG), h = hash2(gx, 23);
+      if (!st.grass && h < over * 0.35) cell(ctx, x + nx * t * 0.5, y + ny * t * 0.5, GRASS[h < over * 0.12 ? 2 : 0]);
+      if (h > 1 - over * 0.05) {
+        const len = 2 + Math.floor(hash2(gx, 29) * (4 + over * 8)), bx = x + depth * EX, by = y + t * 0.5 + depth - 3;
+        for (let k = 0; k < len; k++) {
+          const sw = Math.round(Math.sin(k * 0.9 + gx) * 0.6);
+          cell(ctx, bx + sw * PG, by + k * PG, GRASS[k % 3 === 2 ? 1 : 3]);
+          if (k % 3 === 1) cell(ctx, bx + (sw + (k % 2 ? 1 : -1)) * PG, by + k * PG, GRASS[1]);
+        }
+      }
+    });
+  }
+  ctx.restore();
+}
+// spoj dvou kusů zakrytý trsem trávy (keřík s lístky a květy)
+export function drawJoint(ctx, j) {
+  const o = j.over ?? 0.6, R0 = 5 + Math.round(o * 4);
+  const cx = Math.round(j.x / PG), cy = Math.round(j.y / PG);
+  ctx.save();
+  for (let dy = -R0 - 2; dy <= R0; dy++) {
+    for (let dx = -R0 - 3; dx <= R0 + 3; dx++) {
+      const e = (dx * dx) / ((R0 + 3) * (R0 + 3)) + (dy * dy) / (R0 * R0), h = hash2(cx + dx, cy + dy);
+      if (e > 1 - h * 0.35) continue;
+      const c = e > 0.7 ? GRASS[3] : h > 0.8 ? GRASS[2] : h > 0.35 ? GRASS[1] : GRASS[0];
+      ctx.fillStyle = c; ctx.fillRect((cx + dx) * PG, (cy + dy) * PG, PG, PG);
+      if (h > 0.97 && e < 0.6) { ctx.fillStyle = FLOWERS[Math.floor(hash2(cy + dy, cx + dx) * 4)]; ctx.fillRect((cx + dx) * PG, (cy + dy) * PG, PG, PG); }
+    }
+  }
+  // stébla nahoře
+  for (let dx = -R0 - 1; dx <= R0 + 1; dx++) {
+    const h = hash2(cx + dx, cy - 99);
+    const n = Math.floor(h * 3);
+    for (let k = 1; k <= n; k++) { ctx.fillStyle = GRASS[k === n ? 2 : 1]; ctx.fillRect((cx + dx) * PG, (cy - R0 - 2 - k) * PG, PG, PG); }
   }
   ctx.restore();
 }
@@ -666,6 +772,7 @@ export class Renderer {
       if (mxy < y0 - 60 || mny > y1 + 60 || mxx < x0 - 60 || mnx > x1 + 60) continue;
       drawRail(ctx, rl, 'blur', res, this.style, this.theme);
     }
+    for (const j of tr.joints || []) if (j.y > y0 - 60 && j.y < y1 + 60 && j.x > x0 - 60 && j.x < x1 + 60) drawJoint(ctx, j);
     for (const body of this.staticBodies) {
       if (body.hide || body.bounds.max.y < y0 - 40 || body.bounds.min.y > y1 + 40 || body.bounds.max.x < x0 - 40 || body.bounds.min.x > x1 + 40) continue;
       drawBody(ctx, body, 'blur', res, this.style, this.theme);

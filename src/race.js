@@ -615,7 +615,16 @@ export class Race {
     const t = this.track;
     if (!t.wins) return { x0: 0, x1: WORLD_W };
     // okna se na hranách překrývají – přednost má to, ve kterém kulička opravdu je
-    if (x != null) for (const w of t.wins) if (y >= w.y0 - 30 && y < w.y1 + 30 && x >= w.x0 && x <= w.x1) return w;
+    if (x != null) {
+      // ze všech oken, ve kterých kulička je, to, kde je nejdál od kraje (díly z editoru se překrývají)
+      let best = null, bd = -1e9;
+      for (const w of t.wins) {
+        if (y < w.y0 - 30 || y >= w.y1 + 30 || x < w.x0 || x > w.x1) continue;
+        const d = Math.min(x - w.x0, w.x1 - x, (y - w.y0 + 30) * 2, (w.y1 + 30 - y) * 2);
+        if (d > bd) { bd = d; best = w; }
+      }
+      if (best) return best;
+    }
     for (const w of t.wins) if (y >= w.y0 - 30 && y < w.y1 + 30) return w;
     return y < t.wins[0].y0 ? t.wins[0] : t.wins[t.wins.length - 1];
   }
@@ -701,7 +710,8 @@ export class Race {
         const flat = sec && sec.x1 - sec.x0 > WORLD_W;
         if (flat) {
           // na přejezdu postrčit směrem jízdy, ne vyhodit nahoru
-          const dirx = Math.sign(sec.ox - (sec.x0 === sec.ox ? sec.x1 - WORLD_W : sec.x0)) || 1;
+          const cd = sec.free ? courseDir(this.track, b.position.x, b.position.y) : null;
+          const dirx = sec.free ? (cd ? Math.sign(cd.tx) || 1 : Math.sign(vx) || 1) : Math.sign(sec.ox - (sec.x0 === sec.ox ? sec.x1 - WORLD_W : sec.x0)) || 1;
           b.positionPrev.x = b.position.x - dirx * this.rng.range(1.5, 2.5) * k;
           b.positionPrev.y = b.position.y + 0.6;
         } else {
@@ -868,7 +878,7 @@ export class Race {
       if (p.x < c.x0 || p.x > c.x1) continue;
       const top = c.y0 + ((c.y1 - c.y0) * (p.x - c.x0)) / (c.x1 - c.x0);
       if (Math.abs(p.y - (top - m.r)) > 7) continue;
-      if (vx * c.d < 3.4) b.positionPrev.x -= c.d * 0.012;
+      if (vx * c.d < 3.4 * Math.sqrt(c.pow ?? 1)) b.positionPrev.x -= c.d * 0.012 * (c.pow ?? 1);
       return;
     }
   }

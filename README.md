@@ -199,8 +199,23 @@ Na dlouhých tratích se limit pro dojetí po vítězi prodlužuje (45 % vítěz
 - **Pixel art podle prostředí:** mramorové kvádry, pískovec, listí, duny, vlny, skála, šódži + pixelové motivy (sloupy,
   pyramidy, palmy, kaktusy, ryby, krumpáče, torii, věže) a animované pozadí (prach, okvětní lístky, jiskry, lucerny).
 
-## 🛠 Editor map
-Tlačítko **Editor map** v závodě (nebo `editor.html`):
+## 🧩 Editor tratí (dílky)
+Tlačítko **Editor map** v závodě (nebo `editor.html`) – trať se skládá jako stavebnice:
+- **Start** je jeden pro všechny mapy: šikmý rošt libovolné délky, sklon, mezera mezi řadami a místo, kde začíná první díl.
+- **Díly ze šablon** (Svah, Otočka, Vlnovka, Skok, Dvě dráhy, Šachta s kolíky, Prázdný díl) se vkládají za vybraný díl
+  a **přesně navazují** – konec jednoho dílu je začátek dalšího (červený kosočtverec). Díly jdou posouvat, kopírovat a zrcadlit.
+- **Každý detail jde upravit:** body kolejí (táhnutím, dvojklik = nový bod, čísly v panelu), povrch (kámen, tráva, led, písek,
+  dřevo, strop), tloušťka, dráha A/B pro pořadí, i parametry všech překážek (kladivo, mlýnek, závora, lítačky, vyskakovací
+  kameny, proud, odrážeč, kolík, vrtule, výhybka, popisek). Nové koleje se dají i nakreslit.
+- **Vzhled:** pixelartová tráva s květinami, led se sněhem a rampouchy, písek, dřevěná prkna. Spoje dílů zakryje trs trávy,
+  z kolejí visí liány (hustota = „zarostlost"). Navazující koleje stejného povrchu se vykreslí jako jeden plynulý kus.
+- **▶ Pustit kuličky** spustí zkušební jízdu přímo v editoru (1–16 kuliček), **⚙ Pohyb** rozhýbe překážky.
+- **Trať světa:** mapa může nahradit kteroukoli z 50 tratí ve Světě kuliček (ligy ji pak jezdí místo vygenerované).
+- Mapy se ukládají v prohlížeči. **⬇ Mapa / ⬇ Start** je stáhne jako `.json` – soubory dej do složky `maps/`
+  (start jako `maps/start.json`), spusť `python build.py` a budou součástí hry pro všechny.
+
+## 🛠 Starý editor sekcí
+`editor-sekce.html` – původní editor svislých tratí ze sekcí:
 - trať skládáš ze sekcí (všech 15 překážek, ⏸ Fronta, nebo 🎲 Náhodná), které se při každém závodě vylosují znovu,
 - do **Vlastní sekce** kreslíš překážky ručně: rampy (táhnutím myší), kolíky, odrážeče, vrtule, křížové vrtule, houpačky,
 - nástroj Posun přesouvá překážky i konce ramp, Guma maže, Ctrl+Z vrací zpět,
@@ -216,7 +231,7 @@ Zdrojáky jsou ES moduly v `src/`. Po každé úpravě spusť:
 python build.py
 ```
 
-který je sbalí do `dist/game.js` a `dist/editor.js` (ty načítají stránky, aby šlo spouštět dvojklikem).
+který je sbalí do `dist/game.js`, `dist/editor.js`, `dist/editor-sekce.js` a `dist/world.js` (a z map ve složce `maps/` vygeneruje `src/map-data.js`) (ty načítají stránky, aby šlo spouštět dvojklikem).
 Předdefinované mapy jsou v [`src/maps.js`](src/maps.js), překážky v [`src/track.js`](src/track.js),
 týmy v [`src/teams.js`](src/teams.js). Matter.js je přibalený ve `vendor/`.
 

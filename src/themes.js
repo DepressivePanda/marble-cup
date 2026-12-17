@@ -210,6 +210,8 @@ export function themeStyle(t) {
     magnet:  mat('#d22f3b', '#ff6b7a'),
     ice:     { ...mat('#9fe6ff', '#d8f6ff'), ice: true },
     sand:    { ...mat('#d9a95b', null), sand: true },
+    grass:   { fill: '#6e4a2a', hi: '#a77c4c', lo: '#3a2414', stroke: '#1f130a', grass: true },
+    wood:    { fill: '#9a6a3a', hi: '#e0b07a', lo: '#56361a', stroke: '#2a1a0a', wood: true },
     planet:  mat(c.moving, c.moving),
     crystal: mat(c.accent, c.accent),
     flap:    mat(shade(c.door, 0.1), c.door),

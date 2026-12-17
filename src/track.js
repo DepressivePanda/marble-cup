@@ -1744,7 +1744,161 @@ function prologue(b, rng, p = {}) {
   return yEnd + 160;
 }
 
+// ================================================================ DÍLKOVÉ MAPY (z editoru)
+// Díl se položí tak, aby jeho začátek (0, 0) seděl na konci předchozího dílu (b.portX, b.portY).
+// Kolejnice jsou plynulé profily (b.poly) – navazující kolejnice stejného povrchu se na konci spojí do jednoho kusu.
+function polyYAt(pts, x) {
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], c = pts[i];
+    if ((x - a.x) * (x - c.x) <= 0 && a.x !== c.x) return a.y + ((c.y - a.y) * (x - a.x)) / (c.x - a.x);
+  }
+  return null;
+}
+function piece(b, rng, p) {
+  const ox = b.portX, oy = b.portY;
+  const W = (q) => ({ x: ox + q[0], y: oy + q[1] });
+  let mnx = ox, mxx = ox, mny = oy, mxy = oy;
+  const grow = (x, y) => { mnx = Math.min(mnx, x); mxx = Math.max(mxx, x); mny = Math.min(mny, y); mxy = Math.max(mxy, y); };
+  const rails = [];
+  const pathA = [{ x: ox, y: oy - OFF }], pathB = [{ x: ox, y: oy - OFF }];
+  let lanes = false;
+  for (const e of p.els) {
+    if (e.t !== 'rail') continue;
+    const pts = e.pts.map(W);
+    pts.forEach((q) => grow(q.x, q.y));
+    const k = e.k === 'wall' ? 'wall' : e.k;
+    const opts = k === 'ice' || k === 'sand' ? { surf: k } : {};
+    b.poly(pts, e.th || 18, k, opts);
+    const rl = b.rails[b.rails.length - 1];
+    rl.pc = true; rl.over = p.over ?? 0.6;
+    if (k !== 'wall') {
+      rails.push({ pts, d: Math.sign(pts[pts.length - 1].x - pts[0].x) || 1 });
+      const sh = pts.map((q) => ({ x: q.x, y: q.y - OFF }));
+      if (e.lane) lanes = true;
+      if (e.lane !== 'b') pathA.push(...sh);
+      if (e.lane !== 'a') pathB.push(...sh);
+    }
+  }
+  // kolejnice pod bodem (x, y): nejbližší osa, na kterou se překážka „přichytí"
+  const railAt = (x, y) => {
+    let best = null, bd = 1e9;
+    for (const r of rails) {
+      const ry = polyYAt(r.pts, x);
+      if (ry == null) continue;
+      const dd = Math.abs(ry - y);
+      if (dd < bd) { bd = dd; best = r; }
+    }
+    return best && bd < 260 ? best : null;
+  };
+  for (const e of p.els) {
+    if (e.t === 'rail') continue;
+    const q = W([e.x, e.y]);
+    grow(q.x, q.y);
+    const r = railAt(q.x, q.y);
+    const yAt = r ? (x) => polyYAt(r.pts, x) ?? q.y : () => q.y;
+    const d = r ? r.d : 1;
+    switch (e.t) {
+      case 'hammer': {
+        const headR = 22, Lp = e.len, headY = yAt(q.x) - 9 - 8 - headR, py = headY - Lp;
+        const body = b.compound([Bodies.rectangle(q.x, py + Lp / 2, 10, Lp), Bodies.circle(q.x, headY, headR)], 'pendulum');
+        body.restitution = 0.15;
+        body.deco = { type: 'pendulum', px: q.x, py, Lp, headR };
+        const ph = rng.range(0, Math.PI * 2);
+        b.pivot(body, q.x, py, (t) => e.amp * Math.sin(e.spd * t + ph));
+        b.circle(q.x, py, 9, 'hub');
+        grow(q.x, py - 20);
+        break;
+      }
+      case 'wheel': {
+        const Rb = e.r, hy = yAt(q.x) - 9 - 24 - Rb, parts = [];
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2;
+          parts.push(Bodies.rectangle(q.x + Math.cos(a) * Rb / 2, hy + Math.sin(a) * Rb / 2, Rb, 12, { angle: a, chamfer: { radius: 5 } }));
+        }
+        parts.push(Bodies.circle(q.x, hy, 16));
+        const body = b.compound(parts, 'drum');
+        body.restitution = 0.1;
+        const w = -d * e.spd, ph = rng.range(0, 2);
+        b.pivot(body, q.x, hy, (t) => ph + w * t);
+        b.circle(q.x, hy, 8, 'hub');
+        grow(q.x, hy - Rb);
+        break;
+      }
+      case 'gate': {
+        const gx = q.x, ySurf = yAt(gx), h = e.h, y0 = ySurf - 9 - h / 2 - 6;
+        const bar = Bodies.rectangle(gx, y0, 14, h, { isStatic: true, chamfer: { radius: 6 }, restitution: 0 });
+        b.add(bar, 'gate');
+        const P = e.per, off = rng.range(0, P), up = h + 10;
+        let cur = -up;
+        const k = { body: bar, update: (t) => {
+          const target = -up * (1 - timedOpen(t, P, Math.min(e.shut, P * 0.6), off, 0.3));
+          if (target > cur) {
+            const bottom = y0 + cur + h / 2;
+            const blocked = b.live.bodies.some((m) => Math.abs(m.position.x - gx) < m.circleRadius + 12 && m.position.y > bottom - 4 && m.position.y < ySurf + 4);
+            if (!blocked) cur = Math.min(target, cur + 4);
+          } else cur = target;
+          Body.setPosition(bar, { x: gx, y: y0 + cur }, true);
+        } };
+        k.update(0);
+        b.kinematic.push(k);
+        grow(gx, y0 - up - h / 2);
+        break;
+      }
+      case 'flaps': {
+        const Lf = e.len;
+        for (let k = 0; k < e.n; k++) {
+          const x = q.x + d * (k - (e.n - 1) / 2) * e.gap, py = yAt(x) - 9 - 8 - Lf;
+          const flap = Bodies.rectangle(x, py + Lf / 2, 9, Lf, { density: 0.004, frictionAir: 0.05, friction: 0, frictionStatic: 0, restitution: 0.05, chamfer: { radius: 4 } });
+          flap.kind = 'flap';
+          b.dynamic.push(flap);
+          b.constraints.push(Constraint.create({ pointA: { x, y: py }, bodyB: flap, pointB: { x: 0, y: -Lf / 2 }, stiffness: 1, length: 0 }));
+          b.circle(x, py, 7, 'hub', { collisionFilter: { mask: 0 } });
+        }
+        break;
+      }
+      case 'blocks': {
+        const P = e.per, ph = rng.range(0, P);
+        for (let k = 0; k < e.n; k++) {
+          const x = q.x + d * (k - (e.n - 1) / 2) * e.gap, top = yAt(x) - 9;
+          const sl = (yAt(x + 2) - yAt(x - 2)) / 4, w = 46, h = 30;
+          const body = Bodies.rectangle(x, top + h / 2 + 3, w, h, { isStatic: true, chamfer: { radius: 6 }, angle: Math.atan(sl), restitution: 0.1, friction: 0 });
+          b.add(body, 'block');
+          body.clipY = { x, y: top, sl };
+          const off = ph + (k * P) / e.n, upH = e.up;
+          b.slide(body, (t) => {
+            const u = (((t + off) % P) + P) % P / P;
+            const up = u < 0.14 ? u / 0.14 : u < 0.42 ? 1 : u < 0.58 ? 1 - (u - 0.42) / 0.16 : 0;
+            return { x: 0, y: -upH * up * up * (3 - 2 * up) };
+          });
+        }
+        break;
+      }
+      case 'current': {
+        const x0 = q.x - e.len / 2, x1 = q.x + e.len / 2;
+        b.currents.push({ x0, x1, y0: yAt(x0) - 9, y1: yAt(x1) - 9, d, pow: e.pow });
+        break;
+      }
+      case 'bumper': b.circle(q.x, q.y, e.r, 'bumper', { restitution: e.bounce }); break;
+      case 'peg': b.circle(q.x, q.y, e.r, 'peg'); break;
+      case 'spinner': addSpinner(b, rng, q.x, q.y, e.r, !!e.cross, e.spd); grow(q.x - e.r, q.y - e.r); grow(q.x + e.r, q.y + e.r); break;
+      case 'switch': hingeFlap(b, q.x, q.y, e.len, e.d, [e.d * e.a0, e.d * e.a1]); grow(q.x + e.d * e.len, q.y + e.len); break;
+      case 'text': b.text(e.text, q.x, q.y, e.color); break;
+      default: break;
+    }
+  }
+  const ex = W(p.exit);
+  pathA.push({ x: ex.x, y: ex.y - OFF }); pathB.push({ x: ex.x, y: ex.y - OFF });
+  b.paths.push(pathA);
+  if (lanes) b.paths.push(pathB);
+  b.portX = ex.x; b.portY = ex.y; b.portD = p.dOut || 1;
+  const PAD = 170;
+  b.secX = [Math.min(mnx, ex.x) - PAD, Math.max(mxx, ex.x) + PAD];
+  b.secY = [Math.min(oy, mny) - 240, Math.max(ex.y, mxy) + 90];
+  return Math.max(ex.y, b.y + 20);
+}
+
 export const SEGMENTS = {
+  piece: { name: 'Díl', fn: piece },
   zigzag: { name: 'Klikatice', fn: zigzag },
   pegs: { name: 'Plinko', fn: pegs },
   spinners: { name: 'Vrtule', fn: spinners },
@@ -1890,60 +2044,99 @@ function prepPaths(paths) {
 }
 // „virtuální výška" kuličky: v sekcích s trasami podíl ujeté dráhy převedený na výšku sekce, jinak skutečná výška
 export function courseY(track, x, y) {
+  // nejbližší osa trasy ze všech úseků, do kterých bod spadá (díly z editoru se ve výšce překrývají)
+  let best = 1e9, res = y;
   for (const s of track.sections) {
-    if (!s.paths || y < s.y0 - 40 || y > s.y1) continue;
-    let best = 1e9, frac = 0;
+    if (!s.paths) continue;
+    const ya = s.wy ? s.wy[0] : s.y0 - 40, yb = s.wy ? s.wy[1] : s.y1;
+    if (y < ya || y > yb) continue;
     for (const P of s.paths) {
       for (let i = 1; i < P.pts.length; i++) {
         const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
         const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
         const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
-        if (d < best) { best = d; frac = (P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len; }
+        if (d < best) { best = d; res = s.y0 + ((P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len) * (s.y1 - s.y0); }
       }
     }
-    return best < 110 ? s.y0 + frac * (s.y1 - s.y0) : y;
+    if (!s.wy) break; // staré tratě: úseky se nepřekrývají
   }
-  return y;
+  return best < 110 ? res : y;
 }
 // směr trasy v místě kuličky (tečna nejbližší osy trasy) – pro „inteligenci" kuliček; null mimo trasy
 export function courseDir(track, x, y) {
+  let best = 1e9, out = null;
   for (const s of track.sections) {
-    if (!s.paths || y < s.y0 - 40 || y > s.y1) continue;
-    let best = 1e9, tx = 0, ty = 0;
+    if (!s.paths) continue;
+    const ya = s.wy ? s.wy[0] : s.y0 - 40, yb = s.wy ? s.wy[1] : s.y1;
+    if (y < ya || y > yb) continue;
     for (const P of s.paths) {
       for (let i = 1; i < P.pts.length; i++) {
         const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy;
         if (l2 < 1) continue;
         const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
         const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
-        if (d < best) { best = d; const l = Math.sqrt(l2); tx = dx / l; ty = dy / l; }
+        if (d < best) { best = d; const l = Math.sqrt(l2); out = { tx: dx / l, ty: dy / l, key: s.key }; }
       }
     }
-    return best < 90 ? { tx, ty, key: s.key } : null;
+    if (!s.wy) break;
   }
-  return null;
+  return best < 90 ? out : null;
+}
+// spojí navazující kolejnice dílků (konec jedné = začátek druhé, stejný povrch a tloušťka) do jednoho profilu
+// a označí spoje, kde se potkávají různé kusy – tam vyroste tráva/mech, který spoj zakryje
+function mergeRails(b) {
+  const near = (a, c) => Math.hypot(a.x - c.x, a.y - c.y) < 3;
+  const out = [];
+  for (const r of b.rails) {
+    let done = false;
+    for (let j = out.length - 1; r.pc && j >= Math.max(0, out.length - 12); j--) {
+      const q = out[j];
+      if (q.pc && q.kind === r.kind && q.t === r.t && near(q.pts[q.pts.length - 1], r.pts[0])) { q.pts = q.pts.concat(r.pts.slice(1)); done = true; break; }
+    }
+    if (!done) out.push({ ...r, pts: r.pts.slice() });
+  }
+  b.rails = out;
+  const joints = [];
+  const pcs = out.filter((r) => r.pc && r.kind !== 'wall');
+  for (const r of pcs) {
+    for (const e of [r.pts[0], r.pts[r.pts.length - 1]]) {
+      // konec kolejnice blízko jiné kolejnice = spoj
+      const hit = out.some((o) => o !== r && o.pts.some((q, i) => i > 0 && segDist(e, o.pts[i - 1], q) < 34));
+      if (hit) joints.push({ x: e.x, y: e.y, over: r.over ?? 0.6 });
+    }
+  }
+  b.joints = joints;
+}
+function segDist(p, a, c) {
+  const dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
+  const u = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2));
+  return Math.hypot(a.x + dx * u - p.x, a.y + dy * u - p.y);
 }
 export function buildTrack(sequence, rng, count = 8, theme = null) {
   setWin(0);
   const b = new Builder(rng);
   b.count = count;
   b.kit = kitOf(theme);
-  const top = -640;
 
   // startovní plošina: dlouhá šikmá dráha přes celou šířku, kuličky stojí v řadě za sebou (pole position vpravo dole).
   // Víc kuliček, než se vejde → další plošina nad ní. Box je garáž vlevo nahoře – kdo ulije start, toho vyhodí až nakonec.
-  b.line(L, top, R, top, 30, 'wall'); // strop
-  const gslope = 0.12, xf = R - 70, yA = -150, laneGap = 150;
+  const first = sequence[0];
+  const st = typeof first === 'object' && first?.type === 'piece' ? first.start || { w: 790, slope: 0.12, gap: 150, ex: -60, ey: 120 } : null;
+  const xf = R - 70, yA = -150;
+  const gL = st ? xf - st.w : L;   // levý konec roštu (s dílkovou mapou libovolně široký)
+  const gslope = st ? st.slope : 0.12, laneGap = st ? st.gap : 150;
   const X0 = xf - 30, n = Math.max(2, count);
-  const sp = Math.max(46, Math.min(60, (X0 - L - 60) / Math.max(1, n - 1)));
-  const cap = Math.max(2, Math.floor((X0 - L - 60) / sp + 1e-6) + 1);
+  const sp = Math.max(46, Math.min(60, (X0 - gL - 60) / Math.max(1, n - 1)));
+  const cap = Math.max(2, Math.floor((X0 - gL - 60) / sp + 1e-6) + 1);
   const nLanes = Math.ceil(n / cap);
+  const top = st ? Math.min(-640, yA - (nLanes - 1) * laneGap - (xf - gL) * gslope - 260) : -640;
+  b.line(gL, top, R, top, 30, 'wall'); // strop
   const lanes = [];
   for (let li = 0; li < nLanes; li++) {
     const lf = xf + li * 30, yf = yA - li * laneGap;
     const ly = (x) => yf - (lf - x) * gslope;
-    b.line(L, ly(L), lf, yf, 18, 'grid');
-    lanes.push({ xf: lf, yf, slope: gslope, y0: ly(L) });
+    b.line(gL, ly(gL), lf, yf, 18, 'grid');
+    lanes.push({ xf: lf, yf, slope: gslope, y0: ly(gL) });
   }
   const slots = [];
   for (let i = 0; i < n; i++) {
@@ -1952,16 +2145,17 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
     slots.push({ x, lane: li, surf: lanes[li].yf - (lanes[li].xf - x) * gslope - 9 });
   }
   // svod pod plošinou doleva do první sekce (se startovní rovinkou kuličky sjedou z roštu rovnou na ni)
-  const first = sequence[0], longStart = (typeof first === 'string' ? first : first?.type) === 'prologue';
-  if (!longStart) b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
+  const longStart = (typeof first === 'string' ? first : first?.type) === 'prologue';
+  if (!longStart && !st) b.line(R, yA + 70, R - 320, yA + 170, 16, 'ramp');
   const top0 = lanes[nLanes - 1];
-  const pitX = L + 92, pitSurf = top0.yf - (top0.xf - pitX) * gslope - 9;
+  const pitX = gL + 92, pitSurf = top0.yf - (top0.xf - pitX) * gslope - 9;
   const gridInfo = {
     lanes, slots, exitY: yA + 30, lightsY: top0.y0 - 150, cy: (top0.y0 + yA) / 2 - 20,
-    pit: { x: pitX, y: pitSurf - 118, lane: nLanes - 1, land: { x: L + 96, y: pitSurf - 21 } },
+    pit: { x: pitX, y: pitSurf - 118, lane: nLanes - 1, land: { x: gL + 96, y: pitSurf - 21 } },
   };
   b.y = yA + 260;
   if (longStart) { b.y = yA + 50; b.landY = yA + 150; }
+  if (st) { b.portX = xf + st.ex; b.portY = yA + st.ey; b.y = b.portY; }
 
   let stage = 1;
   sequence.forEach((item, index) => {
@@ -1971,13 +2165,20 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
     const y0 = b.y, ox0 = b.ox;
     b.narrow = null;
     b.paths = [];
+    b.secX = null;
     b.y = seg.fn(b, rng, typeof item === 'object' ? item : undefined);
     let name = (typeof item === 'object' && item.name) || theme?.names?.[key] || seg.name;
     if (key === 'queue') name = `Fronta ${stage++}`;
-    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow, paths: b.paths.length ? prepPaths(b.paths) : null, x0: Math.min(ox0, b.ox), x1: Math.max(ox0, b.ox) + WORLD_W, ox: b.ox });
+    b.sections.push({ index, key, name, y0, y1: b.y, narrow: b.narrow, paths: b.paths.length ? prepPaths(b.paths) : null, x0: b.secX ? b.secX[0] : Math.min(ox0, b.ox), x1: b.secX ? b.secX[1] : Math.max(ox0, b.ox) + WORLD_W, ox: b.secX ? b.secX[0] : b.ox, free: !!b.secX, wy: b.secX ? b.secY : null });
     b.labels.push({ text: name, y: y0 + 30 });
   });
 
+  // dílková mapa: cíl pod koncem posledního dílu; navazující kolejnice stejného povrchu = jeden plynulý kus
+  if (st) {
+    b.ox = Math.round(b.portX - WORLD_W / 2); setWin(b.ox);
+    b.y += 60;
+    mergeRails(b);
+  }
   // cílový trychtýř
   const y0 = b.y;
   b.line(L, y0, L + INNER * 0.3, y0 + 120, 18, 'ramp');
@@ -1990,10 +2191,11 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
 
   // boční stěny: kolem každého okna (start, sekce, cíl); u přejezdu jen vnější stěny
   const s0 = b.sections[0]?.y0 ?? y0;
-  const wins = [{ x0: 0, x1: WORLD_W, y0: top, y1: s0 }].concat(b.sections.map((q) => ({ x0: q.x0, x1: q.x1, y0: q.y0, y1: q.y1 })), [{ x0: b.ox, x1: b.ox + WORLD_W, y0, y1: bottom }]);
+  const wins = [{ x0: Math.min(0, gL - WALL - 40), x1: WORLD_W, y0: top, y1: s0, noR: !!st }].concat(b.sections.map((q) => ({ x0: q.x0, x1: q.x1, y0: q.wy ? q.wy[0] : q.y0, y1: q.wy ? q.wy[1] : q.y1, free: q.free })), [{ x0: b.ox, x1: b.ox + WORLD_W, y0, y1: bottom }]);
   for (const wn of wins) {
     const hh = wn.y1 - wn.y0 + 60;
-    for (const x of [wn.x0 + WALL - 30, wn.x1 - WALL + 30]) b.add(Bodies.rectangle(x, (wn.y0 + wn.y1) / 2, 60, hh, { isStatic: true, friction: 0.02, restitution: 0.2 }), 'side');
+    if (wn.free) continue;
+    for (const x of wn.noR ? [wn.x0 + WALL - 30] : [wn.x0 + WALL - 30, wn.x1 - WALL + 30]) b.add(Bodies.rectangle(x, (wn.y0 + wn.y1) / 2, 60, hh, { isStatic: true, friction: 0.02, restitution: 0.2 }), 'side');
   }
   const xMin = Math.min(...wins.map((q) => q.x0)), xMax = Math.max(...wins.map((q) => q.x1));
 
@@ -2005,13 +2207,13 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
   });
 
   // tajné prvky na rampách: tajná chodba (propadne na další frontu), past (zdržení), zrychlovač
-  const zones = placeZones(b, rng, finishY, y0, top);
+  const zones = st ? [] : placeZones(b, rng, finishY, y0, top);
 
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
     sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
     wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
-    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop, rails: b.rails, wins, xMin, xMax, finishX0: b.ox, finishX1: b.ox + WORLD_W, live: b.live, currents: b.currents,
+    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop, rails: b.rails, joints: b.joints || [], wins, xMin, xMax, finishX0: b.ox, finishX1: b.ox + WORLD_W, live: b.live, currents: b.currents,
   };
 }

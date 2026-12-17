@@ -7,6 +7,7 @@ import { SEASON_DAYS, YEAR_DAYS, makeMarble, current, ovr, potOvr, ageOf, gauss,
 import { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight } from './nations.js';
 import { ALL, addFlow, MAPS, WORLD_MAPS, mapById, mapSequence } from './maps.js';
 import { THEMES, THEME_IDS } from './themes.js';
+import { pieceMapForSlot, pieceSequence } from './pieces.js';
 
 export const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
 const DB_NAME = 'marble-world', DB_STORE = 'world';
@@ -375,8 +376,11 @@ export const seqKey = (it) => (typeof it === 'string' ? it : it.type);
 // Trať pro závod: pevná podoba podle mapy (kuličky se ji učí). queues = počet front (štafeta: předávky).
 export function mapTrack(id, venue = '', queues = null) {
   const m = mapById(id) || WORLD_MAPS[0];
-  const seq = queues != null && m.theme ? mapSequence({ id: m.id, theme: m.theme, len: m.len }, queues) : MAPS.find((q) => q.id === m.id).sequence;
-  return { venue: `${m.icon} ${m.name}${venue ? ' · ' + venue : ''}`, theme: m.theme, seq, seed: 'mapa:' + m.id + (queues != null ? ':q' + queues : ''), map: m.id, t: m.t };
+  // trať postavená v editoru může nahradit trať světa (editor: „Trať světa")
+  let cm = null;
+  try { cm = typeof localStorage !== 'undefined' ? pieceMapForSlot(m.id) : null; } catch { cm = null; }
+  const seq = cm ? pieceSequence(cm) : queues != null && m.theme ? mapSequence({ id: m.id, theme: m.theme, len: m.len }, queues) : MAPS.find((q) => q.id === m.id).sequence;
+  return { venue: `${m.icon} ${m.name}${venue ? ' · ' + venue : ''}`, theme: (cm && cm.theme) || m.theme, seq, seed: 'mapa:' + m.id + (queues != null ? ':q' + queues : ''), map: m.id, t: m.t };
 }
 const mapsOf = (f) => WORLD_MAPS.filter(f).map((m) => m.id);
 // kalendář sezóny ligy k: tratě „napevno" (každou sezónu ve stejných kolech) + střídající se tratě
