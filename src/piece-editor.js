@@ -3,7 +3,7 @@
 // Konec dílku se dá táhnout myší (mění délku, sklon, výšku zdvihu…), překážky se přetahují po kolejích.
 import { buildTrack, WORLD_W, WALL } from './track.js';
 import { drawBody, STYLE } from './render.js';
-import { drawTerrainRail, drawBush, drawSky, drawWaterLine, drawMachines, drawCartoonBody, isCartoonBody, bodyAsRail, waterLevel } from './cartoon.js';
+import { drawTerrainRail, drawBush, drawSky, drawWaterLine, drawMachines, drawCartoonBody, isCartoonBody, bodyAsRail, waterLevel, drawSigns, cartoonStyle } from './cartoon.js';
 import { themeStyle, THEMES, THEME_IDS } from './themes.js';
 import { makeRng } from './rng.js';
 import { WORLD_MAPS } from './maps.js';
@@ -88,7 +88,7 @@ function changed(ui = true) {
 function rebuild() {
   needRebuild = false;
   theme = M.theme && THEMES[M.theme] ? THEMES[M.theme] : null;
-  style = theme ? themeStyle(theme) : STYLE;
+  style = cartoonStyle(theme ? themeStyle(theme) : STYLE);
   const seq = M.list.length ? pieceSequence(M, S) : [{ type: 'piece', els: [], exit: [0, 0], start: S, over: M.over }];
   try { track = buildTrack(seq, makeRng('editor:' + M.id), 8, theme); }
   catch (e) { console.error(e); toast('Chyba stavby: ' + e.message, true); }
@@ -409,13 +409,12 @@ function getTile(i, j, res) {
     g.fillStyle = 'rgba(15,22,36,0.75)'; g.beginPath(); g.roundRect(d.x - w / 2, d.y - 17, w, 24, 12); g.fill();
     g.fillStyle = d.color || '#fff'; g.fillText(d.text, d.x, d.y + 1);
   }
-  // cíl
+  // cíl a cedule
   const fx = T.finishX0, fy = T.finishY;
   if (inT(fx, fx + WORLD_W, fy - 60, fy + 20)) {
     for (let x = fx + WALL, k = 0; x < fx + WORLD_W - WALL; x += 20, k++) for (let r = 0; r < 2; r++) { g.fillStyle = (k + r) % 2 ? '#f4f4f4' : '#151515'; g.fillRect(x, fy - 20 + r * 20, 20, 20); }
-    g.font = '900 40px Segoe UI'; g.fillStyle = '#ffb627'; g.strokeStyle = '#000'; g.lineWidth = 5;
-    g.strokeText('🏆 CÍL', fx + WORLD_W / 2, fy - 40); g.fillText('🏆 CÍL', fx + WORLD_W / 2, fy - 40);
   }
+  drawSigns(g, T, WORLD_W, WALL);
   t = { c, used: performance.now() };
   tiles.set(key, t);
   if (tiles.size > 60) tiles.delete([...tiles.entries()].sort((a, b) => a[1].used - b[1].used)[0][0]);

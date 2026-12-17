@@ -204,16 +204,17 @@ Tlačítko **Editor map** v závodě (nebo `editor.html`):
 - **Vlevo nabídka dílků s náhledy.** Klik = dílek se připojí na konec trati (nebo za vybraný dílek), nebo ho **přetáhni**
   na trať – vloží se do nejbližšího spoje. Dílky na sebe vždy přesně navazují.
 - **Dráhy:** Rovinka, Vlnky, Svah, Otočka, Schody, Skok, Rozdvojení (led / písek), Šachta s kolíky, Prázdný díl.
-- **Nahoru:** **Výtah** (kabina se semaforem u vstupu naloží kuličky, vyveze je a nahoře vyklopí), **Tuba** (skleněná
+- **Nahoru:** **Výtah** – páternoster (police jezdí pořád dokola, naberou kuličky ze dna šachty a nahoře je vyklopí), **Tuba** (skleněná
   trubka se sáním), **Katapult** (pružina vystřelí kuličku obloukem na vyšší kolej).
-- **Překážky** (přetáhni na kolej nebo klikni = na vybraný dílek): dveře, semafor, závora, lítačky, výhybka, blok,
-  vyskakovací kameny, kladivo, mlýnek, odrážeč, kolík, vrtule, proud, popisek.
+- **Překážky** (přetáhni na kolej nebo klikni = na vybraný dílek): dveře, semafor, závora, lítačky, výhybka,
+  bedna, vyskakovací kameny, kladivo, mlýnek, odrážeč, kolík, vrtule, proud, popisek.
 - **Oranžové kolečko ⤢** na konci vybraného dílku se táhne myší (délka, sklon, výška výtahu…), vpravo jsou posuvníky
   všech parametrů a povrch (tráva, kámen, led, písek, dřevo). **✎ Upravit tvar** ukáže body kolejí.
 - **Start** (klik na rošt s kuličkami) je společný pro všechny tratě: modrý úchyt = délka roštu, zelený = kde začíná první dílek.
 - Dole je pásek s pořadím dílků, **▶ Pustit kuličky** = zkušební jízda (1–16 kuliček), Ctrl+Z vrací zpět.
-- **Vzhled:** kreslená krajina – hroudy hlíny/skály s travnatým lemem, led se sněhem a rampouchy, písek, dřevo, liány,
-  keříky na spojích, obloha s mraky a kopci v paralaxe a voda dole (i v závodě).
+- **Vzhled:** kreslená plošinovka – hroudy z oblých kamenů s tlustým zvlněným travnatým lemem a tmavým obrysem, sníh
+  s rampouchy, písek, skála, dřevěné mosty, stromy, keře a kytky, cedule START a CÍL s praporky, obloha s mraky,
+  zasněžené hory a jehličnatý les v paralaxe, voda dole, žluté šipky zrychlení (i v závodě).
 - **☰ menu:** nastavení trati (prostředí, zarostlost, nahrazení trati ve Světě kuliček), kopie, uložení do souboru
   (`maps/*.json`, start jako `maps/start.json`, pak `python build.py`), načtení, smazání.
 

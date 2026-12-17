@@ -3,7 +3,7 @@
 import { WORLD_W, MARBLE_R, WALL } from './track.js';
 import { makeMarbleTexture } from './teams.js';
 import { ruleText } from './track.js';
-import { drawTerrainRail, bodyAsRail, waterLevel, drawBush, drawSky, drawWaterLine, drawMachines, drawCartoonBody, isCartoonBody } from './cartoon.js';
+import { drawTerrainRail, bodyAsRail, waterLevel, drawSigns, cartoonStyle, drawBush, drawSky, drawWaterLine, drawMachines, drawCartoonBody, isCartoonBody } from './cartoon.js';
 import { themeStyle, shade } from './themes.js';
 import { TUNNEL_R, tunnelAt } from './track.js';
 
@@ -548,6 +548,7 @@ export class Renderer {
     const t = race.track;
     this.theme = race.theme || null;
     this.style = this.theme ? themeStyle(this.theme) : STYLE;
+    if (t.pieceMode) this.style = cartoonStyle(this.style);
     this.moving = new Set([...t.kinematic.map((k) => k.body), ...t.dynamic, ...t.rollers.map((r) => r.body), ...t.crystals]);
     this.chase = t.bodies.filter((b) => (b.kind === 'ramp' || b.kind === 'floor') && b.len > 140);
     this.staticBodies = t.bodies.filter((b) => !this.moving.has(b));
@@ -756,7 +757,7 @@ export class Renderer {
       g.addColorStop(0, 'rgba(255,182,39,0)'); g.addColorStop(1, 'rgba(255,182,39,0.25)');
       ctx.fillStyle = g; ctx.fillRect(fx0 + WALL, fy - 90, WORLD_W - 2 * WALL, 70);
       ctx.font = '900 34px Segoe UI'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffb627';
-      ctx.fillText(this.race?.qualEndY ? 'CÍL KVALIFIKACE' : 'CÍL', fx0 + WORLD_W / 2, fy - 36);
+      if (!tr.pieceMode) ctx.fillText(this.race?.qualEndY ? 'CÍL KVALIFIKACE' : 'CÍL', fx0 + WORLD_W / 2, fy - 36);
     }
     // dráhy oběžnic
     ctx.setLineDash([4, 10]); ctx.lineWidth = 2;
@@ -781,6 +782,7 @@ export class Renderer {
       if (asR) { drawTerrainRail(ctx, asR); continue; }
       drawBody(ctx, body, 'blur', res, this.style, this.theme);
     }
+    if (tr.pieceMode) drawSigns(ctx, tr, WORLD_W, WALL);
     // čísla startovních pozic na roštu
     const gr = tr.grid;
     if (gr.cy - 400 < y1 && gr.cy + 400 > y0) {
@@ -882,7 +884,7 @@ export class Renderer {
     }
 
     this.drawFields(viewTop, viewBot);
-    this.drawCurrents(viewTop, viewBot);
+    if (!pm) this.drawCurrents(viewTop, viewBot);
     this.drawZones(viewTop, viewBot);
     this.drawWater(viewTop, viewBot, false);
     this.drawStart(viewTop, viewBot);
@@ -891,7 +893,7 @@ export class Renderer {
 
     const view = { x0: c.x - W / 2 / c.scale, x1: c.x + W / 2 / c.scale, y0: viewTop, y1: viewBot };
     if (pm) {
-      drawWaterLine(ctx, view.x0 - 50, view.x1 + 50, waterLevel(tr), performance.now() / 1000, this.theme);
+      drawWaterLine(ctx, view.x0 - 50, view.x1 + 50, waterLevel(tr), performance.now() / 1000);
       drawMachines(ctx, tr, race.time, 'back', view);
     }
     // pohyblivá tělesa

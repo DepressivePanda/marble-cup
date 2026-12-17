@@ -25,10 +25,10 @@ export const OBST = {
   switch: { name: 'Výhybka (klapka)', icon: '⤵', p: [['len', 'délka', 60, 200, 2, 116], ['a0', 'úhel rovně', -0.5, 0.5, 0.01, 0.06], ['a1', 'úhel dolů', 0.4, 1.6, 0.01, 1.15], ['d', 'směr (−1/1)', -1, 1, 2, 1]] },
   door: { name: 'Dveře', icon: '🚪', rail: true, p: [['h', 'výška', 50, 180, 5, 90], ['per', 'perioda (s)', 2, 12, 0.5, 4], ['open', 'otevřeno (s)', 0.5, 6, 0.1, 1.6]] },
   sema: { name: 'Semafor', icon: '🚦', rail: true, p: [['per', 'perioda (s)', 3, 14, 0.5, 6], ['green', 'zelená (s)', 1, 8, 0.1, 2.6]] },
-  block: { name: 'Blok (hrbol)', icon: '▬', rail: true, p: [['w', 'šířka', 30, 220, 5, 70], ['h', 'výška', 6, 36, 1, 16]] },
+  block: { name: 'Bedna', icon: '📦', rail: true, p: [['w', 'šířka', 30, 220, 5, 56], ['h', 'výška', 6, 36, 1, 14]] },
   text: { name: 'Popisek', icon: '🏷', p: [] },
   // stroje dílů (vznikají ze šablon výtah / tuba / katapult, v nabídce prvků nejsou)
-  lift: { name: 'Výtah', icon: '🛗', hidden: true, p: [['W', 'šířka kabiny', 100, 300, 5, 150], ['H', 'výška', 100, 2500, 10, 500], ['spd', 'rychlost', 60, 500, 5, 170], ['load', 'nakládání (s)', 0.5, 8, 0.1, 2.5], ['d', 'směr', -1, 1, 2, 1]] },
+  lift: { name: 'Výtah', icon: '🛗', hidden: true, p: [['W', 'šířka kabiny', 100, 300, 5, 150], ['H', 'výška', 100, 2500, 10, 500], ['spd', 'rychlost', 60, 500, 5, 170], ['gap', 'rozestup polic', 90, 300, 5, 130], ['d', 'směr', -1, 1, 2, 1]] },
   tube: { name: 'Tuba', icon: '◎', hidden: true, p: [['spd', 'rychlost', 2, 9, 0.1, 5]] },
   launch: { name: 'Katapult', icon: '⤴', hidden: true, p: [['tx', 'dálka', -3000, 3000, 1, 600], ['ty', 'výška', -1500, 400, 1, -260], ['apex', 'oblouk', 100, 400, 5, 150], ['d', 'směr', -1, 1, 2, 1]] },
   path: { name: 'Osa trasy', icon: '·', hidden: true, p: [] },
@@ -189,8 +189,8 @@ export const TEMPLATES = {
     gen: (p) => ({ els: [R([[0, 0], [p.len, p.len * p.sl]], p.k)], exit: [p.len, p.len * p.sl] }),
   },
   lift: {
-    name: 'Výtah', icon: '🛗', grp: 'lift', desc: 'Kabina naloží kuličky, vyveze je nahoru a vyklopí na další kolej. Semafor u vstupu hlídá, kdy se smí nastoupit.',
-    p: [['H', 'výška zdvihu', 100, 2500, 10, 520], ['W', 'šířka kabiny', 100, 300, 5, 190], ['spd', 'rychlost', 60, 500, 5, 190], ['load', 'nakládání (s)', 0.5, 8, 0.1, 2.5],
+    name: 'Výtah', icon: '🛗', grp: 'lift', desc: 'Páternoster: police jezdí pořád dokola, naberou kuličky ze dna šachty, vyvezou je nahoru a vyklopí na další kolej.',
+    p: [['H', 'výška zdvihu', 100, 2500, 10, 520], ['W', 'šířka polic', 90, 260, 5, 130], ['spd', 'rychlost', 60, 400, 5, 150], ['gap', 'rozestup polic', 90, 300, 5, 130],
       ['lin', 'kolej před výtahem', 120, 2000, 10, 320], ['lout', 'kolej za výtahem', 200, 4000, 10, 600], ['k', 'povrch', 'surf', null, null, 'grass']],
     gen: (p) => {
       const yE = p.lin * 0.04, xc = p.lin + 6 + p.W / 2;
@@ -199,7 +199,7 @@ export const TEMPLATES = {
       return {
         els: [
           R([[0, 0], [p.lin, yE]], p.k),
-          { t: 'lift', x: Math.round(xc), y: Math.round(yE), W: p.W, H: p.H, spd: p.spd, load: p.load, d: 1 },
+          { t: 'lift', x: Math.round(xc), y: Math.round(yE), W: p.W, H: p.H, spd: p.spd, gap: p.gap, d: 1 },
           { t: 'path', pts: [[Math.round(xc), Math.round(yE - OFF)], [Math.round(xc), Math.round(yE - OFF - p.H)]] },
           R([[x0, y0], [xe, ye]], p.k),
         ],

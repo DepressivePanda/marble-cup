@@ -897,7 +897,13 @@ export class Race {
     const t = this.track, b = m.body, p = b.position;
     m.mach = false;
     if (m.flyUntil > this.time) { m.mach = true; m.kickUntil = this.time + 0.05; return; }
-    for (const L of t.lifts) if (p.x > L.x0 && p.x < L.x1 && p.y > L.y0 && p.y < L.y1) { m.mach = true; return; }
+    for (const L of t.lifts) {
+      if (p.x < L.x0 || p.x > L.x1 || p.y < L.y0 || p.y > L.y1) continue;
+      m.mach = true;
+      // nahoře u výjezdu: kulička na polici se rozjede ven (police se zároveň naklání)
+      if (p.y < L.exitY + 4 && p.y > L.exitY - 70 && Math.abs(p.x - L.xc) < L.W / 2 + 30 && vx * L.d < 2.2) b.positionPrev.x -= L.d * 0.035;
+      return;
+    }
     for (const tb of t.ptubes) {
       let best = 1e9, bi = 0, bu = 0;
       for (let i = 1; i < tb.pts.length; i++) {
