@@ -1,6 +1,7 @@
 // Procedurální generátor tratě. Každá překážka je funkce (builder, rng, params) → nové y.
 // Trať vede shora dolů, kuličky padají gravitací. Mezi etapami jsou fronty s hromadným startem.
 const { Bodies, Body, Constraint, Vertices } = Matter;
+import { kitOf } from './themes.js';
 
 export const WORLD_W = 900;      // šířka jednoho „okna" trati (trať se může posouvat do stran)
 export const WALL = 20;           // vnitřní hrana levé stěny
@@ -42,6 +43,8 @@ class Builder {
     this.rails = [];        // plynulé kolejnice/oblouky – fyzika z úseček, vykreslí se jako jeden kus
     this.noHop = [];        // obdélníky, kde kulička neskáče (otočky)
     this.paths = [];        // osy tras v sekci (pořadí podle ujeté dráhy, ne jen podle výšky)
+    this.live = { bodies: [] }; // kuličky (doplní závod) – závory na ně nesjedou
+    this.currents = [];     // proudy na kolejích (akvadukt, řeka, dopravník) – postrkují kuličky po směru
   }
 
   add(body, kind) {
@@ -1388,11 +1391,11 @@ function slopes(b, rng, p = {}) {
   for (const r of out) {
     if (r.kind !== 'ramp' || steps.length && r === out[steps[0]] || !rng.chance(0.8)) continue;
     const len = Math.abs(r.xe - r.x); if (len < 400) continue;
-    const u = rng.range(0.35, 0.65), px = r.x + (r.xe - r.x) * u, py = r.y + (r.ye - r.y) * u;
-    if (rng.chance(0.55)) hammer(b, rng, px, py, 80);
-    else railWheel(b, rng, px, py, Math.sign(r.xe - r.x), 56);
+    const u = rng.range(0.35, 0.65), px = r.x + (r.xe - r.x) * u;
+    const yAt = (x) => r.y + ((r.ye - r.y) * (x - r.x)) / (r.xe - r.x);
+    railObstacle(b, rng, kitPick(b, rng, len < 560 ? ['hammer', 'wheel', 'flaps', 'gate'] : null), px, yAt, Math.sign(r.xe - r.x), { Lp: 80 });
   }
-  if (kinds) for (const r of out) if (r.kind !== 'ramp') b.text(r.kind === 'ice' ? '❄ LED' : '⏳ PÍSEK', (r.x + r.xe) / 2, (r.y + r.ye) / 2 + 40, r.kind === 'ice' ? '#bff0ff' : '#ffd9a0');
+  if (kinds) for (const r of out) if (r.kind !== 'ramp') b.text(r.kind === 'ice' ? '❄ ' + b.kit.names.fast : '⏳ ' + b.kit.names.slow, (r.x + r.xe) / 2, (r.y + r.ye) / 2 + 40, r.kind === 'ice' ? '#bff0ff' : '#ffd9a0');
   b.paths.push(path);
   return end.y + 120;
 }
@@ -1521,56 +1524,174 @@ function railWheel(b, rng, px, ySurf, d, Rb = 66) {
   return Rb + 24 + 9;
 }
 // závora v kanálu: svislá tyč ze stropu, v intervalech sjede dolů a na chvíli trať zavře
+// Zavřená je jen krátce (~0,8 s z 4–6 s) a nikdy nesjede na kuličku pod sebou – počká, až projede (nikoho nezasekne).
 function laneGate(b, rng, gx, ySurf, h = 100) {
-  const bar = Bodies.rectangle(gx, ySurf - 9 - h / 2 - 6, 14, h, { isStatic: true, chamfer: { radius: 6 }, restitution: 0 });
+  const y0 = ySurf - 9 - h / 2 - 6;
+  const bar = Bodies.rectangle(gx, y0, 14, h, { isStatic: true, chamfer: { radius: 6 }, restitution: 0 });
   b.add(bar, 'gate');
-  const P = rng.range(3.6, 5), off = rng.range(0, P);
-  b.slide(bar, (t) => ({ x: 0, y: -(h + 10) * (1 - timedOpen(t, P, 1.1, off, 0.3)) }));
+  const P = rng.range(4, 6), off = rng.range(0, P), up = h + 10;
+  let cur = -up; // 0 = dole (zavřeno), -up = nahoře
+  const k = { body: bar, update: (t) => {
+    const target = -up * (1 - timedOpen(t, P, 0.8, off, 0.3));
+    if (target > cur) {
+      // spouští se: pod tyčí nesmí být kulička
+      const bottom = y0 + cur + h / 2;
+      const blocked = b.live.bodies.some((m) => Math.abs(m.position.x - gx) < m.circleRadius + 12 && m.position.y > bottom - 4 && m.position.y < ySurf + 4);
+      if (!blocked) cur = Math.min(target, cur + 4);
+    } else cur = target;
+    Body.setPosition(bar, { x: gx, y: y0 + cur }, true);
+  } };
+  k.update(0);
+  b.kinematic.push(k);
+}
+
+
+// ---------------------------------------------------------------- výbava kolejí podle prostředí
+// lítačky: lehké klapky zavěšené na čepu – kulička je odstrčí a projede (trochu zdrží, nikdy nezaseknou)
+function flaps(b, px, yAt, d, n = 2) {
+  const Lf = 50;
+  for (let k = 0; k < n; k++) {
+    const x = px + d * (k - (n - 1) / 2) * 80, py = yAt(x) - 9 - 8 - Lf;
+    const flap = Bodies.rectangle(x, py + Lf / 2, 9, Lf, { density: 0.004, frictionAir: 0.05, friction: 0, frictionStatic: 0, restitution: 0.05, chamfer: { radius: 4 } });
+    flap.kind = 'flap';
+    b.dynamic.push(flap);
+    b.constraints.push(Constraint.create({ pointA: { x, y: py }, bodyB: flap, pointB: { x: 0, y: -Lf / 2 }, stiffness: 1, length: 0 }));
+    b.circle(x, py, 7, 'hub', { collisionFilter: { mask: 0 } });
+  }
+}
+// vyskakovací kameny: tři kvádry v kolejnici se střídavě pomalu vysunou (kulička přes ně přeskočí nebo počká)
+function blocks(b, rng, px, yAt, d) {
+  const n = 3, gap = 100, P = rng.range(2.4, 3.2), ph = rng.range(0, P);
+  for (let k = 0; k < n; k++) {
+    const x = px + d * (k - 1) * gap, top = yAt(x) - 9;
+    const sl = (yAt(x + 2) - yAt(x - 2)) / 4, w = 46, h = 30;
+    const body = Bodies.rectangle(x, top + h / 2 + 3, w, h, { isStatic: true, chamfer: { radius: 6 }, angle: Math.atan(sl), restitution: 0.1, friction: 0 });
+    b.add(body, 'block');
+    body.clipY = { x, y: top, sl }; // vykreslí se jen část nad kolejnicí
+    const off = ph + (k * P) / n;
+    b.slide(body, (t) => {
+      const u = (((t + off) % P) + P) % P / P;
+      const up = u < 0.14 ? u / 0.14 : u < 0.42 ? 1 : u < 0.58 ? 1 - (u - 0.42) / 0.16 : 0;
+      return { x: 0, y: -24 * up * up * (3 - 2 * up) };
+    });
+  }
+}
+// proud: úsek kolejnice s tekoucí vodou / pásem – postrkuje kuličky po směru trati (rychlejší, ale ne divoce)
+function current(b, x0, x1, yAt, d) {
+  b.currents.push({ x0: Math.min(x0, x1), x1: Math.max(x0, x1), y0: yAt(Math.min(x0, x1)) - 9, y1: yAt(Math.max(x0, x1)) - 9, d });
+}
+const KIT_SKY = { hammer: 1, wheel: 1 }; // potřebují mezeru ve stropě
+function kitPick(b, rng, allowed = null, not = null) {
+  const u = b.kit.use.filter((k) => (!allowed || allowed.includes(k)) && k !== not);
+  if (!u.length) return null;
+  const w = u.map((_, i) => 1 / Math.sqrt(i + 1));
+  let r = rng.next() * w.reduce((a, q) => a + q, 0);
+  for (let i = 0; i < u.length; i++) { r -= w[i]; if (r <= 0) return u[i]; }
+  return u[u.length - 1];
+}
+// jeden prvek výbavy na kolejnici (yAt(x) = osa kolejnice, d = směr jízdy); ceil = výška stropu nad osou
+function railObstacle(b, rng, kind, px, yAt, d, o = {}) {
+  const N = b.kit.names, ly = yAt(px) + 50;
+  switch (kind) {
+    case 'hammer': hammer(b, rng, px, yAt(px), o.Lp ?? 85); b.text('⚒ ' + N.hammer, px, ly, '#ffd9a0'); break;
+    case 'wheel': railWheel(b, rng, px, yAt(px), d, o.Rb ?? 56); b.text('⚙ ' + N.wheel, px, ly, '#9fd0ff'); break;
+    case 'gate':
+      laneGate(b, rng, px, yAt(px), o.ceil ? o.ceil - 16 : 100);
+      if (!o.ceil) b.line(px - 90, yAt(px - 90) - 114, px + 90, yAt(px + 90) - 114, 14, 'wall', { noFillet: true });
+      b.text('⛔ ' + N.gate, px, ly, '#ffb627'); break;
+    case 'flaps': flaps(b, px, yAt, d); b.text('🚪 ' + N.flaps, px, ly, '#ffc4a8'); break;
+    case 'blocks': blocks(b, rng, px, yAt, d); b.text('▣ ' + N.blocks, px, ly, '#ffe7a3'); break;
+    case 'current': current(b, px - 230, px + 230, yAt, d); b.text('≋ ' + N.current + ' ≋', px, ly, '#9fe8ff'); break;
+    default: break;
+  }
+}
+// strop nad kolejnicí od x0 do x1 s mezerami (u kladiv a mlýnků)
+function ceilingGaps(b, x0, x1, yAt, CEIL, gaps, half = 140) {
+  const g = gaps.slice().sort((a, q) => a - q);
+  let c0 = x0;
+  for (const gx of g.concat([x1 + half])) {
+    const c1 = Math.min(x1, gx - half);
+    if (c1 - c0 > 80) b.poly([{ x: c0, y: yAt(c0) - CEIL }, { x: c1, y: yAt(c1) - CEIL }], 14, 'wall');
+    c0 = Math.max(c0, gx + half);
+  }
 }
 
 // ---------------------------------------------------------------- Přejezd: dlouhá jízda do strany se dvěma trasami nad sebou
-// Výhybka posílá kuličky střídavě nahoru na LED (klouže, rychlý, ale se závorami) nebo dolů do PÍSKU (brzdí, bez překážek).
-// Trasy se na konci spojí a společný úsek vede přes kladiva a závoru do nového okna, kam se trať posune.
+// Výhybka posílá kuličky střídavě nahoru na rychlou předjížděcí dráhu (LED – klouže, bez závor) nebo dolů do pomalejšího
+// PÍSKU. Rozdíl je jen pár sekund – obě trasy jsou férové. Varianta „skok": horní dráha má mezery, rychlé kuličky je
+// přeskočí, pomalé spadnou do písku pod ní. Trasy se na konci spojí a společný úsek vede přes výbavu prostředí.
 function traverse(b, rng, p = {}) {
-  const d = Math.sign(p.dx ?? rng.sign()) || 1, dx = Math.abs(p.dx ?? 5200) * d;
-  const t = 18, GAP = 135, CEIL = 112;
+  const d = Math.sign(p.dx ?? rng.sign()) || 1, dx = Math.abs(p.dx ?? 5200) * d, jump = !!p.jump;
+  const t = 18, GAP = 135, CEIL = 112, N = b.kit.names;
   const newOx = b.ox + dx;
   const X = (u) => xs + d * u;                     // u = vzdálenost ve směru jízdy
   const xs = d > 0 ? L : R;
   const xEnd = d > 0 ? newOx + WORLD_W - 190 : newOx + 190;
   const U = Math.abs(xEnd - xs);
   const y0 = b.y + 90;
-  // 1) nájezd ve starém okně k výhybce
+  const U2x = (yf) => (x) => yf(Math.abs(x - xs));  // y jako funkce světového x
+  // 1) nájezd ve starém okně
   const uJ = WORLD_W - 170, yJ = y0 + uJ * 0.08;
   b.line(X(0), y0, X(uJ), yJ, t, 'ramp');
   b.line(d > 0 ? R : L, y0 - 150, X(uJ - 260), y0 + (uJ - 260) * 0.08 - 70, 14, 'ramp', { noFillet: true }); // stříška
-  // výhybka: klapka za koncem nájezdu – rovně vede na led, sklopená pustí kuličku dolů do písku
-  hingeFlap(b, X(uJ + 6), yJ + 2, 116, d, [d * 0.06, d * 1.15]);
-  b.text('VÝHYBKA', X(uJ + 60), yJ - 70, '#ffd166');
-  // 2) dvě trasy nad sebou
   const uS = uJ + 130, uM = Math.min(U - 1500, uS + 3600);
-  const upY0 = yJ + 8, loY0 = yJ + GAP;
-  const upSl = rng.range(0.028, 0.034), loSl = rng.range(0.075, 0.085);
-  const upY = (u) => upY0 + (u - uS) * upSl, loY = (u) => loY0 + (u - (uJ - 40)) * loSl;
-  // horní: led
-  b.poly([{ x: X(uS), y: upY(uS) }, { x: X(uM), y: upY(uM) }], t, 'ice', { surf: 'ice' });
-  b.poly([{ x: X(uS + 40), y: upY(uS + 40) - CEIL }, { x: X(uM - 20), y: upY(uM - 20) - CEIL }], 14, 'wall');
-  for (let k = 1; k <= 2; k++) { const u = uS + ((uM - uS) * k) / 3; laneGate(b, rng, X(u), upY(u), CEIL - 16); }
-  b.text('❄ LED – KLOUŽE, ALE ZÁVORY', X(uS + 400), upY(uS + 400) - CEIL - 26, '#bff0ff');
+  const loY0 = yJ + GAP;
+  const loSl = jump ? rng.range(0.092, 0.098) : rng.range(0.096, 0.102);
+  const loY = (u) => loY0 + (u - (uJ - 40)) * loSl;
+  const gaps = [];
+  let upY;
+  if (!jump) {
+    // výhybka: klapka za koncem nájezdu – rovně vede na led, sklopená pustí kuličku dolů do písku
+    hingeFlap(b, X(uJ + 6), yJ + 2, 116, d, [d * 0.06, d * 1.15]);
+    b.text('VÝHYBKA', X(uJ + 60), yJ - 70, '#ffd166');
+    const upY0 = yJ + 8, upSl = rng.range(0.026, 0.03);
+    upY = (u) => upY0 + (u - uS) * upSl;
+    b.poly([{ x: X(uS), y: upY(uS) }, { x: X(uM), y: upY(uM) }], t, 'ice', { surf: 'ice' });
+    b.poly([{ x: X(uS + 40), y: upY(uS + 40) - CEIL }, { x: X(uM - 20), y: upY(uM - 20) - CEIL }], 14, 'wall');
+    // rychlá dráha je čistá (žádné závory ani dveře) – je to předjížděcí pruh
+    b.text(`❄ ${N.fast} – RYCHLEJŠÍ PŘEDJÍŽDĚCÍ DRÁHA`, X(uS + 450), upY(uS + 450) - CEIL - 26, '#bff0ff');
+    b.text(`⏳ ${N.slow} – POMALEJŠÍ, ALE BEZ PŘEKÁŽEK`, X(uS + 760), loY(uS + 760) + 46, '#ffd9a0');
+  } else {
+    // skok: horní dráha navazuje rovnou na nájezd, má 2–3 mezery s můstkem; kdo je pomalý, spadne do písku
+    const upSl = 0.05, drop = 14;
+    const nG = rng.int(2, 3);
+    for (let k = 0; k < nG; k++) gaps.push({ u: uJ + 700 + ((uM - uJ - 1100) * (k + 0.5)) / nG, w: 74 + k * 12 });
+    upY = (u) => yJ + (u - uJ) * upSl + drop * gaps.filter((g) => u > g.u).length;
+    let pts = [{ x: X(uJ), y: yJ }];
+    const lift = 9;
+    for (const g of gaps) {
+      const a = g.u - g.w / 2, z = g.u + g.w / 2;
+      pts.push({ x: X(a - 70), y: upY(a - 70) }, { x: X(a), y: upY(a) - lift });
+      b.poly(pts, t, 'ramp');
+      b.text('⤴ ' + N.jump, X(g.u), upY(g.u) - CEIL - 26, '#ffd166');
+      pts = [{ x: X(z), y: upY(z) }];
+    }
+    pts.push({ x: X(uM), y: upY(uM) });
+    b.poly(pts, t, 'ramp');
+    // strop nad horní dráhou (ať nikdo nevyletí)
+    b.poly([{ x: X(uJ + 60), y: upY(uJ + 60) - CEIL }, { x: X(uM - 20), y: upY(uM - 20) - CEIL }], 14, 'wall');
+    b.text(`⏳ ${N.slow} – KDO NESKOČÍ, JEDE TUDY`, X(uS + 760), loY(uS + 760) + 46, '#ffd9a0');
+  }
   // dolní: písek (kolejnice pokračuje i po spojení dál)
   const uE = U - 40;
   b.poly([{ x: X(uJ - 40), y: loY(uJ - 40) }, { x: X(uM + 160), y: loY(uM + 160) }], t, 'sand', { surf: 'sand' });
-  b.poly([{ x: X(uS + 300), y: loY(uS + 300) - CEIL }, { x: X(uM - 160), y: loY(uM - 160) - CEIL }], 14, 'wall');
-  b.text('⏳ PÍSEK – BRZDÍ, ALE BEZ PŘEKÁŽEK', X(uS + 700), loY(uS + 700) + 46, '#ffd9a0');
-  // 3) společný úsek: z konce ledu kuličky spadnou na pokračování dolní kolejnice
+  // strop dolní trasy (pod horní kolejnicí) – v mezerách pro skok vynechaný
+  {
+    const a0 = uS + 300, a1 = uM - 160;
+    let c0 = a0;
+    for (const g of gaps.concat([{ u: a1 + 200, w: 0 }])) {
+      const c1 = Math.min(a1, g.u - g.w / 2 - 70);
+      if (c1 - c0 > 80) b.poly([{ x: X(c0), y: loY(c0) - CEIL }, { x: X(c1), y: loY(c1) - CEIL }], 14, 'wall');
+      c0 = Math.max(c0, g.u + g.w / 2 + 70);
+    }
+  }
+  // 3) společný úsek: z konce horní dráhy kuličky spadnou na pokračování dolní kolejnice
   const cSl = 0.06, cY0 = loY(uM + 160);
   const cY = (u) => cY0 + (u - (uM + 160)) * cSl;
   b.line(X(uM + 160), cY0, X(uE), cY(uE), t, 'ramp', { noFillet: true });
-  const nH = 2;
-  for (let k = 0; k < nH; k++) { const u = uM + 500 + k * 420; hammer(b, rng, X(u), cY(u)); }
-  laneGate(b, rng, X(uE - 380), cY(uE - 380), 100);
-  b.line(X(uE - 470), cY(uE - 470) - 114, X(uE - 290), cY(uE - 290) - 114, 14, 'wall', { noFillet: true });
-  // strop nad mezerou mezi okny ve společném úseku (bez kladiv)
+  const cK1 = kitPick(b, rng), cK2 = kitPick(b, rng, null, cK1);
+  railObstacle(b, rng, cK1, X(uM + 560), U2x(cY), d);
+  railObstacle(b, rng, cK2, X(uM + 1000), U2x(cY), d);
   // šipky
   for (let k = 1; k < 6; k++) { const u = uS + ((uM - uS) * k) / 6; b.text(d > 0 ? '➜' : '⬅', X(u), loY(u) - 64, 'rgba(159,227,255,0.7)'); }
   // osy tras pro pořadí: horní a dolní, obě končí stejně
@@ -1581,6 +1702,7 @@ function traverse(b, rng, p = {}) {
   b.ox = newOx; setWin(newOx);
   return cY(uE) + 160;
 }
+function canyon(b, rng, p = {}) { return traverse(b, rng, { ...p, jump: true }); }
 
 // ---------------------------------------------------------------- Startovní rovinka: kuličky sjedou z roštu rovnou
 // na dlouhou mírnou rovinku do strany (pod stropem, ať nikdo nevyletí) – vlnky, kladiva a závora, pak trať pokračuje dolů
@@ -1606,20 +1728,13 @@ function prologue(b, rng, p = {}) {
   pts.push({ x: xEnd, y: yAt(xEnd) });
   b.poly(pts, t, 'ramp');
   b.line(xA - 4, yAt(xA) - 90, xA - 4, yAt(xA) + 4, 16, 'wall', { noFillet: true }); // zarážka vzadu
-  // strop (mezery u kladiv), začíná až za dopadem z roštu
-  const hamX = [xA + 1150, xA + 2700];
-  const gateX = xA + 2250, wheelX = xA + 700;
+  // výbava prostředí na čtyřech místech (strop má mezery u kladiv a mlýnků), začíná až za dopadem z roštu
+  const spots = [xA + 700, xA + 1180, xA + 2280, xA + 2760];
+  const kinds = [];
+  for (const _ of spots) kinds.push(kitPick(b, rng, null, kinds[kinds.length - 1]));
   const ceilFrom = R + 90;
-  let cx0 = ceilFrom;
-  for (const hx of [wheelX, ...hamX, xEnd - 140]) {
-    const cx1 = hx - 140;
-    if (cx1 - cx0 > 80) b.poly([{ x: cx0, y: yAt(cx0) - CEIL }, { x: cx1, y: yAt(cx1) - CEIL }], 14, 'wall');
-    cx0 = hx + 140;
-  }
-  for (const hx of hamX) hammer(b, rng, hx, yAt(hx), 90);
-  railWheel(b, rng, wheelX, yAt(wheelX), 1);
-  b.text('⚙ MLÝNEK', wheelX, yAt(wheelX) + 50, '#9fd0ff');
-  laneGate(b, rng, gateX, yAt(gateX), CEIL - 16);
+  ceilingGaps(b, ceilFrom, xEnd - 280, yAt, CEIL, spots.filter((_, i) => KIT_SKY[kinds[i]]));
+  spots.forEach((x, i) => railObstacle(b, rng, kinds[i], x, yAt, 1, { ceil: CEIL, Lp: 90, Rb: 60 }));
   b.text('🏁 STARTOVNÍ ROVINKA', R + 420, yAt(R + 420) - CEIL - 26, '#ffd166');
   b.text('〰 VLNKY', bumps[1], yAt(bumps[1]) + 50, '#ffe7a3');
   for (let k = 1; k < 8; k++) { const x = ceilFrom + ((xEnd - ceilFrom) * k) / 8; b.text('➜', x, yAt(x) - 64, 'rgba(255,214,102,0.55)'); }
@@ -1666,6 +1781,7 @@ export const SEGMENTS = {
   slopes: { name: 'Dlouhé svahy', fn: slopes },
   routes: { name: 'Rozcestí', fn: routes },
   traverse: { name: 'Přejezd', fn: traverse },
+  canyon: { name: 'Skok přes propast', fn: canyon },
   prologue: { name: 'Startovní rovinka', fn: prologue },
   custom: { name: 'Vlastní sekce', fn: custom },
 };
@@ -1811,6 +1927,7 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
   setWin(0);
   const b = new Builder(rng);
   b.count = count;
+  b.kit = kitOf(theme);
   const top = -640;
 
   // startovní plošina: dlouhá šikmá dráha přes celou šířku, kuličky stojí v řadě za sebou (pole position vpravo dole).
@@ -1895,6 +2012,6 @@ export function buildTrack(sequence, rng, count = 8, theme = null) {
     sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
     wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
-    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop, rails: b.rails, wins, xMin, xMax, finishX0: b.ox, finishX1: b.ox + WORLD_W,
+    saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop, rails: b.rails, wins, xMin, xMax, finishX0: b.ox, finishX1: b.ox + WORLD_W, live: b.live, currents: b.currents,
   };
 }

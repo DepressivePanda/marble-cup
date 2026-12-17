@@ -62,8 +62,11 @@ const allMaps = () => MAPS.concat(customMaps);
 function fillMapSelect() {
   const sel = $('mapSelect');
   const add = (parent, m) => { const o = document.createElement('option'); o.value = m.id; o.textContent = m.name; parent.appendChild(o); };
-  const g1 = document.createElement('optgroup'); g1.label = 'Předlohy';
-  MAPS.forEach((m) => add(g1, m));
+  const g0 = document.createElement('optgroup'); g0.label = 'Tratě světa (50)';
+  MAPS.filter((m) => m.wide).forEach((m) => add(g0, m));
+  sel.appendChild(g0);
+  const g1 = document.createElement('optgroup'); g1.label = 'Staré tratě';
+  MAPS.filter((m) => !m.wide).forEach((m) => add(g1, m));
   sel.appendChild(g1);
   if (customMaps.length) {
     const g2 = document.createElement('optgroup'); g2.label = 'Moje mapy';
@@ -120,17 +123,19 @@ $('resetChamp').onclick = () => {
 // Každý závod začíná kvalifikací: kuličky jedou po jedné krátký okruh (první etapa trati).
 // Podle časů se seřadí startovní rošt, pak hlavní závod se startovními světly.
 function startRace(opts = {}) {
-  const map = live ? { id: 'live', name: live.title, desc: `📍 ${live.venue} · živý přenos ze Světa kuliček`, sequence: live.seq, flow: false }
+  const map = live ? { id: 'live', name: live.title, desc: `📍 ${live.venue} · živý přenos ze Světa kuliček`, sequence: live.seq, flow: false, trackSeed: live.trackSeed || null }
     : allMaps().find((m) => m.id === $('mapSelect').value) || MAPS[0];
   let seed = live ? live.seed : opts.seed ?? $('seedInput').value.trim();
   if (!seed) seed = randomSeed();
-  const seq = resolveSequence(map, makeRng(seed));
-  const theme = pickTheme(live ? live.theme : $('themeSelect').value || map.theme, seed);
+  // pevná trať (50 tratí světa): podoba trati nezávisí na seedu závodu – kuličky se ji můžou naučit
+  const trackSeed = map.trackSeed || seed;
+  const seq = resolveSequence(map, makeRng(trackSeed));
+  const theme = pickTheme(live ? live.theme : $('themeSelect').value || map.theme, trackSeed);
   // kvalifikace jede po stejné trati jako závod (stejný seed a velikost pole); sledovat ji jde volitelně
   const watch = $('watchQual').checked;
-  Q = { map, seed, order: makeRng(seed + ':poradi').shuffle(RACERS), idx: 0, times: new Map(), next: null, skipping: !watch, watch, theme };
+  Q = { map, seed, order: makeRng(seed + ':poradi').shuffle(RACERS), idx: 0, times: new Map(), next: null, skipping: !watch, watch, theme, trackSeed };
   void seq;
-  $('seedLabel').textContent = `${theme.icon} ${map.name} · seed: ${seed}`;
+  $('seedLabel').textContent = `${map.name.startsWith(theme.icon) ? '' : theme.icon + ' '}${map.name} · seed: ${seed}`;
   $('intro').classList.add('hidden');
   $('results').classList.add('hidden');
   $('banner').classList.add('hidden');
@@ -151,14 +156,14 @@ function startRace(opts = {}) {
 // rychlá (nesledovaná) kvalifikace: všechny zbylé kuličky jedou naráz jako „duchové" – navzájem se nedotknou
 function startGhostQual(teams) {
   Q.skipping = true; Q.ghost = true; Q.next = null;
-  race = new Race({ map: Q.map, seed: `${Q.seed}:q`, teams, qual: true, ghost: true, trackSeed: Q.seed, fieldSize: RACERS.length, theme: Q.theme });
+  race = new Race({ map: Q.map, seed: `${Q.seed}:q`, teams, qual: true, ghost: true, trackSeed: Q.trackSeed, fieldSize: RACERS.length, theme: Q.theme });
   race.start();
   updateQualBar();
 }
 
 function startQualRun() {
   const team = Q.order[Q.idx];
-  race = new Race({ map: Q.map, seed: `${Q.seed}:q:${team.id}`, teams: [team], qual: true, trackSeed: Q.seed, fieldSize: RACERS.length, theme: Q.theme });
+  race = new Race({ map: Q.map, seed: `${Q.seed}:q:${team.id}`, teams: [team], qual: true, trackSeed: Q.trackSeed, fieldSize: RACERS.length, theme: Q.theme });
   race.start();
   resultsShown = false; acc = 0;
   if (!Q.skipping) {
@@ -208,7 +213,7 @@ function finishQual() {
   const list = gridOrder();
   const best = Q.times.get(list[0].id);
   // hlavní závod se postaví hned – za tabulkou je vidět startovní rošt
-  race = new Race({ map: Q.map, seed: Q.seed, teams: RACERS, grid: list.map((t) => t.id), theme: Q.theme });
+  race = new Race({ map: Q.map, seed: Q.seed, teams: RACERS, grid: list.map((t) => t.id), theme: Q.theme, trackSeed: Q.trackSeed });
   renderer.setRace(race);
   if (renderer.mode === 'free') setCamera('auto');
   const rows = list.map((t, i) => {
@@ -233,7 +238,7 @@ function showBox(body, buttons) {
 function startMain() {
   $('results').classList.add('hidden');
   if (!race || race.qual || race.state !== 'ready') {
-    race = new Race({ map: Q.map, seed: Q.seed, teams: RACERS, grid: gridOrder().map((t) => t.id), theme: Q.theme });
+    race = new Race({ map: Q.map, seed: Q.seed, teams: RACERS, grid: gridOrder().map((t) => t.id), theme: Q.theme, trackSeed: Q.trackSeed });
     renderer.setRace(race);
   }
   if (renderer.mode === 'free') setCamera('auto');

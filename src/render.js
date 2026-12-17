@@ -34,6 +34,8 @@ export const STYLE = {
   grid:    { fill: '#2e323d', hi: '#7c8394', lo: '#111318', stroke: '#e9e9e9' },
   ice:     { fill: '#9fe6ff', hi: '#ffffff', lo: '#3f8fb8', stroke: '#1b4f6e', glow: '#d8f6ff', ice: true },
   sand:    { fill: '#d9a95b', hi: '#ffe7b3', lo: '#8a6125', stroke: '#4a3210', sand: true },
+  flap:    { fill: '#ff8a5a', hi: '#ffd6c2', lo: '#8f3a1d', stroke: '#3d140a' },
+  block:   { fill: '#a08a6a', hi: '#f0dcb0', lo: '#5a4a32', stroke: '#2a2012' },
 };
 
 const TILE_H = 640;
@@ -58,6 +60,50 @@ const AMB_PIX = {
   ocean: [[150, 230, 255], [90, 180, 230], [220, 250, 255]],
   volcano: [[255, 120, 40], [255, 200, 60], [190, 50, 20]],
   ice: [[230, 248, 255], [170, 220, 250], [255, 255, 255]],
+  rome: [[255, 230, 170], [240, 240, 228], [200, 80, 60]],
+  egypt: [[255, 220, 120], [60, 210, 200], [200, 60, 40]],
+  jungle: [[120, 220, 80], [255, 210, 60], [255, 90, 140]],
+  desert: [[255, 200, 110], [255, 240, 200], [120, 200, 120]],
+  water: [[170, 240, 255], [255, 255, 255], [120, 255, 200]],
+  mine: [[255, 210, 70], [120, 220, 255], [255, 90, 120]],
+  japan: [[255, 190, 210], [255, 255, 255], [255, 120, 150]],
+  castle: [[255, 170, 80], [220, 220, 230], [200, 60, 60]],
+};
+// spáry zdiva podle prostředí (mramorové kvádry, pískovec, listí, duny, vlny, skála, šódži…)
+const MORTAR = {
+  rome: (x, y) => (y & 7) === 0 || ((x + ((y >> 3) & 1) * 8) & 15) === 0,
+  castle: (x, y) => y % 5 === 0 || ((x + (Math.floor(y / 5) & 1) * 5) % 10) === 0,
+  egypt: (x, y) => y % 6 === 0 || ((x + (Math.floor(y / 6) & 1) * 6) % 12) === 0,
+  jungle: (x, y) => hash2(x >> 1, y >> 1) < 0.22,
+  desert: (x, y) => ((y + Math.round(2.2 * Math.sin(x * 0.12 + (y >> 4)))) % 7) === 0,
+  water: (x, y) => ((y + Math.round(1.6 * Math.sin(x * 0.45 + y * 0.2))) % 6) === 0,
+  mine: (x, y) => { const cx = Math.floor(x / 6), cy = Math.floor(y / 5); return hash2(cx, cy) > 0.5 ? x % 6 === 0 || y % 5 === 0 : (x + y) % 9 === 0; },
+  japan: (x, y) => x % 10 === 0 || y % 14 === 0,
+};
+// pixelové motivy na pozadí ('#' světlá, '+' doplňková barva)
+const SPR = {
+  column: ['#######', '.+++++.', '.#.#.#.', '.#.#.#.', '.#.#.#.', '.#.#.#.', '.#.#.#.', '.#.#.#.', '.#.#.#.', '.#.#.#.', '.#.#.#.', '.#.#.#.', '.+++++.', '#######'],
+  arch: ['###############', '#.....###.....#', '#.....###.....#', '+.....+#+.....+', '#.....###.....#', '#.....###.....#', '#.....###.....#'],
+  pyramid: ['......#......', '.....###.....', '....##+##....', '...#######...', '..###+#+###..', '.###########.', '#############'],
+  eye: ['..#####..', '.#.....#.', '#..+++..#', '.#.....#.', '..#####..', '....#....', '...#.#...'],
+  palm: ['.++...++.', '+..+.+..+', '...+#+...', '....#....', '....#....', '...#.....', '...#.....', '...#.....', '....#....', '....#....'],
+  leaf: ['...##', '..#+#', '.#+#.', '#+#..', '##...'],
+  cactus: ['...#...', '.#.#...', '.#.#.#.', '.###.#.', '...###.', '...#...', '...#...', '...#...'],
+  sun: ['.#.#.#.', '#.+++.#', '.+++++.', '#+++++#', '.+++++.', '#.+++.#', '.#.#.#.'],
+  fish: ['..###...#', '.#####.##', '#+#####.#', '.#####.##', '..###...#'],
+  wave: ['..###.....', '.#...#....', '#.....#..#', '.......##.'],
+  pick: ['.#####.', '#..#..#', '...#...', '...+...', '...+...', '...+...', '...+...'],
+  lantern: ['..#..', '.###.', '#+++#', '#+++#', '#+++#', '.###.'],
+  gem: ['.###.', '#+++#', '.#+#.', '..#..'],
+  torii: ['#############', '.###########.', '..+.......+..', '.#########...', '..+.......+..', '..+.......+..', '..+.......+..', '..+.......+..'],
+  blossom: ['.+.+.', '++#++', '.+#+.', '++.++'],
+  tower: ['#.#.#.#', '#######', '.#####.', '.##.##.', '.#####.', '.##+##.', '.#####.', '.#####.', '.##.##.', '.#####.'],
+  torch: ['.+.', '+#+', '.#.', '.#.', '.#.'],
+  banner: ['#####', '#+++#', '#+#+#', '#+++#', '#.#.#', '#...#'],
+};
+const SPR_OF = {
+  rome: ['column', 'arch', 'column'], egypt: ['pyramid', 'eye', 'pyramid'], jungle: ['palm', 'leaf', 'leaf'], desert: ['cactus', 'sun', 'cactus'],
+  water: ['fish', 'wave', 'fish'], mine: ['pick', 'lantern', 'gem'], japan: ['torii', 'blossom', 'blossom'], castle: ['tower', 'banner', 'torch'],
 };
 function pixelBackdrop(ctx, x0, y0, w, h, tr, th, hues) {
   const gx0 = Math.floor(x0 / PX), gy0 = Math.floor(y0 / PX);
@@ -66,6 +112,7 @@ function pixelBackdrop(ctx, x0, y0, w, h, tr, th, hues) {
   const g = c.getContext('2d'), img = g.createImageData(cw, chh), d = img.data;
   const base = th ? hexRgb(th.bg[0]) : [18, 26, 44];
   const amb = AMB_PIX[th?.ambient] || AMB_PIX.space;
+  const mfn = MORTAR[th?.ambient] || null;
   const secs = tr.sections;
   let si = 0;
   for (let j = 0; j < chh; j++) {
@@ -84,7 +131,7 @@ function pixelBackdrop(ctx, x0, y0, w, h, tr, th, hues) {
       const lv = (1 - f) * 2.6 + BAYER[(gy & 3) * 4 + (gx & 3)] / 16;
       let col = pal[Math.min(3, Math.max(0, Math.floor(lv)))];
       // cihly 8×4 s posunem v lichých řadách: spára o odstín tmavší
-      const mortar = (gy & 3) === 0 || ((gx + (brickRow & 1) * 4) & 7) === 0;
+      const mortar = mfn ? mfn(gx, gy) : (gy & 3) === 0 || ((gx + (brickRow & 1) * 4) & 7) === 0;
       if (mortar) col = pal[Math.max(0, Math.min(3, Math.floor(lv)) - 1)];
       let r = col[0], gg = col[1], bb = col[2];
       const hsh = hash2(gx, gy);
@@ -101,6 +148,24 @@ function pixelBackdrop(ctx, x0, y0, w, h, tr, th, hues) {
     for (const [di, dj, al] of [[0, 0, 1], [1, 0, 0.55], [-1, 0, 0.55], [0, 1, 0.55], [0, -1, 0.55]]) {
       const o = ((j + dj) * cw + i + di) * 4;
       for (let q = 0; q < 3; q++) d[o + q] = Math.round(d[o + q] * (1 - al) + a[q] * al);
+    }
+  }
+  // velké pixelové motivy prostředí (1–2 na dlaždici, poloprůhledné)
+  const spr = SPR_OF[th?.ambient];
+  if (spr) {
+    for (let k = 0; k < 2; k++) {
+      const hs = hash2(gx0 * 11 + k * 7, gy0 * 17 + k * 3);
+      if (k === 1 && hs < 0.45) continue;
+      const S = SPR[spr[Math.floor(hash2(gy0 + k, gx0 - k) * spr.length)]], sh = S.length, sw = S[0].length;
+      const sc = hs > 0.7 ? 2 : 1;
+      const i0 = 2 + Math.floor(hash2(gx0 + k * 5, gy0 * 3 + 1) * Math.max(1, cw - sw * sc - 4)), j0 = 2 + Math.floor(hs * Math.max(1, chh - sh * sc - 4));
+      for (let y = 0; y < sh * sc; y++) for (let x = 0; x < sw * sc; x++) {
+        const ch = S[Math.floor(y / sc)][Math.floor(x / sc)];
+        if (ch === '.') continue;
+        const a = ch === '#' ? amb[0] : amb[2], al = 0.3;
+        const o = ((j0 + y) * cw + i0 + x) * 4;
+        for (let q = 0; q < 3; q++) d[o + q] = Math.round(d[o + q] * (1 - al) + a[q] * al);
+      }
     }
   }
   g.putImageData(img, 0, 0);
@@ -704,6 +769,7 @@ export class Renderer {
     }
 
     this.drawFields(viewTop, viewBot);
+    this.drawCurrents(viewTop, viewBot);
     this.drawZones(viewTop, viewBot);
     this.drawWater(viewTop, viewBot, false);
     this.drawStart(viewTop, viewBot);
@@ -725,6 +791,15 @@ export class Renderer {
       if (body.deco) { this.drawDeco(body, true); if (body.deco.type !== 'flipper') drawBody(ctx, body, 'cheap', 1, this.style, this.theme); this.drawDeco(body, false); continue; }
       if (body.kind === 'planet') { this.drawPlanet(body); continue; }
       if (body.kind === 'crystal') { if (!body.broken) this.drawCrystal(body); continue; }
+      if (body.clipY) {
+        // vyskakovací kámen: vidět je jen část nad kolejnicí
+        const q = body.clipY;
+        ctx.save(); ctx.beginPath();
+        ctx.moveTo(q.x - 60, q.y - q.sl * 60 - 200); ctx.lineTo(q.x + 60, q.y + q.sl * 60 - 200); ctx.lineTo(q.x + 60, q.y + q.sl * 60); ctx.lineTo(q.x - 60, q.y - q.sl * 60); ctx.closePath(); ctx.clip();
+        drawBody(ctx, body, 'cheap', 1, this.style, this.theme);
+        ctx.restore();
+        continue;
+      }
       drawBody(ctx, body, 'cheap', 1, this.style, this.theme);
     }
     this.drawRollers(viewTop, viewBot);
@@ -779,6 +854,27 @@ export class Renderer {
   }
 
   // vítr a magnety
+  // proudy na kolejnicích: pixelová tekoucí voda / pás s šipkami ve směru jízdy
+  drawCurrents(viewTop, viewBot) {
+    const cs = this.race.track.currents;
+    if (!cs?.length) return;
+    const ctx = this.ctx, t = this.race.time, col = this.theme?.c.accent || '#9fe8ff';
+    for (const c of cs) {
+      if (Math.max(c.y0, c.y1) < viewTop - 40 || Math.min(c.y0, c.y1) > viewBot + 40) continue;
+      const sl = (c.y1 - c.y0) / (c.x1 - c.x0), yAt = (x) => c.y0 + (x - c.x0) * sl;
+      ctx.save();
+      ctx.globalAlpha = 0.55; ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(c.x0, yAt(c.x0)); ctx.lineTo(c.x1, yAt(c.x1)); ctx.lineTo(c.x1, yAt(c.x1) - 7); ctx.lineTo(c.x0, yAt(c.x0) - 7); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 0.9; ctx.fillStyle = '#ffffff';
+      const ph = ((t * 140) % 40 + 40) % 40;
+      for (let x = c.x0 + (c.d > 0 ? ph : 40 - ph); x < c.x1 - 6; x += 40) {
+        const y = yAt(x) - 5;
+        for (let k = 0; k < 3; k++) ctx.fillRect(x + c.d * k * 3 - 1.5, y - 3 + k * 1.5 - (k === 2 ? 3 : 0) + (k === 1 ? 0 : 0), 3, 3);
+      }
+      ctx.restore();
+    }
+  }
+
   drawFields(viewTop, viewBot) {
     const ctx = this.ctx, tr = this.race.track, t = this.race.time;
     for (const wd of tr.winds) {
@@ -1016,7 +1112,68 @@ export class Renderer {
     const ctx = this.ctx, th = this.theme, t = performance.now() / 1000, cy = this.cam.y;
     const wrapY = (base, d) => ((base * H * 3 - cy * d * 0.35) % H + H) % H;
     ctx.save();
-    switch (th.ambient) {
+    const amb = { jungle: 'forest', water: 'ocean' }[th.ambient] || th.ambient;
+    switch (amb) {
+      case 'rome': case 'egypt': case 'desert': {
+        // teplé sluneční paprsky a zvířený prach / písek
+        const col = th.ambient === 'rome' ? '255,235,190' : th.ambient === 'egypt' ? '255,225,150' : '255,200,130';
+        for (let k = 0; k < 4; k++) {
+          const x = W * (0.1 + k * 0.27) + Math.sin(t * 0.07 + k) * 30;
+          const g = ctx.createLinearGradient(x, 0, x + W * 0.2, H);
+          g.addColorStop(0, `rgba(${col},0.10)`); g.addColorStop(1, `rgba(${col},0)`);
+          ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(x - 30 * dpr, 0); ctx.lineTo(x + 50 * dpr, 0); ctx.lineTo(x + W * 0.25, H); ctx.lineTo(x + W * 0.08, H); ctx.closePath(); ctx.fill();
+        }
+        this.edgeSilhouettes(W, H, dpr, th.ambient === 'rome' ? '#1c130b' : '#241506', 'rock');
+        const wind = th.ambient === 'desert' ? 90 : 25;
+        for (const a of this.amb.slice(0, 90)) {
+          const x = (((a.x * W + t * (wind + a.k * wind) * dpr) % W) + W) % W, y = wrapY(a.y, a.d) + Math.sin(t * 1.3 + a.p) * 8 * dpr;
+          ctx.fillStyle = `rgba(${col},${0.15 + a.s * 0.35})`;
+          ctx.fillRect(x, y, (1 + a.s * 2) * dpr, (1 + a.s * 2) * dpr);
+        }
+        break;
+      }
+      case 'mine': {
+        const g = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.25, W / 2, H / 2, Math.max(W, H) * 0.75);
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.45)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+        this.edgeSilhouettes(W, H, dpr, '#0c0906', 'rock');
+        ctx.globalCompositeOperation = 'lighter';
+        for (const a of this.amb.slice(0, 14)) {
+          const x = a.x * W, y = wrapY(a.y, a.d * 0.6), fl = 0.6 + 0.4 * Math.sin(t * 7 + a.p);
+          const r = (18 + a.s * 26) * dpr;
+          const gg = ctx.createRadialGradient(x, y, 0, x, y, r);
+          gg.addColorStop(0, `rgba(255,200,90,${0.22 * fl})`); gg.addColorStop(1, 'rgba(255,200,90,0)');
+          ctx.fillStyle = gg; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        for (const a of this.amb.slice(14, 90)) {
+          const x = a.x * W + Math.sin(t + a.p) * 4 * dpr, y = ((a.y * H + t * (15 + a.k * 30) * dpr - cy * a.d * 0.35) % H + H) % H;
+          ctx.fillStyle = `rgba(200,190,170,${0.2 + a.s * 0.3})`; ctx.fillRect(x, y, 1.5 * dpr, 1.5 * dpr);
+        }
+        break;
+      }
+      case 'japan': {
+        this.edgeSilhouettes(W, H, dpr, '#1a0610', 'tree');
+        for (const a of this.amb.slice(0, 80)) {
+          const x = (((a.x * W + Math.sin(t * 0.6 + a.p) * 40 * dpr + t * 18 * dpr) % W) + W) % W, y = ((a.y * H + t * (20 + a.k * 30) * dpr - cy * a.d * 0.35) % H + H) % H;
+          ctx.save(); ctx.translate(x, y); ctx.rotate(t * (1 + a.k) + a.p);
+          ctx.fillStyle = `rgba(255,${170 + a.s * 50 | 0},${200 + a.s * 30 | 0},${0.45 + a.s * 0.4})`;
+          ctx.beginPath(); ctx.ellipse(0, 0, (3 + a.s * 3) * dpr, (1.6 + a.s * 1.5) * dpr, 0, 0, TAU); ctx.fill();
+          ctx.restore();
+        }
+        break;
+      }
+      case 'castle': {
+        this.edgeSilhouettes(W, H, dpr, '#07080c', 'rock');
+        ctx.globalCompositeOperation = 'lighter';
+        for (const a of this.amb.slice(0, 70)) {
+          const x = a.x * W + Math.sin(t * 1.2 + a.p) * 10 * dpr, y = ((a.y * H - t * (25 + a.k * 50) * dpr - cy * a.d * 0.35) % H + H) % H;
+          const fl = 0.4 + 0.6 * Math.abs(Math.sin(t * 5 + a.p));
+          ctx.fillStyle = `rgba(255,${130 + a.s * 80 | 0},50,${fl * 0.6})`;
+          ctx.fillRect(x, y, (1.5 + a.s * 2) * dpr, (1.5 + a.s * 2) * dpr);
+        }
+        break;
+      }
       case 'space': {
         for (let k = 0; k < 3; k++) {
           const x = W * (0.2 + 0.3 * k + 0.05 * Math.sin(t * 0.03 + k)), y = wrapY(0.13 + k * 0.29, 0.08);

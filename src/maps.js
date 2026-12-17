@@ -52,6 +52,7 @@
 
 import { FLOW, MAGIC, PINBALL } from './track.js';
 import { THEMES } from './themes.js';
+import { makeRng } from './rng.js';
 
 export const ALL = [
   'zigzag', 'pegs', 'spinners', 'funnel', 'bumpers', 'pistons', 'paddleWheel', 'seesaw',
@@ -66,12 +67,101 @@ const themed = Object.values(THEMES).map((t) => ({
   pool: t.pool, length: [12, 12], unique: true, stage: 3,
 }));
 
+
+// ================================================================ 50 TRATÍ SVĚTA
+// Každá trať má pevnou podobu (stejná při každém závodě – kuličky se ji můžou naučit), prostředí a délku:
+//   S – sprint, M – střední, L – dlouhá, XL – maraton. lg: trať napevno v kalendáři dané ligy (jede se každou sezónu),
+//   ostatní tratě se v ligách střídají. Kdo už trať jel, zná ji (výhoda zkušenosti).
+const W_MAPS = [
+  // Starověký Řím
+  ['koloseum', 'Koloseum', 'rome', 'L', 1], ['via-appia', 'Via Appia', 'rome', 'XL', 2], ['akvadukt', 'Akvadukt', 'rome', 'M', 4],
+  ['circus-maximus', 'Circus Maximus', 'rome', 'L'], ['forum-romanum', 'Forum Romanum', 'rome', 'S'],
+  // Egypt
+  ['pyramidy', 'Pyramidy v Gíze', 'egypt', 'XL', 1], ['udoli-kralu', 'Údolí králů', 'egypt', 'L', 2], ['plavba-po-nilu', 'Plavba po Nilu', 'egypt', 'M'],
+  ['karnak', 'Chrám v Karnaku', 'egypt', 'M'], ['sfinga', 'Sfinga', 'egypt', 'S'],
+  // Prales
+  ['amazonie', 'Amazonie', 'jungle', 'L', 2], ['ztraceny-chram', 'Ztracený chrám', 'jungle', 'XL'], ['lianovy-most', 'Liánový most', 'jungle', 'M'],
+  ['hrmici-vodopady', 'Hřmící vodopády', 'jungle', 'L'], ['opici-stezka', 'Opičí stezka', 'jungle', 'S', 4],
+  // Poušť
+  ['sahara', 'Sahara', 'desert', 'L', 3], ['oaza', 'Oáza', 'desert', 'S', 4], ['karavanni-stezka', 'Karavanní stezka', 'desert', 'XL'], ['pisecna-boure', 'Písečná bouře', 'desert', 'M'],
+  // Vodní svět
+  ['koralovy-utes', 'Korálový útes', 'water', 'M', 3], ['vodni-park', 'Vodní park', 'water', 'S', 4], ['atlantida', 'Atlantida', 'water', 'XL'],
+  ['pristav', 'Přístav', 'water', 'M'], ['vodopad', 'Vodopád', 'water', 'L'],
+  // Zlatý důl
+  ['zlaty-dul', 'Zlatý důl', 'mine', 'L', 2], ['uhelna-sachta', 'Uhelná šachta', 'mine', 'M'], ['krystalova-jeskyne', 'Krystalová jeskyně', 'mine', 'S', 5], ['dulni-draha', 'Důlní dráha', 'mine', 'XL'],
+  // Japonská zahrada
+  ['sakurova-zahrada', 'Sakurová zahrada', 'japan', 'M', 3], ['kjoto', 'Kjóto', 'japan', 'L'], ['bambusovy-haj', 'Bambusový háj', 'japan', 'S', 5], ['hora-fudzi', 'Hora Fudži', 'japan', 'XL'],
+  // Středověký hrad
+  ['hradni-nadvori', 'Hradní nádvoří', 'castle', 'M', 3], ['draci-hrad', 'Dračí hrad', 'castle', 'XL', 1], ['rytirsky-turnaj', 'Rytířský turnaj', 'castle', 'L'], ['hladomorna', 'Hladomorna', 'castle', 'S'],
+  // Vesmír
+  ['mesicni-zakladna', 'Měsíční základna', 'space', 'S', 5], ['prstence-saturnu', 'Prstence Saturnu', 'space', 'L'], ['mlecna-draha', 'Mléčná dráha', 'space', 'XL'],
+  // Kouzelný les
+  ['kouzelny-les', 'Kouzelný les', 'forest', 'M', 5], ['houbovy-palouk', 'Houbový palouk', 'forest', 'S'], ['strom-zivota', 'Strom života', 'forest', 'L'],
+  // Podmořská říše
+  ['podmorska-rise', 'Podmořská říše', 'ocean', 'M'], ['mariansky-prikop', 'Mariánský příkop', 'ocean', 'L'],
+  // Dračí sopka
+  ['draci-sopka', 'Dračí sopka', 'volcano', 'M'], ['lavova-reka', 'Lávová řeka', 'volcano', 'L'], ['ohniva-hora', 'Ohnivá hora', 'volcano', 'S'],
+  // Ledové království
+  ['ledove-kralovstvi', 'Ledové království', 'ice', 'M'], ['polarni-zare', 'Polární záře', 'ice', 'L'],
+];
+export const LEN_INFO = { S: { name: 'sprint', blocks: 4, t: 50 }, M: { name: 'střední', blocks: 6, t: 90 }, L: { name: 'dlouhá', blocks: 8, t: 125 }, XL: { name: 'maraton', blocks: 10, t: 160 } };
+// svislé překážky, které se dají vložit mezi koleje (fungují v posunutém okně trati)
+const VERT_OK = ['pendulums', 'spinners', 'drum', 'bumpers', 'pegs', 'zigzag', 'funnel', 'seesaw', 'pistons', 'tank', 'paddleWheel', 'rollers', 'geysers', 'fans', 'crystals'];
+
+// Plán trati: startovní rovinka, pak střídání svahů, přejezdů (led/písek nebo skok přes propast), rozcestí
+// a svislých překážek prostředí. Deterministický podle id mapy. queues: počet front (štafeta = předávky).
+export function mapSequence(map, queues = null) {
+  if (map.sequence) return map.sequence;
+  const rng = makeRng('mapa:' + map.id + ':plan');
+  const th = THEMES[map.theme] || THEMES.space;
+  const n = LEN_INFO[map.len].blocks;
+  const seq = [];
+  if (map.len !== 'S' || rng.chance(0.75)) seq.push({ type: 'prologue', dx: rng.int(22, 30) * 100 });
+  const vert = rng.shuffle(th.pool.filter((k) => VERT_OK.includes(k)));
+  const W = [['slopes', 3], ['traverse', 2.2], ['canyon', 1.4], ['routes', 1.4], ['vert', 2]];
+  const tot = W.reduce((a, q) => a + q[1], 0);
+  let dir = rng.sign(), last = null, vi = 0;
+  const nq = queues ?? (map.len === 'XL' ? 2 : map.len === 'L' ? 1 : 0);
+  const qAt = Array.from({ length: nq }, (_, k) => Math.round((n * (k + 1)) / (nq + 1)));
+  for (let i = 0; i < n; i++) {
+    let k;
+    for (let tries = 0; tries < 20; tries++) {
+      let r = rng.next() * tot;
+      k = W.find((q) => (r -= q[1]) <= 0)?.[0] || 'slopes';
+      if (k === last) continue; // žádné dva stejné úseky za sebou
+      if (k === 'routes' && i === 0) continue;
+      break;
+    }
+    last = k;
+    if (k === 'slopes') seq.push({ type: 'slopes', count: rng.int(3, 5) });
+    else if (k === 'traverse' || k === 'canyon') { if (rng.chance(0.4)) dir = -dir; seq.push({ type: k, dx: dir * rng.int(30, 46) * 100 }); }
+    else if (k === 'routes') seq.push({ type: 'routes', n: rng.int(2, 3) });
+    else seq.push(vert.length ? vert[vi++ % vert.length] : 'pendulums');
+    if (qAt.includes(i + 1) && i < n - 1) seq.push('queue');
+  }
+  return seq;
+}
+export const WORLD_MAPS = [
+  { id: 'velky-svah', name: 'Velký svah', icon: '🛤', theme: null, len: 'XL', lg: 1, t: 205 },
+  ...W_MAPS.map(([id, name, theme, len, lg]) => ({ id, name, icon: THEMES[theme].icon, theme, len, lg: lg || null, t: LEN_INFO[len].t })),
+];
+export const mapById = (id) => WORLD_MAPS.find((m) => m.id === id) || null;
+const worldMenu = W_MAPS.map(([id, name, theme, len, lg]) => {
+  const th = THEMES[theme];
+  const m = { id, name: `${th.icon} ${name}`, theme, len, wide: true, flow: false, trackSeed: 'mapa:' + id,
+    desc: `${th.name} · ${LEN_INFO[len].name}${lg ? ` · napevno v kalendáři ${lg}. ligy` : ' · střídá se v ligách'}. ${th.desc}` };
+  m.sequence = mapSequence({ id, theme, len });
+  return m;
+});
+
 export const MAPS = [
   {
     id: 'velky-svah', name: '🛤 Velký svah', desc: 'Nová trať bez omezení šířky: start na dlouhé rovince s mlýnkem, vlnkami, kladivy a závorou, kamera jede i do stran, dlouhé přejezdy se dvěma trasami nad sebou (led / písek), kladiva a závory, mírné svahy s obloukovými otočkami a rozcestí – zkratka, vlnovka nebo serpentina. Výhybky se přehazují po kuličkách i samy.',
+    trackSeed: 'mapa:velky-svah', wide: true,
     sequence: [{ type: 'prologue', dx: 2700 }, 'slopes', { type: 'traverse', dx: 4600 }, { type: 'routes', n: 2 }, 'pendulums', 'queue', { type: 'traverse', dx: 4600 }, { type: 'slopes', count: 5 },
       'spinners', { type: 'routes', n: 3 }, { type: 'traverse', dx: -4600 }, 'queue', 'drum', 'slopes', { type: 'traverse', dx: -4600 }, { type: 'routes', n: 3 }], flow: false,
   },
+  ...worldMenu,
   ...themed,
   {
     id: 'cup', name: '🏆 Velká cena', desc: '18 různých překážek v 6 etapách. Mezi etapami fronty s různými pravidly startu.',

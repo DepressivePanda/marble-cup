@@ -180,6 +180,25 @@ Na dlouhých tratích se limit pro dojetí po vítězi prodlužuje (45 % vítěz
   led a písek mají pixelové krystalky, zrnka a duny.
 - **Hudba ve stylu C64 (SID):** pulzní vlny s vibratem, rychlá arpeggia akordů, oktávová basa, šumové bicí a „bitcrush".
 
+### v4 – 50 tratí světa, témata, férové dráhy a klidnější fyzika
+- **50 tratí** (Velký svah + 49 nových) ve 13 prostředích: 🏛 Starověký Řím, 🏺 Egypt, 🌴 Prales, 🏜 Poušť, 🌊 Vodní svět,
+  ⛏ Zlatý důl, 🌸 Japonská zahrada, 🏰 Středověký hrad, 🌌 Vesmír, 🍄 Kouzelný les, 🐚 Podmořská říše, 🌋 Dračí sopka, ❄ Ledové království.
+- Každá trať má **pevnou podobu** (stejná při každém závodě) a délku: sprint (~45 s), střední (~85 s), dlouhá (~2 min), maraton (~2,5 min).
+- **Ligy:** každá liga má 4 tratě napevno (jedou se každou sezónu ve stejných kolech), dalších 16 kol se střídá z 30 tratí.
+  Kvalifikace jezdí sprinty a střední tratě, mládež sprinty, poháry dlouhé tratě a finále maratony.
+- **Znalost trati:** kulička si pamatuje, kolikrát kterou trať jela (1× ≈ 25 %, 3× ≈ 50 %, 9× ≈ 75 %). Kdo trať zná, reaguje dřív
+  a líp (fyzika) a ve simulaci je o kus rychlejší – kuličky, které zůstanou v lize, mají na jejích tratích výhodu.
+- **Nové prvky na kolejích** podle prostředí: 🚪 lítačky (lehké klapky na čepu, kulička je odstrčí), ▣ vyskakovací kameny,
+  ≋ proud (akvadukt, řeka, dopravník – mírně postrkuje), ⚒ kladiva, ⚙ mlýnky, ⛔ závory. Názvy podle prostředí
+  (gladiátorský cep, kvádry pyramidy, kmen na liáně, kotva, krumpáč, padací mříž…).
+- **Skok přes propast:** horní dráha má mezery s můstkem – rychlé kuličky přeskočí, pomalé spadnou do písku pod ní.
+- **Férové přejezdy:** led je čistá rychlejší předjížděcí dráha (bez závor a dveří), písek pomalejší, rozdíl jen pár sekund.
+- **Závory** jsou zavřené kratší dobu a nikdy nesjedou na kuličku pod sebou – nikoho nezaseknou.
+- **Klidnější fyzika:** zásahy inteligence jsou jen zlomky gravitace (žádná trhnutí), skoky jsou malé (zhruba do poloviny
+  průměru kuličky) a méně časté, souboje jen lehké opření, skok přes pole na startu je kratší.
+- **Pixel art podle prostředí:** mramorové kvádry, pískovec, listí, duny, vlny, skála, šódži + pixelové motivy (sloupy,
+  pyramidy, palmy, kaktusy, ryby, krumpáče, torii, věže) a animované pozadí (prach, okvětní lístky, jiskry, lucerny).
+
 ## 🛠 Editor map
 Tlačítko **Editor map** v závodě (nebo `editor.html`):
 - trať skládáš ze sekcí (všech 15 překážek, ⏸ Fronta, nebo 🎲 Náhodná), které se při každém závodě vylosují znovu,

@@ -5,7 +5,7 @@
 import { makeRng } from './rng.js';
 import { SEASON_DAYS, YEAR_DAYS, makeMarble, current, ovr, potOvr, ageOf, gauss, clamp, shortName, tag, g, ATTRS } from './people.js';
 import { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight } from './nations.js';
-import { ALL, addFlow } from './maps.js';
+import { ALL, addFlow, MAPS, WORLD_MAPS, mapById, mapSequence } from './maps.js';
 import { THEMES, THEME_IDS } from './themes.js';
 
 export const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
@@ -90,6 +90,8 @@ const OBST_W = {
   blackhole: { luck: 1, stamina: 0.2 }, portals: { luck: 1, speed: 0.3 }, orbit: { technique: 0.5, luck: 0.6 }, crystals: { racecraft: 0.6, accel: 0.4 }, geysers: { technique: 0.4, luck: 0.7 },
   serpentine: { speed: 0.6, stamina: 0.3 }, tower: { speed: 0.4, technique: 0.3 }, tank: { stamina: 0.3 },
   wireRamp: { speed: 0.7, stamina: 0.3 }, saucers: { luck: 0.8, accel: 0.4 }, dropTargets: { racecraft: 0.6, accel: 0.5 },
+  prologue: { accel: 0.6, racecraft: 0.4 }, slopes: { speed: 0.6, technique: 0.4 }, traverse: { speed: 0.5, stamina: 0.4, racecraft: 0.2 },
+  canyon: { speed: 0.9, luck: 0.3 }, routes: { luck: 0.6, racecraft: 0.3 },
   rollers: { speed: 0.6, technique: 0.4 }, flippers: { luck: 1, racecraft: 0.3 }, fans: { technique: 0.5, luck: 0.5 }, magnet: { accel: 0.6, luck: 0.5 },
 };
 
@@ -369,6 +371,46 @@ export function makeTrack(rng, n = 6, venue = '', legs = 0, sig = null) {
 }
 export const seqKey = (it) => (typeof it === 'string' ? it : it.type);
 
+// ---------------------------------------------------------------- 50 tratí světa: kalendář a znalost tratí
+// Trať pro závod: pevná podoba podle mapy (kuličky se ji učí). queues = počet front (štafeta: předávky).
+export function mapTrack(id, venue = '', queues = null) {
+  const m = mapById(id) || WORLD_MAPS[0];
+  const seq = queues != null && m.theme ? mapSequence({ id: m.id, theme: m.theme, len: m.len }, queues) : MAPS.find((q) => q.id === m.id).sequence;
+  return { venue: `${m.icon} ${m.name}${venue ? ' · ' + venue : ''}`, theme: m.theme, seq, seed: 'mapa:' + m.id + (queues != null ? ':q' + queues : ''), map: m.id, t: m.t };
+}
+const mapsOf = (f) => WORLD_MAPS.filter(f).map((m) => m.id);
+// kalendář sezóny ligy k: tratě „napevno" (každou sezónu ve stejných kolech) + střídající se tratě
+function seasonCal(w, k) {
+  const C = (w.cur.cal ||= {});
+  if (C[k]) return C[k];
+  const rng = makeRng(`${w.seed}:cal:${w.cur.s}:${k}`);
+  const cal = new Array(ROUNDS).fill(null);
+  if (k === QUAL) {
+    // kvalifikace: kratší tratě (sprinty a střední), střídají se
+    const pool = rng.shuffle(mapsOf((m) => m.len === 'S' || m.len === 'M'));
+    for (let r = 0; r < ROUNDS; r++) cal[r] = pool[r % pool.length];
+  } else {
+    const fixed = mapsOf((m) => m.lg === k);
+    const at = [0, 6, 12, 18];
+    fixed.forEach((id, i) => { cal[at[i % at.length] + Math.floor(i / at.length)] = id; });
+    const pool = rng.shuffle(mapsOf((m) => !m.lg));
+    let pi = 0;
+    for (let r = 0; r < ROUNDS; r++) if (!cal[r]) cal[r] = pool[pi++ % pool.length];
+  }
+  return (C[k] = cal);
+}
+// znalost trati: kolikrát ji kulička už jela (1× ≈ 0,25, 3× ≈ 0,5, 9× ≈ 0,75)
+export const trackKnow = (m, id) => { const n = (id && m.tx?.[id]) || 0; return n / (n + 3); };
+function learnTrack(w, race) {
+  const id = race.track?.map;
+  if (!id) return;
+  for (const mid of race.entrants || []) {
+    const m = w.marbles[mid];
+    if (!m) continue;
+    (m.tx ||= {})[id] = (m.tx[id] || 0) + 1;
+  }
+}
+
 // ---------------------------------------------------------------- poháry (vyřazovací systém, z rozjížďky postupují 4)
 function makeEvent(w, tier, sx, base, field, start) {
   const n = field.length;
@@ -399,6 +441,11 @@ function createOly(w, rng) {
     makeEvent(w, 'OG', sx, base, field, dayInSeason(w.day));
   }
 }
+// pohár: každé kolo jiná trať (dlouhé), finále na maratonské trati – podle podpisu poháru
+function cupMap(w, ev, r, final, i) {
+  const rng = makeRng(`${w.seed}:cupmap:${ev.id}:${r}:${final ? 'F' : i}`);
+  return rng.pick(mapsOf((m) => (final ? m.len === 'XL' : m.len === 'L' || m.len === 'M')));
+}
 const roundLabel = (nh, r) => (nh <= 1 ? 'Finále' : nh === 2 ? 'Semifinále' : nh <= 4 ? 'Čtvrtfinále' : `${r + 1}. kolo`);
 export const evById = (w, id) => w.cur?.events.find((e) => e.id === id) || null;
 
@@ -423,7 +470,7 @@ export function planDay(w) {
         if (ents.length < 2) continue;
         const vk = `${rnd}:${k}`;
         const v = (w.cur.venues[vk] ||= pickCity(rng, (n) => hostWeight(n) ** (k === 1 ? 1 : 0.5)));
-        add({ comp: 'league', lg: k, sx, rnd, home: v.nat, title: `${lgName(k)}${sxs(sx)} · ${rnd + 1}. kolo`, entrants: ents, importance: LG[k].imp, track: makeTrack(rng, LG[k].len, v.city) });
+        add({ comp: 'league', lg: k, sx, rnd, home: v.nat, title: `${lgName(k)}${sxs(sx)} · ${rnd + 1}. kolo`, entrants: ents, importance: LG[k].imp, track: mapTrack(seasonCal(w, k)[rnd], v.city) });
       }
       // kvalifikace: skupiny aktuálního stupně (okres → kraj → republikové finále)
       ensureQual(w, rnd);
@@ -431,7 +478,7 @@ export function planDay(w) {
       q.g.forEach((_, gi) => {
         const h = qualGroup(w, sx, gi).map((m) => m.id);
         const nm = st === 3 ? `Republikové finále${sxs(sx)}` : `${S.name}${sxs(sx)} ${q.gn[gi]}`;
-        if (h.length >= 2) add({ comp: 'league', lg: QUAL, qst: st, qg: gi, sx, rnd, title: `${nm} · ${rnd - S.from + 1}. kolo`, entrants: h, importance: S.imp, track: makeTrack(rng, S.len, st === 3 ? 'Republikové finále' : q.gn[gi]) });
+        if (h.length >= 2) add({ comp: 'league', lg: QUAL, qst: st, qg: gi, sx, rnd, title: `${nm} · ${rnd - S.from + 1}. kolo`, entrants: h, importance: S.imp, track: mapTrack(seasonCal(w, QUAL)[(rnd + gi) % ROUNDS], st === 3 ? 'Republikové finále' : q.gn[gi]) });
       });
     }
   }
@@ -452,7 +499,7 @@ export function planDay(w) {
     heats.forEach((h, i) => add({
       comp: 'cup', ev: ev.id, tier: ev.tier, sx: ev.sx, round: r, home: ev.nat, final,
       title: `${lbl} · ${roundLabel(nh, r)}${nh > 1 ? ` · rozjížďka ${i + 1}` : ''}`, entrants: h,
-      importance: final ? T.imp : T.imp * 0.85, track: makeTrack(rng, final ? T.fin : T.len, ev.city, 0, ev.sig),
+      importance: final ? T.imp : T.imp * 0.85, track: mapTrack(cupMap(w, ev, r, final, i), ev.city),
     }));
   }
 
@@ -464,7 +511,7 @@ export function planDay(w) {
       const nh = Math.ceil(list.length / 8);
       const heats = Array.from({ length: nh }, () => []);
       list.forEach((id, i) => heats[i % nh].push(id));
-      heats.forEach((h, i) => { if (h.length >= 3) add({ comp: cat, sx, title: `${label} · rozjížďka ${i + 1}`, entrants: h, importance: 0.6, track: makeTrack(rng, 4, cat === 'kid' ? 'Dětské hřiště' : 'Akademie') }); });
+      heats.forEach((h, i) => { if (h.length >= 3) add({ comp: cat, sx, title: `${label} · rozjížďka ${i + 1}`, entrants: h, importance: 0.6, track: mapTrack(rng.pick(mapsOf((m) => m.len === 'S')), cat === 'kid' ? 'Dětské hřiště' : 'Akademie') }); });
     }
   }
   if (d === RELAY_DAY && yr(s) >= RELAY_FROM) {
@@ -481,7 +528,7 @@ export function planDay(w) {
     }
     teams.sort((a, b) => b.str - a.str);
     const field = teams.slice(0, RELAY_TEAMS).map(({ nat, legs }) => ({ nat, legs }));
-    if (field.length >= 2) add({ comp: 'relay', title: 'MS národů · Smíšená štafeta', teams: field, entrants: field.flatMap((t) => t.legs), importance: 1.6, track: makeTrack(rng, 8, 'MS národů', RELAY_LEGS) });
+    if (field.length >= 2) add({ comp: 'relay', title: 'MS národů · Smíšená štafeta', teams: field, entrants: field.flatMap((t) => t.legs), importance: 1.6, track: mapTrack(rng.pick(mapsOf((m) => m.len === 'L' && m.theme)), 'MS národů', RELAY_LEGS - 1) });
   }
   w.today = { day: w.day, races };
   return w.today;
@@ -516,6 +563,7 @@ export function simulateRace(w, race, rng) {
     sc += nerve + m.form;
     if (keys.includes(m.fav)) sc += 2.5;
     if (race.home && m.nat === race.home) sc += 1.2; // domácí publikum
+    sc += 4 * trackKnow(m, race.track.map); // zná trať – ví, kde brzdit a kde zrychlit
     for (const it of seq) {
       if (typeof it !== 'object') continue;
       if (it.type === 'sieve') sc += P.r * 2 < it.thr * 2 ? 3 : -1; // malé zkratkou, velké oklikou – ale s větší setrvačností
@@ -537,12 +585,12 @@ export function simulateRace(w, race, rng) {
       const legs = t.legs.map(scoreOf);
       return { id: t.nat, sc: legs.reduce((a, l) => a + l.sc, 0) / legs.length + gauss(rng) * 2, legs };
     }).sort((a, b) => b.sc - a.sc);
-    const base = 30 + keys.length * 8 + rng.range(-3, 3);
+    const base = (race.track.t || 30 + keys.length * 8) + rng.range(-3, 3);
     return { order: teams.map((t) => t.id), times: teams.map((t) => +(base + (teams[0].sc - t.sc) * 0.32).toFixed(2)) };
   }
   const scored = race.entrants.map(scoreOf);
   scored.sort((a, b) => b.sc - a.sc);
-  const base = 30 + keys.length * 8 + rng.range(-3, 3);
+  const base = (race.track.t || 30 + keys.length * 8) + rng.range(-3, 3);
   return { order: scored.map((s) => s.id), times: scored.map((s) => +(base + (scored[0].sc - s.sc) * 0.32).toFixed(2)), notes: Object.fromEntries(scored.filter((s) => s.note).map((s) => [s.id, s.note])) };
 }
 
@@ -575,6 +623,7 @@ export function runDay(w, live = {}) {
     if (race.comp === 'league') { applyLeague(w, race, res, !!live[race.id]); lgRound = true; continue; }
     applyJunior(w, race, res, !!live[race.id]);
   }
+  for (const race of today.races) learnTrack(w, race);
   if (lgRound) updateRanks(w, true);
   if (d === SEASON_DAYS) endSeason(w, rng);
 
@@ -1067,13 +1116,13 @@ export async function deleteWorld() {
 }
 
 // štafetový tým → účastník fyzikálního závodu (úseky se střídají ve frontách)
-export function toRelayRacer(w, team) {
-  const legs = team.legs.map((id) => toRacer(w, w.marbles[id]));
+export function toRelayRacer(w, team, mapId = null) {
+  const legs = team.legs.map((id) => toRacer(w, w.marbles[id], mapId));
   return { id: 'N' + team.nat, wid: team.nat, name: natName(team.nat), short: team.nat, color: legs[0].color, nat: team.nat, legs };
 }
 
 // kulička → účastník fyzikálního závodu
-export function toRacer(w, m) {
+export function toRacer(w, m, mapId = null) {
   const c = current(m, w.day);
   return {
     id: 'M' + m.id, wid: m.id, name: shortName(m), short: tag(m), color: `hsl(${m.look.h},${m.look.s}%,${m.look.l}%)`, look: m.look,
@@ -1083,5 +1132,6 @@ export function toRacer(w, m) {
     risk: m.trait === 'rocket' || m.trait === 'showman' ? 0.45 : m.trait === 'calm' ? 0.05 : m.trait === 'nervous' ? 0.3 : 0.15,
     // zkušenost: odjeté závody (i žákovské) – zkušená kulička méně často ulije start nebo skok
     exp: Math.min(1, ((m.career?.races || 0) + 0.5 * (m.junior?.races || 0)) / 60 + (m.trait === 'rocket' ? 0.15 : 0)),
+    tk: trackKnow(m, mapId), // znalost této trati
   };
 }
