@@ -199,20 +199,23 @@ Na dlouhých tratích se limit pro dojetí po vítězi prodlužuje (45 % vítěz
 - **Pixel art podle prostředí:** mramorové kvádry, pískovec, listí, duny, vlny, skála, šódži + pixelové motivy (sloupy,
   pyramidy, palmy, kaktusy, ryby, krumpáče, torii, věže) a animované pozadí (prach, okvětní lístky, jiskry, lucerny).
 
-## 🧩 Editor tratí (dílky)
-Tlačítko **Editor map** v závodě (nebo `editor.html`) – trať se skládá jako stavebnice:
-- **Start** je jeden pro všechny mapy: šikmý rošt libovolné délky, sklon, mezera mezi řadami a místo, kde začíná první díl.
-- **Díly ze šablon** (Svah, Otočka, Vlnovka, Skok, Dvě dráhy, Šachta s kolíky, Prázdný díl) se vkládají za vybraný díl
-  a **přesně navazují** – konec jednoho dílu je začátek dalšího (červený kosočtverec). Díly jdou posouvat, kopírovat a zrcadlit.
-- **Každý detail jde upravit:** body kolejí (táhnutím, dvojklik = nový bod, čísly v panelu), povrch (kámen, tráva, led, písek,
-  dřevo, strop), tloušťka, dráha A/B pro pořadí, i parametry všech překážek (kladivo, mlýnek, závora, lítačky, vyskakovací
-  kameny, proud, odrážeč, kolík, vrtule, výhybka, popisek). Nové koleje se dají i nakreslit.
-- **Vzhled:** pixelartová tráva s květinami, led se sněhem a rampouchy, písek, dřevěná prkna. Spoje dílů zakryje trs trávy,
-  z kolejí visí liány (hustota = „zarostlost"). Navazující koleje stejného povrchu se vykreslí jako jeden plynulý kus.
-- **▶ Pustit kuličky** spustí zkušební jízdu přímo v editoru (1–16 kuliček), **⚙ Pohyb** rozhýbe překážky.
-- **Trať světa:** mapa může nahradit kteroukoli z 50 tratí ve Světě kuliček (ligy ji pak jezdí místo vygenerované).
-- Mapy se ukládají v prohlížeči. **⬇ Mapa / ⬇ Start** je stáhne jako `.json` – soubory dej do složky `maps/`
-  (start jako `maps/start.json`), spusť `python build.py` a budou součástí hry pro všechny.
+## 🧩 Stavebnice tratí (editor dílků)
+Tlačítko **Editor map** v závodě (nebo `editor.html`):
+- **Vlevo nabídka dílků s náhledy.** Klik = dílek se připojí na konec trati (nebo za vybraný dílek), nebo ho **přetáhni**
+  na trať – vloží se do nejbližšího spoje. Dílky na sebe vždy přesně navazují.
+- **Dráhy:** Rovinka, Vlnky, Svah, Otočka, Schody, Skok, Rozdvojení (led / písek), Šachta s kolíky, Prázdný díl.
+- **Nahoru:** **Výtah** (kabina se semaforem u vstupu naloží kuličky, vyveze je a nahoře vyklopí), **Tuba** (skleněná
+  trubka se sáním), **Katapult** (pružina vystřelí kuličku obloukem na vyšší kolej).
+- **Překážky** (přetáhni na kolej nebo klikni = na vybraný dílek): dveře, semafor, závora, lítačky, výhybka, blok,
+  vyskakovací kameny, kladivo, mlýnek, odrážeč, kolík, vrtule, proud, popisek.
+- **Oranžové kolečko ⤢** na konci vybraného dílku se táhne myší (délka, sklon, výška výtahu…), vpravo jsou posuvníky
+  všech parametrů a povrch (tráva, kámen, led, písek, dřevo). **✎ Upravit tvar** ukáže body kolejí.
+- **Start** (klik na rošt s kuličkami) je společný pro všechny tratě: modrý úchyt = délka roštu, zelený = kde začíná první dílek.
+- Dole je pásek s pořadím dílků, **▶ Pustit kuličky** = zkušební jízda (1–16 kuliček), Ctrl+Z vrací zpět.
+- **Vzhled:** kreslená krajina – hroudy hlíny/skály s travnatým lemem, led se sněhem a rampouchy, písek, dřevo, liány,
+  keříky na spojích, obloha s mraky a kopci v paralaxe a voda dole (i v závodě).
+- **☰ menu:** nastavení trati (prostředí, zarostlost, nahrazení trati ve Světě kuliček), kopie, uložení do souboru
+  (`maps/*.json`, start jako `maps/start.json`, pak `python build.py`), načtení, smazání.
 
 ## 🛠 Starý editor sekcí
 `editor-sekce.html` – původní editor svislých tratí ze sekcí:

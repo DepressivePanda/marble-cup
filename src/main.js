@@ -59,7 +59,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const sharedId = importFromHash(); // mapa ze sdíleného odkazu
 const customMaps = loadCustomMaps();
 // tratě z editoru dílů: start + díly (pevná podoba – trackSeed nezávislý na seedu závodu)
-const pieceMaps = loadPieceMaps().map((m) => ({ id: m.id, name: m.name, desc: m.desc || 'Trať z editoru dílů.', theme: m.theme || undefined, sequence: pieceSequence(m), trackSeed: 'dil:' + m.id, pieces: true, wide: true }));
+const pieceMaps = loadPieceMaps().map((m) => ({ id: m.id, name: m.name, desc: m.desc || 'Trať z editoru dílů.', theme: m.theme || undefined, sequence: pieceSequence(m), trackSeed: 'dil:' + m.id, pieces: true, wide: true, flow: false }));
 const allMaps = () => MAPS.concat(customMaps, pieceMaps);
 
 function fillMapSelect() {

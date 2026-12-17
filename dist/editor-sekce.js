@@ -282,6 +282,10 @@ class Builder {
     this.paths = [];        // osy tras v sekci (pořadí podle ujeté dráhy, ne jen podle výšky)
     this.live = { bodies: [] }; // kuličky (doplní závod) – závory na ně nesjedou
     this.currents = [];     // proudy na kolejích (akvadukt, řeka, dopravník) – postrkují kuličky po směru
+    this.lifts = [];        // výtahy z editoru dílů (kabina, semafor, šachta)
+    this.ptubes = [];       // sací tuby z editoru dílů (osa = střed kuličky)
+    this.launchers = [];    // katapulty z editoru dílů
+    this.semas = [];        // semafory / dveře (stav pro vykreslení)
   }
 
   add(body, kind) {
@@ -1991,6 +1995,106 @@ function polyYAt(pts, x) {
   }
   return null;
 }
+// závora, která sjede shora na kolej (zavřeno shut s z periody P); vrací stav pro semafor (cur: −up = nahoře/otevřeno, 0 = dole)
+function railGate(b, rng, gx, yRail, h, P, shut, phase = null) {
+  const ySurf = yRail, y0 = ySurf - 9 - h / 2 - 6;
+  const bar = Bodies.rectangle(gx, y0, 12, h, { isStatic: true, chamfer: { radius: 5 }, restitution: 0 });
+  b.add(bar, 'semabar');
+  const off = phase == null ? rng.range(0, P) : phase * P, up = h + 10;
+  const st = { cur: -up, up, want: 0 };
+  const k = { body: bar, update: (t) => {
+    st.want = 1 - timedOpen(t, P, Math.min(shut, P * 0.8), off, 0.3);
+    const target = -up * (1 - st.want);
+    if (target > st.cur) {
+      const bottom = y0 + st.cur + h / 2;
+      const blocked = b.live.bodies.some((m) => Math.abs(m.position.x - gx) < m.circleRadius + 12 && m.position.y > bottom - 4 && m.position.y < ySurf + 4);
+      if (!blocked) st.cur = Math.min(target, st.cur + 4);
+    } else st.cur = target;
+    Body.setPosition(bar, { x: gx, y: y0 + st.cur }, true);
+  } };
+  k.update(0);
+  b.kinematic.push(k);
+  return st;
+}
+// výtah: q = střed šachty na úrovni konce přívodní koleje; kabina se šikmou podlahou (k výjezdu), semafor u vstupu
+function pieceLift(b, xc, yE, e) {
+  const d = e.d || 1, W = e.W, H = e.H, X = (u) => xc + d * u; // u > 0 = strana výjezdu
+  const sl = 0.08, ySurfL = yE - 6;                            // horní plocha kabiny u vstupu (dole)
+  const yFloor = ySurfL + W * sl + 46, yTopR = ySurfL + W * sl - H, yCeil = ySurfL - H - 84;
+  // stěny šachty
+  b.line(X(-W / 2 - 7), yE - 9 - 64, X(-W / 2 - 7), yCeil, 14, 'wall', { noFillet: true });
+  b.line(X(W / 2 + 7), yFloor, X(W / 2 + 7), yTopR + 13, 14, 'wall', { noFillet: true });
+  b.line(X(W / 2 + 7), yTopR - 9 - 62, X(W / 2 + 7), yCeil, 14, 'wall', { noFillet: true });
+  b.line(X(-W / 2 - 7), yCeil, X(W / 2 + 7), yCeil, 14, 'wall', { noFillet: true });
+  b.line(X(-W / 2 - 7), yFloor, X(W / 2 + 7), yFloor, 14, 'wall', { noFillet: true });
+  // kabina: výklopná – otáčí se kolem horního rohu na straně výjezdu (ten zůstává v rovině s výjezdovou kolejí)
+  const a0 = Math.atan(sl), aDump = 0.36, ex0 = X(W / 2 - 2), ey0 = ySurfL + W * sl;
+  const cab = Bodies.rectangle(xc, ySurfL + (W * sl) / 2 + 7, W - 4, 14, { isStatic: true, angle: d * a0, chamfer: { radius: 5 }, restitution: 0.05, friction: 0 });
+  b.add(cab, 'liftcab');
+  const st = { s: 'load', t0: 0, off: 0, ang: a0, last: null, closed: false, W, H, sl, d, xc, yE, ySurfL, yCeil, yFloor };
+  cab.lift = st;
+  const place = () => {
+    const a = d * st.ang, c = Math.cos(a), sn = Math.sin(a), lx = -d * (W - 4) / 2, ly = 7;
+    Body.setAngle(cab, a, true);
+    Body.setPosition(cab, { x: ex0 + lx * c - ly * sn, y: ey0 - st.off + lx * sn + ly * c }, true);
+  };
+  const onCab = () => b.live.bodies.some((m) => Math.abs(m.position.x - xc) < W / 2 + 4 && m.position.y < cab.position.y && m.position.y > cab.position.y - 70);
+  b.kinematic.push({ body: cab, update: (t) => {
+    if (st.last == null || t < st.last - 0.001) { st.s = 'load'; st.t0 = t; st.off = 0; st.ang = a0; }
+    const dt = st.last == null ? 0 : Math.max(0, t - st.last);
+    st.last = t;
+    if (st.s === 'load') { if (t - st.t0 > e.load && st.closed) st.s = 'up'; }
+    else if (st.s === 'up') { st.off += e.spd * dt; if (st.off >= H) { st.off = H; st.s = 'top'; st.t0 = t; } }
+    else if (st.s === 'top') { if ((t - st.t0 > 1.2 && !onCab()) || t - st.t0 > 6) { st.s = 'down'; st.t0 = t; } }
+    else { st.off -= e.spd * 1.4 * dt; if (st.off <= 0) { st.off = 0; st.s = 'load'; st.t0 = t; } }
+    const want = st.s === 'top' && t - st.t0 > 0.15 ? aDump : a0;
+    st.ang += Math.max(-dt * 1.2, Math.min(dt * 1.2, want - st.ang));
+    place();
+    // kulička pod kabinou (propadla, když kabina nebyla dole) → posadit ji na kabinu
+    if (st.s === 'down' || st.s === 'load') {
+      for (const m of b.live.bodies) {
+        const p = m.position;
+        if (Math.abs(p.x - xc) < W / 2 && p.y > cab.position.y + 6 && p.y < yFloor) Body.setPosition(m, { x: p.x, y: cab.position.y - 9 - m.circleRadius - 2 });
+      }
+    }
+  } });
+  // vstupní závora se semaforem: otevřeno jen při nakládání
+  const gx = X(-W / 2 - 30), h = 58, y0 = yE - 9 - h / 2 - 6, up = h + 10;
+  const bar = Bodies.rectangle(gx, y0, 12, h, { isStatic: true, chamfer: { radius: 5 }, restitution: 0 });
+  b.add(bar, 'semabar');
+  const gs = { cur: 0, up, want: 1 };
+  b.kinematic.push({ body: bar, update: (t) => {
+    const open = st.s === 'load' && t - st.t0 < e.load - 0.35;
+    gs.want = open ? 0 : 1;
+    const target = open ? -up : 0;
+    if (target > gs.cur) {
+      const bottom = y0 + gs.cur + h / 2;
+      const blocked = b.live.bodies.some((m) => Math.abs(m.position.x - gx) < m.circleRadius + 12 && m.position.y > bottom - 4 && m.position.y < yE + 4);
+      if (!blocked) gs.cur = Math.min(target, gs.cur + 4);
+    } else gs.cur = Math.max(target, gs.cur - 4);
+    st.closed = gs.cur >= -0.5;
+    Body.setPosition(bar, { x: gx, y: y0 + gs.cur }, true);
+  } });
+  b.semas.push({ x: X(-W / 2 - 58), y: yE - 9, st: gs, d });
+  const x0 = Math.min(X(-W / 2 - 200), X(W / 2 + 30)), x1 = Math.max(X(-W / 2 - 200), X(W / 2 + 30));
+  b.lifts.push({ x0, x1, y0: yCeil, y1: yFloor, st, cab });
+  return { x0, x1, y0: yCeil - 30, y1: yFloor + 20 };
+}
+// sací tuba: skleněné stěny podél osy (střed kuličky); v závodě kuličku táhne po ose
+function pieceTube(b, pts, spd) {
+  const off = (sgn, dist) => pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)];
+    const l = Math.hypot(c.x - a.x, c.y - a.y) || 1, nx = -(c.y - a.y) / l, ny = (c.x - a.x) / l;
+    return { x: p.x + nx * dist * sgn, y: p.y + ny * dist * sgn };
+  });
+  for (const sg of [-1, 1]) {
+    const wp = off(sg, 37);
+    for (let i = 1; i < wp.length; i++) { const bd = b.line(wp[i - 1].x, wp[i - 1].y, wp[i].x, wp[i].y, 10, 'tubewall', { noFillet: true }); bd.hide = true; }
+  }
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  b.ptubes.push({ pts, cum, len: cum[cum.length - 1], spd });
+}
 function piece(b, rng, p) {
   const ox = b.portX, oy = b.portY;
   const W = (q) => ({ x: ox + q[0], y: oy + q[1] });
@@ -2000,6 +2104,13 @@ function piece(b, rng, p) {
   const pathA = [{ x: ox, y: oy - OFF }], pathB = [{ x: ox, y: oy - OFF }];
   let lanes = false;
   for (const e of p.els) {
+    if (e.t === 'path' || e.t === 'tube') {
+      // osa trasy (střed kuličky) – výtah, tuba, oblouk katapultu
+      const pts = e.pts.map(W);
+      pts.forEach((q) => grow(q.x, q.y));
+      pathA.push(...pts); pathB.push(...pts);
+      continue;
+    }
     if (e.t !== 'rail') continue;
     const pts = e.pts.map(W);
     pts.forEach((q) => grow(q.x, q.y));
@@ -2028,7 +2139,8 @@ function piece(b, rng, p) {
     return best && bd < 260 ? best : null;
   };
   for (const e of p.els) {
-    if (e.t === 'rail') continue;
+    if (e.t === 'rail' || e.t === 'path') continue;
+    if (e.t === 'tube') { pieceTube(b, e.pts.map(W), e.spd); continue; }
     const q = W([e.x, e.y]);
     grow(q.x, q.y);
     const r = railAt(q.x, q.y);
@@ -2120,6 +2232,46 @@ function piece(b, rng, p) {
       case 'spinner': addSpinner(b, rng, q.x, q.y, e.r, !!e.cross, e.spd); grow(q.x - e.r, q.y - e.r); grow(q.x + e.r, q.y + e.r); break;
       case 'switch': hingeFlap(b, q.x, q.y, e.len, e.d, [e.d * e.a0, e.d * e.a1]); grow(q.x + e.d * e.len, q.y + e.len); break;
       case 'text': b.text(e.text, q.x, q.y, e.color); break;
+      case 'lift': { const g = pieceLift(b, q.x, q.y, e); grow(g.x0, g.y0); grow(g.x1, g.y1); break; }
+      case 'launch': {
+        b.launchers.push({ x: q.x, y: q.y, tx: q.x + e.tx, ty: q.y + e.ty, apex: e.apex, d: e.d || 1, x0: Math.min(q.x - 50 * (e.d || 1), q.x + 112 * (e.d || 1)), x1: Math.max(q.x - 50 * (e.d || 1), q.x + 112 * (e.d || 1)), fireT: -9 });
+        grow(q.x, q.y - 80);
+        break;
+      }
+      case 'door': {
+        // dveře na pantu nahoře: zavřené visí svisle, v intervalech se vyklopí po směru jízdy
+        const ySurf = yAt(q.x) - 9, h = e.h, hy = ySurf - h - 4;
+        const body = Bodies.rectangle(q.x, hy + h / 2, 14, h, { isStatic: true, chamfer: { radius: 6 }, restitution: 0.05, friction: 0 });
+        b.add(body, 'pdoor');
+        const P = e.per, off = rng.range(0, P), st = { a: 0 };
+        body.door = { hx: q.x, hy, h, d, st };
+        b.kinematic.push({ body, update: (t) => {
+          const target = -d * 1.45 * timedOpen(t, P, Math.min(e.open, P * 0.7), off, 0.35);
+          const closing = Math.abs(target) < Math.abs(st.a);
+          // nezavírat na kuličku pod dveřmi
+          const blocked = closing && b.live.bodies.some((m) => Math.abs(m.position.x - q.x) < m.circleRadius + h * Math.abs(Math.sin(st.a)) + 10 && m.position.y > hy && m.position.y < ySurf + 4);
+          if (!blocked) st.a += Math.max(-0.05, Math.min(0.05, target - st.a));
+          const c = Math.cos(st.a), sn = Math.sin(st.a);
+          Body.setAngle(body, st.a, true);
+          Body.setPosition(body, { x: q.x - sn * h / 2, y: hy + c * h / 2 }, true);
+        } });
+        b.circle(q.x, hy, 8, 'hub');
+        b.line(q.x - 70, hy - 8, q.x + 70, hy - 8, 12, 'wall', { noFillet: true });
+        grow(q.x, hy - 30);
+        break;
+      }
+      case 'sema': {
+        const ySurf = yAt(q.x), g = railGate(b, rng, q.x, ySurf, 92, e.per, Math.max(0.3, e.per - e.green), 0.6);
+        b.semas.push({ x: q.x - d * 46, y: ySurf - 9, st: g, d });
+        b.line(q.x - 80, ySurf - 9 - 120, q.x + 80, ySurf - 9 - 120, 12, 'wall', { noFillet: true });
+        grow(q.x, ySurf - 220);
+        break;
+      }
+      case 'block': {
+        const top = yAt(q.x) - 9, sl = (yAt(q.x + 2) - yAt(q.x - 2)) / 4;
+        b.add(Bodies.rectangle(q.x, top + 9 - e.h / 2 + 2, e.w, e.h + 18, { isStatic: true, chamfer: { radius: Math.min(e.h, e.w / 2) * 0.7 }, angle: Math.atan(sl), restitution: 0.15, friction: 0 }), 'pblock');
+        break;
+      }
       default: break;
     }
   }
@@ -2292,12 +2444,12 @@ function courseY(track, x, y) {
         const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
         const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
         const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
-        if (d < best) { best = d; res = s.y0 + ((P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len) * (s.y1 - s.y0); }
+        if (d < best) { best = d; const f = (P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len; res = s.v0 != null ? s.v0 + f * (s.v1 - s.v0) : s.y0 + f * (s.y1 - s.y0); }
       }
     }
     if (!s.wy) break; // staré tratě: úseky se nepřekrývají
   }
-  return best < 110 ? res : y;
+  return best < 110 ? res : track.pieceMode ? NaN : y;
 }
 // směr trasy v místě kuličky (tečna nejbližší osy trasy) – pro „inteligenci" kuliček; null mimo trasy
 function courseDir(track, x, y) {
@@ -2413,8 +2565,12 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
   // dílková mapa: cíl pod koncem posledního dílu; navazující kolejnice stejného povrchu = jeden plynulý kus
   if (st) {
     b.ox = Math.round(b.portX - WORLD_W / 2); setWin(b.ox);
-    b.y += 60;
+    b.y = b.portY + 60;
     mergeRails(b);
+    // virtuální postup (díly mohou vést i nahoru – výtah, tuba): každý díl = úsek délky své trasy
+    let v = gridInfo.exitY;
+    for (const s of b.sections) { const L = s.paths ? s.paths[0].len : 200; s.v0 = v; s.v1 = v + L; v = s.v1; }
+    b.vEnd = v + 400;
   }
   // cílový trychtýř
   const y0 = b.y;
@@ -2445,13 +2601,15 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
 
   // tajné prvky na rampách: tajná chodba (propadne na další frontu), past (zdržení), zrychlovač
   const zones = st ? [] : placeZones(b, rng, finishY, y0, top);
+  const topAll = st ? Math.min(top, ...wins.map((w) => w.y0)) - 200 : top;
 
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
-    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
+    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top: topAll, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
     wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
     saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop, rails: b.rails, joints: b.joints || [], wins, xMin, xMax, finishX0: b.ox, finishX1: b.ox + WORLD_W, live: b.live, currents: b.currents,
+    pieceMode: !!st, vEnd: b.vEnd, lifts: b.lifts, ptubes: b.ptubes, launchers: b.launchers, semas: b.semas,
   };
 }
 
@@ -3415,12 +3573,544 @@ function flagDataUrl(team) {
 return { TEAMS, drawFlag, makeMarbleTexture, flagDataUrl };
 })();
 
+__m['cartoon'] = (function () {
+// Kreslená grafika dílkových map: kolejnice jako kusy krajiny (hlína, skála, písek, led, dřevo) s travnatým lemem,
+// sněhem a rampouchy, obloha s kopci v paralaxe, voda dole a stroje (výtah, tuba, katapult, semafor, dveře).
+// Všechno závisí jen na poloze ve světě – dlaždice na sebe navazují a při překreslení se nic nehýbe.
+const TAU = Math.PI * 2;
+const hash = (x, y) => { let h = (Math.round(x) * 374761393 + Math.round(y) * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+// hladký šum 1D (hodnotový) – pro hrbolatý spodek hroudy
+function noise1(x, seed = 0) {
+  const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f);
+  return hash(i, seed) * (1 - u) + hash(i + 1, seed) * u;
+}
+
+// ---------------------------------------------------------------- textury
+const TEX = new Map();
+function makeTex(kind) {
+  const N = 256, c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d');
+  const P = {
+    soil: { base: '#7b4a25', blobs: ['#8e5a2e', '#6a3d1d', '#94603a', '#5c341a'], peb: ['#b59a7e', '#8d7a68', '#d1b48f'], roots: '#4a2a12' },
+    rock: { base: '#6f6c78', blobs: ['#7d7a87', '#5f5c68', '#888596', '#56535e'], peb: ['#9a97a5', '#4a4852', '#b3b0bd'], roots: '#45434c' },
+    sand: { base: '#c99a52', blobs: ['#d6aa62', '#b8873f', '#e0b872', '#a97a36'], peb: ['#f0d49a', '#9a6e32', '#fff0c8'], roots: null },
+    ice: { base: '#6fb8de', blobs: ['#86c8ea', '#5aa6d0', '#a3dcf5', '#4e98c4'], peb: ['#e8f8ff', '#bfe8fa', '#ffffff'], roots: null },
+    wall: { base: '#4d4a57', blobs: ['#5a5765', '#423f4b', '#625f6e', '#3a3842'], peb: ['#76737f', '#34323b', '#8a8794'], roots: '#2e2c34' },
+  }[kind] || null;
+  g.fillStyle = P.base; g.fillRect(0, 0, N, N);
+  let h = kind.length * 977;
+  const rnd = () => { h = (h * 1664525 + 1013904223) >>> 0; return h / 4294967296; };
+  const wrap = (fn) => { for (const dx of [-N, 0, N]) for (const dy of [-N, 0, N]) { g.save(); g.translate(dx, dy); fn(); g.restore(); } };
+  for (let i = 0; i < 70; i++) {
+    const x = rnd() * N, y = rnd() * N, r = 10 + rnd() * 34, col = P.blobs[Math.floor(rnd() * 4)];
+    wrap(() => {
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      gr.addColorStop(0, col); gr.addColorStop(1, col + '00');
+      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+    });
+  }
+  if (P.roots) {
+    g.strokeStyle = P.roots; g.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      let x = rnd() * N, y = rnd() * N, a = rnd() * TAU;
+      g.lineWidth = 1 + rnd() * 1.6;
+      wrap(() => { g.beginPath(); g.moveTo(x, y); let xx = x, yy = y, aa = a; for (let k = 0; k < 6; k++) { aa += (rnd() - 0.5) * 1.2; xx += Math.cos(aa) * 7; yy += Math.sin(aa) * 7; g.lineTo(xx, yy); } g.stroke(); });
+    }
+  }
+  for (let i = 0; i < (kind === 'sand' ? 260 : 46); i++) {
+    const x = rnd() * N, y = rnd() * N, r = kind === 'sand' ? 0.8 + rnd() * 1.4 : 2 + rnd() * 5.5, col = P.peb[Math.floor(rnd() * 3)], ang = rnd() * TAU;
+    wrap(() => {
+      g.fillStyle = col; g.beginPath(); g.ellipse(x, y, r, r * 0.72, ang, 0, TAU); g.fill();
+      if (kind !== 'sand' && r > 3) {
+        g.fillStyle = 'rgba(255,255,255,0.35)'; g.beginPath(); g.ellipse(x - r * 0.3, y - r * 0.3, r * 0.4, r * 0.25, ang, 0, TAU); g.fill();
+        g.strokeStyle = 'rgba(0,0,0,0.35)'; g.lineWidth = 1; g.beginPath(); g.ellipse(x, y, r, r * 0.72, ang, 0, TAU); g.stroke();
+      }
+    });
+  }
+  if (kind === 'ice') {
+    g.strokeStyle = 'rgba(255,255,255,0.35)'; g.lineWidth = 2;
+    for (let i = 0; i < 18; i++) { const x = rnd() * N, y = rnd() * N, l = 10 + rnd() * 30; wrap(() => { g.beginPath(); g.moveTo(x, y); g.lineTo(x + l, y - l * 0.6); g.stroke(); }); }
+  }
+  return c;
+}
+function pattern(ctx, kind) {
+  if (!TEX.has(kind)) TEX.set(kind, makeTex(kind));
+  return ctx.createPattern(TEX.get(kind), 'repeat');
+}
+
+// ---------------------------------------------------------------- materiály kolejí
+const MAT = {
+  grass: { tex: 'soil', depth: 30, lump: 16, edge: '#2b170a', cap: 'grass' },
+  ramp: { tex: 'rock', depth: 24, lump: 12, edge: '#26242c', cap: 'moss' },
+  sand: { tex: 'sand', depth: 26, lump: 12, edge: '#5a3d14', cap: 'sand' },
+  ice: { tex: 'ice', depth: 22, lump: 10, edge: '#1d4f72', cap: 'snow' },
+  wood: { tex: null, depth: 4, lump: 0, edge: '#3a220e', cap: 'wood' },
+  wall: { tex: 'wall', depth: 10, lump: 8, edge: '#1c1b22', cap: null },
+};
+const isCartoonRail = (rl) => !!rl.pc;
+// rovné těleso (rošt, trychtýř cíle, stěny startu) jako kus krajiny
+const AS_RAIL = { ramp: 'ramp', wall: 'wall', grid: 'wood', ice: 'ice', sand: 'sand' };
+function bodyAsRail(b) {
+  if (b.len == null || !AS_RAIL[b.kind] || b.hide) return null;
+  const c = Math.cos(b.angle), s = Math.sin(b.angle), h = b.len / 2, p = b.position;
+  return { pts: [{ x: p.x - c * h, y: p.y - s * h }, { x: p.x + c * h, y: p.y + s * h }], t: b.th * 2, kind: AS_RAIL[b.kind], pc: true, over: 0.3 };
+}
+
+// vzorky podél polyline: bod, normála „nahoru" (pro svislé kusy do strany), vzdálenost
+function samples(pts, step) {
+  const out = [];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i], len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (len < 0.5) continue;
+    const tx = (b.x - a.x) / len, ty = (b.y - a.y) / len;
+    let nx = ty, ny = -tx;
+    if (ny > 0.05 || (Math.abs(ny) <= 0.05 && nx > 0)) { nx = -nx; ny = -ny; }
+    const n = Math.max(1, Math.ceil(len / step));
+    for (let k = i === 1 ? 0 : 1; k <= n; k++) {
+      const u = k / n;
+      out.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, nx, ny, tx, ty, s: acc + len * u });
+    }
+    acc += len;
+  }
+  // hladší normály ve zlomech
+  for (let i = 1; i < out.length - 1; i++) {
+    const p = out[i], q = out[i - 1], r = out[i + 1];
+    let nx = q.nx + 2 * p.nx + r.nx, ny = q.ny + 2 * p.ny + r.ny; const l = Math.hypot(nx, ny) || 1;
+    p.snx = nx / l; p.sny = ny / l;
+  }
+  for (const p of out) if (p.snx == null) { p.snx = p.nx; p.sny = p.ny; }
+  return out;
+}
+
+// hrouda krajiny pod kolejnicí – vrch přesně na fyzikální ploše, spodek hrbolatý
+function drawTerrainRail(ctx, rail, opt = {}) {
+  const M = MAT[rail.kind] || MAT.ramp, t = rail.t, half = t / 2;
+  const S = samples(rail.pts, 8);
+  if (S.length < 2) return;
+  const top = S.map((p) => ({ x: p.x + p.snx * half, y: p.y + p.sny * half }));
+  const bot = S.map((p) => {
+    const ends = Math.min(1, Math.min(p.s, S[S.length - 1].s - p.s) / 26);
+    const d = half + (M.depth + M.lump * (noise1((p.x + p.y * 0.37) / 34, 3) - 0.35)) * (0.35 + 0.65 * ends);
+    return { x: p.x - p.snx * d, y: p.y - p.sny * d };
+  });
+  const shape = () => {
+    ctx.beginPath();
+    ctx.moveTo(top[0].x, top[0].y);
+    for (const q of top) ctx.lineTo(q.x, q.y);
+    const e = S[S.length - 1];
+    ctx.quadraticCurveTo(e.x + e.tx * (half + 6), e.y + e.ty * (half + 6), bot[bot.length - 1].x, bot[bot.length - 1].y);
+    for (let i = bot.length - 1; i >= 0; i--) ctx.lineTo(bot[i].x, bot[i].y);
+    const s0 = S[0];
+    ctx.quadraticCurveTo(s0.x - s0.tx * (half + 6), s0.y - s0.ty * (half + 6), top[0].x, top[0].y);
+    ctx.closePath();
+  };
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  // stín na pozadí
+  if (!opt.noShadow) { ctx.save(); ctx.translate(7, 12); shape(); ctx.fillStyle = 'rgba(0,0,0,0.22)'; ctx.fill(); ctx.restore(); }
+  // výplň
+  shape();
+  if (M.tex) ctx.fillStyle = pattern(ctx, M.tex);
+  else ctx.fillStyle = '#9a6a3a';
+  ctx.fill();
+  // stínování: tmavší spodek, světlejší vrch
+  ctx.save(); shape(); ctx.clip();
+  ctx.strokeStyle = 'rgba(0,0,0,0.28)'; ctx.lineWidth = 16;
+  ctx.beginPath(); bot.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 10;
+  ctx.beginPath(); top.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y + 6) : ctx.moveTo(q.x, q.y + 6))); ctx.stroke();
+  if (M.cap === 'wood') {
+    // prkna podél koleje: spáry a hřebíky
+    ctx.strokeStyle = 'rgba(60,32,10,0.9)'; ctx.lineWidth = 2;
+    let last = -99;
+    for (const p of S) {
+      if (p.s - last < 34) continue;
+      last = p.s;
+      ctx.beginPath(); ctx.moveTo(p.x + p.snx * half, p.y + p.sny * half); ctx.lineTo(p.x - p.snx * (half + 4), p.y - p.sny * (half + 4)); ctx.stroke();
+      ctx.fillStyle = '#d9d2c4';
+      for (const k of [0.45, -0.45]) { ctx.beginPath(); ctx.arc(p.x + p.tx * 8 + p.snx * half * k, p.y + p.ty * 8 + p.sny * half * k, 1.8, 0, TAU); ctx.fill(); }
+    }
+    ctx.strokeStyle = 'rgba(255,220,170,0.25)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); S.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.stroke();
+  }
+  ctx.restore();
+  // obrys
+  shape(); ctx.strokeStyle = M.edge; ctx.lineWidth = 3; ctx.stroke();
+  // lem nahoře
+  if (M.cap) capEdge(ctx, S, top, bot, M.cap, half, rail.over ?? 0.6);
+  ctx.restore();
+}
+
+function line(ctx, pts, dy = 0) { ctx.beginPath(); pts.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y + dy) : ctx.moveTo(q.x, q.y + dy))); }
+function capEdge(ctx, S, top, bot, cap, half, over) {
+  if (cap === 'grass') {
+    // drn: tmavý spodek, světle zelený pás, převislé „krápníky" trávy a stébla nahoru
+    ctx.strokeStyle = '#2f7a17'; ctx.lineWidth = 13; line(ctx, top, 4); ctx.stroke();
+    ctx.fillStyle = '#2f7a17';
+    for (let i = 0; i < S.length; i += 1) {
+      const p = S[i], q = top[i], h = hash(p.x / 7, p.y / 7);
+      if (h < 0.55) continue;
+      const r = 3 + h * 5, d = 8 + h * 9;
+      ctx.beginPath(); ctx.ellipse(q.x - p.snx * d, q.y - p.sny * d, r * 0.8, r, 0, 0, TAU); ctx.fill();
+    }
+    ctx.strokeStyle = '#4fae22'; ctx.lineWidth = 9; line(ctx, top, 1); ctx.stroke();
+    ctx.strokeStyle = '#7fd63a'; ctx.lineWidth = 3.5; line(ctx, top, -2); ctx.stroke();
+    // stébla
+    ctx.lineCap = 'round';
+    for (let i = 0; i < S.length; i++) {
+      const p = S[i], q = top[i];
+      for (let k = 0; k < 2; k++) {
+        const h = hash(p.x / 4 + k * 13, p.y / 4 + 7);
+        const len = 4 + h * h * 13, lean = (hash(p.x / 3, k + 3) - 0.5) * 6, x = q.x + (k ? 4 : 0) * p.tx, y = q.y + (k ? 4 : 0) * p.ty;
+        ctx.strokeStyle = h > 0.7 ? '#a6ec5c' : '#62c22c'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(x, y + 1); ctx.quadraticCurveTo(x + lean * 0.3, y - len * 0.6, x + lean, y - len); ctx.stroke();
+      }
+      const f = hash(p.x / 9 + 3, p.y / 9 - 4);
+      if (f > 0.965) {
+        const col = ['#ffffff', '#ffe14d', '#ff7fb0', '#8fd0ff'][Math.floor(hash(p.x, 9) * 4)];
+        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(q.x, q.y - 9, 3, 0, TAU); ctx.fill();
+        ctx.fillStyle = '#ffcf33'; ctx.beginPath(); ctx.arc(q.x, q.y - 9, 1.2, 0, TAU); ctx.fill();
+      }
+    }
+    vines(ctx, S, bot, over);
+  } else if (cap === 'snow') {
+    ctx.fillStyle = '#eef9ff';
+    for (let i = 0; i < S.length; i++) {
+      const p = S[i], q = top[i], h = hash(p.x / 6, p.y / 6 + 2);
+      ctx.beginPath(); ctx.arc(q.x - p.snx * 1, q.y - p.sny * 1, 4.5 + h * 4.5, 0, TAU); ctx.fill();
+    }
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 6; line(ctx, top, -1); ctx.stroke();
+    ctx.strokeStyle = '#bfe6fa'; ctx.lineWidth = 2; line(ctx, top, 4); ctx.stroke();
+    // rampouchy
+    for (let i = 0; i < bot.length; i++) {
+      const p = S[i], q = bot[i], h = hash(p.x / 8 + 5, p.y / 8);
+      if (h < 0.62) continue;
+      const len = 8 + (h - 0.62) * 70, w = 3 + (h - 0.62) * 9;
+      const gr = ctx.createLinearGradient(q.x, q.y - 2, q.x, q.y + len);
+      gr.addColorStop(0, '#d8f3ff'); gr.addColorStop(1, 'rgba(255,255,255,0.85)');
+      ctx.fillStyle = gr; ctx.strokeStyle = 'rgba(40,110,160,0.6)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(q.x - w, q.y - 3); ctx.lineTo(q.x + w, q.y - 3); ctx.lineTo(q.x + 0.5, q.y + len); ctx.closePath(); ctx.fill(); ctx.stroke();
+    }
+  } else if (cap === 'sand') {
+    ctx.strokeStyle = '#e8c27a'; ctx.lineWidth = 9; line(ctx, top, 2); ctx.stroke();
+    ctx.strokeStyle = '#f9e2ad'; ctx.lineWidth = 3; line(ctx, top, -1); ctx.stroke();
+    ctx.strokeStyle = 'rgba(150,100,40,0.55)'; ctx.lineWidth = 1.5;
+    for (let i = 0; i < S.length; i += 3) {
+      const p = S[i], q = top[i];
+      if (hash(p.x / 11, 4) < 0.5) continue;
+      ctx.beginPath(); ctx.arc(q.x - p.snx * 6, q.y - p.sny * 6, 5, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+    }
+  } else if (cap === 'moss') {
+    ctx.strokeStyle = '#8b8896'; ctx.lineWidth = 5; line(ctx, top, 1); ctx.stroke();
+    ctx.strokeStyle = '#b5b2bf'; ctx.lineWidth = 2; line(ctx, top, -1); ctx.stroke();
+    for (let i = 0; i < S.length; i++) {
+      const p = S[i], q = top[i], h = hash(p.x / 10, p.y / 10 + 9);
+      if (h > 0.18 + over * 0.45) continue;
+      ctx.fillStyle = h < 0.1 ? '#7fcf3a' : '#4f9a24';
+      ctx.beginPath(); ctx.ellipse(q.x, q.y + 2, 6 + h * 10, 4, Math.atan2(p.ty, p.tx), 0, TAU); ctx.fill();
+    }
+    vines(ctx, S, bot, over);
+  }
+}
+// visící liány s lístky (hustota podle zarostlosti mapy)
+function vines(ctx, S, bot, over) {
+  if (over <= 0.05) return;
+  ctx.lineCap = 'round';
+  for (let i = 0; i < bot.length; i += 2) {
+    const p = S[i], q = bot[i], h = hash(p.x / 13 + 1, p.y / 13 - 3);
+    if (h < 1 - over * 0.09) continue;
+    const len = 20 + hash(p.x, 31) * (30 + over * 70);
+    ctx.strokeStyle = '#2f7a17'; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(q.x, q.y - 4);
+    for (let y = 0; y <= len; y += 6) ctx.lineTo(q.x + Math.sin(y * 0.15 + p.x) * 3, q.y + y);
+    ctx.stroke();
+    for (let y = 10; y < len; y += 11) {
+      const s = (y / 11) % 2 ? 1 : -1;
+      ctx.fillStyle = y % 22 < 11 ? '#5cbf2a' : '#3f9a1e';
+      ctx.beginPath(); ctx.ellipse(q.x + Math.sin(y * 0.15 + p.x) * 3 + s * 5, q.y + y, 5, 2.6, s * 0.6, 0, TAU); ctx.fill();
+    }
+  }
+}
+
+// spoj kusů: travnatý keřík
+function drawBush(ctx, j) {
+  const o = j.over ?? 0.6, R = 13 + o * 8;
+  ctx.save();
+  const blobs = [];
+  for (let k = 0; k < 7; k++) {
+    const a = (k / 7) * Math.PI - Math.PI, h = hash(j.x + k * 17, j.y - k * 5);
+    blobs.push({ x: j.x + Math.cos(a) * R * 0.75, y: j.y - 4 + Math.sin(a) * R * 0.55, r: R * (0.45 + h * 0.3) });
+  }
+  blobs.push({ x: j.x, y: j.y - R * 0.35, r: R * 0.6 });
+  ctx.fillStyle = '#1f5a10';
+  for (const b of blobs) { ctx.beginPath(); ctx.arc(b.x + 1.5, b.y + 2, b.r + 2.5, 0, TAU); ctx.fill(); }
+  for (const b of blobs) {
+    const g = ctx.createRadialGradient(b.x - b.r * 0.35, b.y - b.r * 0.4, 1, b.x, b.y, b.r);
+    g.addColorStop(0, '#9be658'); g.addColorStop(1, '#3c9a1c');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, TAU); ctx.fill();
+  }
+  if (hash(j.x, j.y) > 0.4) {
+    const col = ['#ffffff', '#ffe14d', '#ff7fb0'][Math.floor(hash(j.y, j.x) * 3)];
+    for (let k = 0; k < 3; k++) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(j.x - R * 0.5 + k * R * 0.5, j.y - R * 0.55 + (k % 2) * 5, 2.6, 0, TAU); ctx.fill(); }
+  }
+  ctx.restore();
+}
+
+// ---------------------------------------------------------------- obloha, kopce, mraky, voda
+const SKY = {
+  def: { sky: ['#2c6fd1', '#79b8ee', '#f6d9a8'], hills: ['#9cc4e0', '#6f9fc4', '#3d6f99'], cloud: '#ffffff' },
+  forest: { sky: ['#2f7fc4', '#8fd0e8', '#e8f2c8'], hills: ['#9fd1a4', '#5fa36a', '#2f6e3c'], cloud: '#ffffff' },
+  jungle: { sky: ['#1f8a9c', '#7fd6c8', '#f2f0b4'], hills: ['#8fd19a', '#3f9a54', '#1f5a2e'], cloud: '#f2fff4' },
+  ice: { sky: ['#5a8fd6', '#bfe2fa', '#ffffff'], hills: ['#d8ecfa', '#a9cdea', '#6f9cc6'], cloud: '#ffffff' },
+  volcano: { sky: ['#2a0f1f', '#8a2a2a', '#ff9a4a'], hills: ['#7a3a3a', '#4a1f22', '#2a0f12'], cloud: '#a86a6a' },
+  desert: { sky: ['#3f86d8', '#9fd0f0', '#ffe2a8'], hills: ['#f0c88a', '#d49a58', '#a8703a'], cloud: '#ffffff' },
+  egypt: { sky: ['#3a7ad0', '#a8d4f0', '#ffd99a'], hills: ['#ecc07a', '#c8904a', '#8a5a2a'], cloud: '#fff8ec' },
+  space: { sky: ['#05040f', '#1a1440', '#4a2a6a'], hills: ['#3a2f6a', '#241d4a', '#120e2a'], cloud: '#8a7ac8' },
+  ocean: { sky: ['#1f6fb8', '#6fc4e8', '#d8f6ff'], hills: ['#8fd4e8', '#4f9fc4', '#226a99'], cloud: '#ffffff' },
+  water: { sky: ['#1f6fb8', '#6fc4e8', '#d8f6ff'], hills: ['#8fd4e8', '#4f9fc4', '#226a99'], cloud: '#ffffff' },
+  mine: { sky: ['#1a1410', '#3a2a1c', '#6a4a2a'], hills: ['#5a4430', '#3a2c1e', '#22190f'], cloud: '#7a6a5a' },
+  japan: { sky: ['#5a7fd0', '#f0b8d0', '#fff0e0'], hills: ['#d8a8c8', '#9a7aa8', '#5a4a78'], cloud: '#ffffff' },
+  rome: { sky: ['#3a7ad0', '#a8d4f0', '#fff0d0'], hills: ['#d8c8a0', '#a89a70', '#6a6a48'], cloud: '#ffffff' },
+  castle: { sky: ['#2a3a6a', '#7a8ab8', '#e8c8a0'], hills: ['#7a8aa0', '#4a5a72', '#2a3448'], cloud: '#e8e8f0' },
+};
+function skyOf(theme) { return SKY[theme?.ambient] || SKY[theme?.id] || SKY.def; }
+// kreslí se v souřadnicích obrazovky (W×H), kamera (cx, cy) dává paralaxu
+function drawSky(ctx, W, H, cx, cy, theme, time = 0) {
+  const P = skyOf(theme);
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, P.sky[0]); g.addColorStop(0.6, P.sky[1]); g.addColorStop(1, P.sky[2]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // slunce
+  const sx = W * 0.78, sy = H * 0.22;
+  const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, H * 0.35);
+  sg.addColorStop(0, 'rgba(255,250,220,0.55)'); sg.addColorStop(1, 'rgba(255,250,220,0)');
+  ctx.fillStyle = sg; ctx.fillRect(0, 0, W, H);
+  if ((theme?.ambient || theme?.id) === 'space') {
+    for (let i = 0; i < 160; i++) {
+      const x = ((hash(i, 1) * W * 3 - cx * 0.05) % W + W) % W, y = ((hash(i, 2) * H * 3 - cy * 0.05) % H + H) % H;
+      ctx.fillStyle = `rgba(255,255,255,${0.3 + hash(i, 3) * 0.7})`; ctx.fillRect(x, y, 2, 2);
+    }
+  }
+  // mraky
+  for (let i = 0; i < 9; i++) {
+    const f = 0.04 + hash(i, 7) * 0.08, w = 90 + hash(i, 8) * 160;
+    const x = (((hash(i, 9) * (W + 400) - cx * f + time * (6 + i)) % (W + 400)) + W + 400) % (W + 400) - 200;
+    const y = H * (0.08 + hash(i, 10) * 0.45) - ((cy * f * 0.3) % (H * 0.2));
+    ctx.fillStyle = P.cloud; ctx.globalAlpha = 0.75;
+    for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.arc(x + (k - 2) * w * 0.2, y - Math.sin(k * 1.2) * w * 0.1, w * (0.16 + 0.06 * (k % 2)), 0, TAU); ctx.fill(); }
+    ctx.globalAlpha = 1;
+  }
+  // kopce ve třech vrstvách
+  [0.08, 0.16, 0.3].forEach((f, li) => {
+    const base = H * (0.62 + li * 0.11) - Math.max(-H * 0.25, Math.min(H * 0.25, cy * f * 0.05));
+    ctx.fillStyle = P.hills[li];
+    ctx.beginPath(); ctx.moveTo(0, H);
+    for (let x = 0; x <= W + 20; x += 20) {
+      const wx = x + cx * f;
+      const y = base - (Math.sin(wx * 0.004 + li) * 0.5 + 0.5) * H * 0.09 - (Math.sin(wx * 0.011 + li * 2) * 0.5 + 0.5) * H * 0.04 - noise1(wx / 60, li) * H * 0.03;
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+  });
+}
+// hladina vody: pod nejnižším místem trati
+function waterLevel(tr) {
+  let y = tr.bottom;
+  for (const s of tr.sections) y = Math.max(y, s.wy ? s.wy[1] : s.y1);
+  return y + 140;
+}
+// voda na dně světa (ve světových souřadnicích)
+function drawWaterLine(ctx, x0, x1, y, time, theme) {
+  const P = skyOf(theme);
+  const g = ctx.createLinearGradient(0, y - 20, 0, y + 400);
+  g.addColorStop(0, 'rgba(70,150,220,0.85)'); g.addColorStop(1, 'rgba(10,40,90,0.95)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.moveTo(x0, y + 600);
+  for (let x = x0; x <= x1; x += 16) ctx.lineTo(x, y + Math.sin(x * 0.02 + time * 2) * 7 + Math.sin(x * 0.051 - time * 1.3) * 4);
+  ctx.lineTo(x1, y + 600); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = 'rgba(220,245,255,0.8)'; ctx.lineWidth = 3;
+  ctx.beginPath();
+  for (let x = x0; x <= x1; x += 16) { const yy = y + Math.sin(x * 0.02 + time * 2) * 7 + Math.sin(x * 0.051 - time * 1.3) * 4; if (x === x0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy); }
+  ctx.stroke();
+  void P;
+}
+
+// ---------------------------------------------------------------- stroje a tělesa dílů
+const CART_KINDS = new Set(['liftcab', 'semabar', 'pdoor', 'pblock']);
+const isCartoonBody = (b) => CART_KINDS.has(b.kind);
+function bodyPath(ctx, b) {
+  const v = b.vertices;
+  ctx.beginPath(); ctx.moveTo(v[0].x, v[0].y);
+  for (let i = 1; i < v.length; i++) ctx.lineTo(v[i].x, v[i].y);
+  ctx.closePath();
+}
+function drawCartoonBody(ctx, b) {
+  ctx.save();
+  ctx.lineJoin = 'round';
+  if (b.kind === 'liftcab') {
+    bodyPath(ctx, b);
+    const g = ctx.createLinearGradient(0, b.bounds.min.y, 0, b.bounds.max.y);
+    g.addColorStop(0, '#d8dde8'); g.addColorStop(1, '#6a7388');
+    ctx.fillStyle = g; ctx.fill();
+    ctx.save(); bodyPath(ctx, b); ctx.clip();
+    ctx.fillStyle = '#ffcc1a';
+    for (let x = b.bounds.min.x - 20; x < b.bounds.max.x + 20; x += 18) { ctx.beginPath(); ctx.moveTo(x, b.bounds.max.y + 4); ctx.lineTo(x + 9, b.bounds.max.y + 4); ctx.lineTo(x + 19, b.bounds.max.y - 8); ctx.lineTo(x + 10, b.bounds.max.y - 8); ctx.fill(); }
+    ctx.restore();
+    bodyPath(ctx, b); ctx.strokeStyle = '#1e2433'; ctx.lineWidth = 2.5; ctx.stroke();
+  } else if (b.kind === 'semabar') {
+    bodyPath(ctx, b);
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.save(); bodyPath(ctx, b); ctx.clip();
+    ctx.fillStyle = '#e8262e';
+    for (let y = b.bounds.min.y - 20; y < b.bounds.max.y + 20; y += 20) ctx.fillRect(b.bounds.min.x - 2, y, b.bounds.max.x - b.bounds.min.x + 4, 10);
+    ctx.restore();
+    bodyPath(ctx, b); ctx.strokeStyle = '#3a0a0a'; ctx.lineWidth = 2; ctx.stroke();
+  } else if (b.kind === 'pdoor') {
+    bodyPath(ctx, b);
+    ctx.fillStyle = '#a5672f'; ctx.fill();
+    ctx.save(); bodyPath(ctx, b); ctx.clip();
+    const d = b.door, a = b.angle, c = Math.cos(a), s = Math.sin(a);
+    ctx.strokeStyle = '#5a3412'; ctx.lineWidth = 1.5;
+    for (let k = 1; k < 4; k++) { const u = (k / 4) * d.h; ctx.beginPath(); ctx.moveTo(d.hx - s * u - c * 10, d.hy + c * u - s * 10); ctx.lineTo(d.hx - s * u + c * 10, d.hy + c * u + s * 10); ctx.stroke(); }
+    ctx.restore();
+    bodyPath(ctx, b); ctx.strokeStyle = '#3a1f08'; ctx.lineWidth = 2.5; ctx.stroke();
+  } else if (b.kind === 'pblock') {
+    bodyPath(ctx, b);
+    ctx.fillStyle = pattern(ctx, 'rock'); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = 3;
+    ctx.save(); bodyPath(ctx, b); ctx.clip(); ctx.translate(0, 3); bodyPath(ctx, b); ctx.stroke(); ctx.restore();
+    bodyPath(ctx, b); ctx.strokeStyle = '#26242c'; ctx.lineWidth = 2.5; ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// stroje: layer 'back' (za kuličkami) / 'front' (před nimi)
+function drawMachines(ctx, tr, time, layer, view = null) {
+  const vis = (x0, y0, x1, y1) => !view || (x1 > view.x0 - 100 && x0 < view.x1 + 100 && y1 > view.y0 - 100 && y0 < view.y1 + 100);
+  ctx.save();
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  for (const L of tr.lifts || []) {
+    const s = L.st, d = s.d, xa = s.xc - s.W / 2 - 14, xb = s.xc + s.W / 2 + 14;
+    if (!vis(xa, s.yCeil, xb, s.yFloor)) continue;
+    const cab = L.cab.position;
+    if (layer === 'back') {
+      // šachta: tmavé pozadí s nýty a vodicí lišty
+      const g = ctx.createLinearGradient(xa, 0, xb, 0);
+      g.addColorStop(0, 'rgba(20,28,44,0.85)'); g.addColorStop(0.5, 'rgba(40,52,76,0.75)'); g.addColorStop(1, 'rgba(20,28,44,0.85)');
+      ctx.fillStyle = g; ctx.fillRect(xa, s.yCeil, xb - xa, s.yFloor - s.yCeil);
+      ctx.strokeStyle = 'rgba(160,180,210,0.35)'; ctx.lineWidth = 3;
+      for (const x of [s.xc - s.W / 2 + 10, s.xc + s.W / 2 - 10]) { ctx.beginPath(); ctx.moveTo(x, s.yCeil); ctx.lineTo(x, s.yFloor); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(200,215,235,0.35)';
+      for (let y = s.yCeil + 30; y < s.yFloor; y += 60) for (const x of [xa + 6, xb - 6]) { ctx.beginPath(); ctx.arc(x, y, 2.5, 0, TAU); ctx.fill(); }
+      // kladka a lana
+      const py = s.yCeil + 26;
+      ctx.strokeStyle = '#1a1a1a'; ctx.lineWidth = 2;
+      for (const k of [-0.32, 0.32]) { ctx.beginPath(); ctx.moveTo(s.xc + k * s.W, py); ctx.lineTo(s.xc + k * s.W, cab.y - 6 - Math.sin(Math.atan(s.sl)) * k * s.W * d); ctx.stroke(); }
+      const ang = (s.off / 22) * d;
+      ctx.fillStyle = '#c9ced9'; ctx.strokeStyle = '#2a2f3a'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(s.xc, py, 22, 0, TAU); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#59606f'; ctx.lineWidth = 3;
+      for (let k = 0; k < 3; k++) { const a = ang + (k * TAU) / 3; ctx.beginPath(); ctx.moveTo(s.xc, py); ctx.lineTo(s.xc + Math.cos(a) * 18, py + Math.sin(a) * 18); ctx.stroke(); }
+      ctx.fillStyle = '#ffb627'; ctx.beginPath(); ctx.arc(s.xc, py, 6, 0, TAU); ctx.fill();
+    } else {
+      // klec kabiny (průhledná) a šipka
+      const top = cab.y - 78;
+      ctx.strokeStyle = 'rgba(230,236,248,0.65)'; ctx.lineWidth = 3;
+      ctx.strokeRect(s.xc - s.W / 2 + 4, top, s.W - 8, 70);
+      ctx.strokeStyle = 'rgba(230,236,248,0.3)'; ctx.lineWidth = 1.5;
+      for (let x = s.xc - s.W / 2 + 22; x < s.xc + s.W / 2 - 10; x += 22) { ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, top + 70); ctx.stroke(); }
+      const moving = s.s === 'up' || s.s === 'down';
+      ctx.fillStyle = moving ? '#ffcf33' : s.s === 'load' ? '#5fe08a' : '#ff9a3a';
+      ctx.beginPath(); ctx.arc(s.xc, top - 10, 7, 0, TAU); ctx.fill();
+      ctx.font = 'bold 14px Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+      ctx.fillText(s.s === 'up' ? '▲' : s.s === 'down' ? '▼' : '', s.xc, top - 22);
+    }
+  }
+  for (const T of tr.ptubes || []) {
+    let a = 1e9, b = -1e9, c = 1e9, e = -1e9;
+    for (const p of T.pts) { a = Math.min(a, p.x); b = Math.max(b, p.x); c = Math.min(c, p.y); e = Math.max(e, p.y); }
+    if (!vis(a - 40, c - 40, b + 40, e + 40)) continue;
+    if (layer === 'back') {
+      ctx.strokeStyle = 'rgba(20,50,80,0.55)'; ctx.lineWidth = 78; line(ctx, T.pts); ctx.stroke();
+      ctx.strokeStyle = 'rgba(120,200,255,0.18)'; ctx.lineWidth = 60; line(ctx, T.pts); ctx.stroke();
+      // proudění: šipky po ose
+      ctx.fillStyle = 'rgba(190,240,255,0.55)';
+      const step = 70, ph = (time * T.spd * 60) % step;
+      for (let s = ph; s < T.len; s += step) {
+        let i = 1; while (i < T.cum.length - 1 && T.cum[i] < s) i++;
+        const p0 = T.pts[i - 1], p1 = T.pts[i], u = (s - T.cum[i - 1]) / ((T.cum[i] - T.cum[i - 1]) || 1);
+        const x = p0.x + (p1.x - p0.x) * u, y = p0.y + (p1.y - p0.y) * u, an = Math.atan2(p1.y - p0.y, p1.x - p0.x);
+        ctx.save(); ctx.translate(x, y); ctx.rotate(an);
+        ctx.beginPath(); ctx.moveTo(9, 0); ctx.lineTo(-5, -8); ctx.lineTo(-2, 0); ctx.lineTo(-5, 8); ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    } else {
+      ctx.strokeStyle = 'rgba(200,235,255,0.5)'; ctx.lineWidth = 84; line(ctx, T.pts); ctx.globalAlpha = 0.18; ctx.stroke(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = 'rgba(30,70,110,0.9)'; ctx.lineWidth = 4;
+      for (const sg of [-1, 1]) { line(ctx, offsetPts(T.pts, sg * 40)); ctx.stroke(); }
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 3;
+      line(ctx, offsetPts(T.pts, -30)); ctx.stroke();
+      // obruče
+      ctx.strokeStyle = 'rgba(255,200,60,0.9)'; ctx.lineWidth = 6;
+      for (const k of [0, T.pts.length - 1]) {
+        const p = T.pts[k], q = T.pts[k ? k - 1 : 1], l = Math.hypot(q.x - p.x, q.y - p.y) || 1, nx = -(q.y - p.y) / l, ny = (q.x - p.x) / l;
+        ctx.beginPath(); ctx.moveTo(p.x + nx * 44, p.y + ny * 44); ctx.lineTo(p.x - nx * 44, p.y - ny * 44); ctx.stroke();
+      }
+    }
+  }
+  for (const L of tr.launchers || []) {
+    if (!vis(L.x - 60, L.y - 40, L.x + 60, L.y + 60)) continue;
+    if (layer !== 'front') continue;
+    const k = Math.max(0, 1 - (time - L.fireT) / 0.35), comp = time - L.fireT < 0.08 ? -1 : k;
+    const by = L.y + 29 - 9, pad = by - 12 - comp * 10;
+    // pružina pod deskou
+    ctx.strokeStyle = '#d9dde6'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(L.x - 18, by + 8);
+    for (let i = 0; i <= 6; i++) ctx.lineTo(L.x + (i % 2 ? 18 : -18), by + 6 - ((by + 6 - pad) * i) / 6);
+    ctx.stroke();
+    ctx.fillStyle = '#e8262e'; ctx.strokeStyle = '#3a0a0a'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(L.x - 34, pad - 7, 68, 10, 4) : ctx.rect(L.x - 34, pad - 7, 68, 10); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#ffcf33'; ctx.font = 'bold 15px Segoe UI, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('⤴', L.x + L.d * 4, pad - 14);
+  }
+  if (layer === 'front') {
+    for (const S of tr.semas || []) {
+      if (!vis(S.x - 30, S.y - 150, S.x + 30, S.y)) continue;
+      const st = S.st, moving = st.cur > -st.up + 1 && st.cur < -1;
+      const red = st.want > 0.5 && !moving, green = st.want < 0.5 && !moving;
+      const x = S.x, y0 = S.y - 128;
+      ctx.fillStyle = '#3a3f4a'; ctx.fillRect(x - 3, y0 + 60, 6, S.y - y0 - 60);
+      ctx.fillStyle = '#1d2129'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(x - 13, y0, 26, 64, 7) : ctx.rect(x - 13, y0, 26, 64); ctx.fill(); ctx.stroke();
+      const lamp = (yy, on, col) => {
+        ctx.fillStyle = on ? col : '#3a3a3a'; ctx.beginPath(); ctx.arc(x, yy, 7, 0, TAU); ctx.fill();
+        if (on) { const g = ctx.createRadialGradient(x, yy, 0, x, yy, 22); g.addColorStop(0, col + 'aa'); g.addColorStop(1, col + '00'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, yy, 22, 0, TAU); ctx.fill(); }
+      };
+      lamp(y0 + 12, red, '#ff3030'); lamp(y0 + 32, moving, '#ffb020'); lamp(y0 + 52, green, '#40e060');
+    }
+  }
+  ctx.restore();
+}
+function offsetPts(pts, dist) {
+  return pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)];
+    const l = Math.hypot(c.x - a.x, c.y - a.y) || 1;
+    return { x: p.x - ((c.y - a.y) / l) * dist, y: p.y + ((c.x - a.x) / l) * dist };
+  });
+}
+
+return { isCartoonRail, bodyAsRail, drawTerrainRail, drawBush, skyOf, drawSky, waterLevel, drawWaterLine, isCartoonBody, drawCartoonBody, drawMachines };
+})();
+
 __m['render'] = (function () {
 // Vykreslování na canvas: kamera, trať, kuličky, efekty, minimapa.
 // Statická část tratě se kreslí jednou do dlaždic (stíny, přechody, lesky) – za běhu se jen kopíruje.
 const { WORLD_W, MARBLE_R, WALL } = __m['track'];
 const { makeMarbleTexture } = __m['teams'];
 const { ruleText } = __m['track'];
+const { drawTerrainRail, bodyAsRail, waterLevel, drawBush, drawSky, drawWaterLine, drawMachines, drawCartoonBody, isCartoonBody } = __m['cartoon'];
 const { themeStyle, shade } = __m['themes'];
 const { TUNNEL_R, tunnelAt } = __m['track'];
 // materiály: [světlá hrana, tělo, tmavá hrana, obrys]
@@ -4085,12 +4775,12 @@ class Renderer {
     // podklad dráhy – jen v oknech trati (široká trať se posouvá do stran), mimo ně tma
     const th = this.theme;
     const wins = tr.wins || [{ x0: 0, x1: WORLD_W, y0: tr.top, y1: tr.bottom }];
-    ctx.fillStyle = 'rgba(4,6,12,0.92)'; ctx.fillRect(x0, y0, WORLD_W, TILE_H);
+    if (!tr.pieceMode) { ctx.fillStyle = 'rgba(4,6,12,0.92)'; ctx.fillRect(x0, y0, WORLD_W, TILE_H); }
     ctx.save();
     ctx.beginPath();
     for (const wn of wins) if (wn.y1 > y0 - 40 && wn.y0 < y1 + 40 && wn.x1 > x0 && wn.x0 < x1) ctx.rect(wn.x0, wn.y0 - 1, wn.x1 - wn.x0, wn.y1 - wn.y0 + 2);
     ctx.clip();
-    pixelBackdrop(ctx, x0, y0, WORLD_W, TILE_H, tr, th, this.sectionHue);
+    if (!tr.pieceMode) pixelBackdrop(ctx, x0, y0, WORLD_W, TILE_H, tr, th, this.sectionHue);
     tr.sections.forEach((s, k) => {
       if (s.y1 < y0 || s.y0 > y1 || true) return;
       const hue = this.sectionHue[k];
@@ -4187,11 +4877,14 @@ class Renderer {
       let mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9;
       for (const p of rl.pts) { mnx = Math.min(mnx, p.x); mxx = Math.max(mxx, p.x); mny = Math.min(mny, p.y); mxy = Math.max(mxy, p.y); }
       if (mxy < y0 - 60 || mny > y1 + 60 || mxx < x0 - 60 || mnx > x1 + 60) continue;
-      drawRail(ctx, rl, 'blur', res, this.style, this.theme);
+      if (rl.pc) drawTerrainRail(ctx, rl); else drawRail(ctx, rl, 'blur', res, this.style, this.theme);
     }
-    for (const j of tr.joints || []) if (j.y > y0 - 60 && j.y < y1 + 60 && j.x > x0 - 60 && j.x < x1 + 60) drawJoint(ctx, j);
+    for (const j of tr.joints || []) if (j.y > y0 - 60 && j.y < y1 + 60 && j.x > x0 - 60 && j.x < x1 + 60) { if (tr.pieceMode) drawBush(ctx, j); else drawJoint(ctx, j); }
     for (const body of this.staticBodies) {
       if (body.hide || body.bounds.max.y < y0 - 40 || body.bounds.min.y > y1 + 40 || body.bounds.max.x < x0 - 40 || body.bounds.min.x > x1 + 40) continue;
+      if (isCartoonBody(body)) { drawCartoonBody(ctx, body); continue; }
+      const asR = tr.pieceMode ? bodyAsRail(body) : null;
+      if (asR) { drawTerrainRail(ctx, asR); continue; }
       drawBody(ctx, body, 'blur', res, this.style, this.theme);
     }
     // čísla startovních pozic na roštu
@@ -4248,10 +4941,12 @@ class Renderer {
     this.time = race.time;
 
     const c = this.cam;
-    if (this.theme) this.drawAmbient(W, H, dpr);
+    const pm = race.track.pieceMode;
+    if (pm) drawSky(ctx, W, H, c.x * c.scale, c.y * c.scale, this.theme, performance.now() / 1000);
+    else if (this.theme) this.drawAmbient(W, H, dpr);
     // pomalé „polární záře“ v pozadí
     const tt = performance.now() / 1000;
-    for (let k = 0; k < (this.theme ? 0 : 3); k++) {
+    for (let k = 0; k < (this.theme || pm ? 0 : 3); k++) {
       const ax = W * (0.5 + 0.38 * Math.sin(tt * 0.07 + k * 2.1)), ay = H * (0.5 + 0.4 * Math.cos(tt * 0.05 + k * 1.3));
       const ar = Math.max(W, H) * 0.55;
       const ag = ctx.createRadialGradient(ax, ay, 0, ax, ay, ar);
@@ -4259,7 +4954,7 @@ class Renderer {
       ctx.fillStyle = ag; ctx.fillRect(0, 0, W, H);
     }
     // světélka v pozadí (paralaxa)
-    for (const b of this.theme ? [] : this.bokeh) {
+    for (const b of this.theme || pm ? [] : this.bokeh) {
       const x = b.x * W, y = ((b.y * 3000 - c.y * b.d * 0.4) % H + H) % H;
       const r = b.r * dpr;
       const bh = (b.hue + hue - 225 + 360) % 360;
@@ -4300,6 +4995,11 @@ class Renderer {
     if (this.theme) this.drawChase(viewTop, viewBot);
     this.drawMagic(viewTop, viewBot, realDt);
 
+    const view = { x0: c.x - W / 2 / c.scale, x1: c.x + W / 2 / c.scale, y0: viewTop, y1: viewBot };
+    if (pm) {
+      drawWaterLine(ctx, view.x0 - 50, view.x1 + 50, waterLevel(tr), performance.now() / 1000, this.theme);
+      drawMachines(ctx, tr, race.time, 'back', view);
+    }
     // pohyblivá tělesa
     const all = this.movingBodies.slice();
     for (const body of all) {
@@ -4310,6 +5010,7 @@ class Renderer {
     for (const body of all) {
       if (body.removed || body.bounds.max.y < viewTop || body.bounds.min.y > viewBot) continue;
       if (body.kind === 'roller') continue;
+      if (isCartoonBody(body)) { drawCartoonBody(ctx, body); continue; }
       if (body.kind === 'droptarget') { this.drawDropTarget(body); continue; }
       if (body.mach) { drawBody(ctx, body, 'cheap', 1, this.style, this.theme); this.drawMachinery(body, false); continue; }
       if (body.deco) { this.drawDeco(body, true); if (body.deco.type !== 'flipper') drawBody(ctx, body, 'cheap', 1, this.style, this.theme); this.drawDeco(body, false); continue; }
@@ -4361,6 +5062,7 @@ class Renderer {
     this.drawCoilFront(viewTop, viewBot);
     for (const m of race.marbles) if (!behind(m)) this.drawMarble(m, standings.indexOf(m) + 1);
     this.drawTunnels(viewTop, viewBot, true, realDt);
+    if (pm) drawMachines(ctx, tr, race.time, 'front', view);
     this.drawPenGlass(viewTop, viewBot, true);
     this.drawWater(viewTop, viewBot, true);
 

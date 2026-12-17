@@ -3,74 +3,59 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Marble Cup – editor tratí</title>
-  <link rel="stylesheet" href="style.css?v=28" />
-  <link rel="stylesheet" href="pieces.css?v=28" />
+  <title>Marble Cup – stavebnice tratí</title>
+  <link rel="stylesheet" href="pieces.css?v=29" />
   <script src="vendor/matter.min.js"></script>
 </head>
-<body class="ped">
-  <header>
-    <div class="logo">🛠 EDITOR <span>TRATÍ</span></div>
-    <a class="btn" href="index.html">← Do závodu</a>
-    <label>Název <input id="mapName" size="16" maxlength="40" /></label>
-    <label>Popis <input id="mapDesc" size="20" maxlength="200" /></label>
-    <label>Prostředí <select id="themeSel"></select></label>
-    <label title="Ve Světě kuliček se místo vybrané trati pojede tahle mapa">Trať světa <select id="slotSel"></select></label>
-    <button id="raceBtn" class="primary" title="Otevře závod na téhle mapě">🏁 Závod</button>
-    <button id="exportBtn" title="Stáhne mapu jako soubor (dej ho do složky maps/)">⬇ Mapa</button>
-    <button id="exportStart" title="Stáhne společný start (maps/start.json)">⬇ Start</button>
-    <button id="importBtn">⬆ Import</button>
+<body>
+  <header id="top">
+    <a class="logo" href="index.html" title="Zpět do hry">🏁 <b>Marble Cup</b> <span>stavebnice</span></a>
+    <div class="grp mapbox">
+      <select id="mapSel" title="Vyber trať"></select>
+      <input id="mapName" maxlength="40" title="Název trati" />
+      <button id="newMap" title="Nová trať">＋ Nová</button>
+    </div>
+    <div class="grp">
+      <button id="undo" title="Zpět (Ctrl+Z)">↶</button>
+      <button id="redo" title="Znovu (Ctrl+Y)">↷</button>
+      <button id="fit" title="Ukázat celou trať (F)">⤢</button>
+    </div>
+    <div class="grp play">
+      <button id="play" class="go">▶ Pustit kuličky</button>
+      <select id="testN" title="Kolik kuliček"><option value="1">1 kulička</option><option value="4">4 kuličky</option><option value="8" selected>8 kuliček</option><option value="16">16 kuliček</option></select>
+      <select id="testSpeed" title="Rychlost"><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
+    </div>
+    <span id="testInfo"></span>
+    <span class="sp"></span>
+    <span id="saveState"></span>
+    <button id="raceBtn" class="gold" title="Otevře opravdový závod na této trati">🏁 Závod</button>
+    <div class="menuwrap">
+      <button id="menuBtn" title="Další">☰</button>
+      <div id="menu" hidden>
+        <button data-m="settings">⚙ Nastavení trati</button>
+        <button data-m="dup">⧉ Kopie trati</button>
+        <button data-m="export">⬇ Uložit trať do souboru</button>
+        <button data-m="exportStart">⬇ Uložit start do souboru</button>
+        <button data-m="import">⬆ Načíst ze souboru</button>
+        <button data-m="del" class="danger">🗑 Smazat trať</button>
+        <a href="editor-sekce.html">Starý editor sekcí</a>
+      </div>
+    </div>
     <input type="file" id="importFile" accept=".json,application/json" hidden />
-    <span id="saveState" class="muted"></span>
   </header>
 
   <main>
-    <aside class="pl">
-      <h3>Moje tratě</h3>
-      <div id="maps"></div>
-      <div class="row"><button id="newMap">+ Nová</button><button id="dupMap" title="Kopie">⧉ Kopie</button><button id="delMap" title="Smazat">🗑</button></div>
-
-      <h3>Díly <small>(vloží se za vybraný)</small></h3>
-      <div id="tpls" class="grid2"></div>
-
-      <h3>Nástroje</h3>
-      <div class="grid2">
-        <button data-tool="select">👆 Výběr / posun</button>
-        <button data-tool="erase">🧽 Guma</button>
-        <button data-tool="rail" class="wide">✏ Kreslit kolej: <select id="surfSel"></select></button>
-      </div>
-      <h3>Překážky <small>(klikni do trati)</small></h3>
-      <div id="obsts" class="grid2"></div>
-      <h3>Vzhled</h3>
-      <label class="f"><span>zarostlost dílů <b id="overV"></b></span><input type="range" id="over" min="0" max="1" step="0.05" /></label>
-      <p class="muted small">Tráva a mech zakryjí spoje mezi díly, z kolejí visí liány. Led má rampouchy.</p>
-    </aside>
-
+    <aside id="pal"></aside>
     <div id="stage">
-      <div id="bar">
-        <button id="testBtn" class="primary">▶ Pustit kuličky</button>
-        <select id="testN" title="Počet kuliček"><option>1</option><option>4</option><option selected>8</option><option>16</option></select>
-        <select id="testSpeed" title="Rychlost"><option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
-        <label><input type="checkbox" id="follow" checked /> sledovat</label>
-        <span id="testInfo" class="muted"></span>
-        <span class="sp"></span>
-        <button id="animBtn" title="Rozpohybovat kladiva, mlýnky a závory">⚙ Pohyb</button>
-        <button id="fitBtn" title="Celá trať">⤢ Celá trať</button>
-        <label><input type="checkbox" id="snap" checked /> mřížka 10</label>
-      </div>
       <canvas id="pc"></canvas>
-      <div id="foot"><span id="hint"></span><span class="sp"></span><span id="err"></span><span id="coords" class="muted"></span></div>
+      <div id="hint"></div>
+      <div id="zoom"><button data-z="1.25" title="Přiblížit">＋</button><button data-z="0.8" title="Oddálit">－</button></div>
+      <div id="strip"></div>
     </div>
-
-    <aside class="pr">
-      <h3>Trať</h3>
-      <div id="stats" class="muted small"></div>
-      <ol id="pieces"></ol>
-      <div id="props"></div>
-      <p class="muted small help">Kolečko = zoom · táhni prázdné místo nebo pravým tlačítkem = posun · Ctrl+Z / Ctrl+Y = zpět / znovu · Delete = smazat bod / prvek · F = zaměřit díl · Alt při tažení překážky = nepřichytávat ke koleji · Shift při vkládání = vložit víc</p>
-    </aside>
+    <aside id="side"></aside>
   </main>
+  <div id="ghost"></div>
   <div id="toast"></div>
-  <script src="dist/editor.js?v=28"></script>
+  <script src="dist/editor.js?v=29"></script>
 </body>
 </html>

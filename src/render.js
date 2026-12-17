@@ -3,6 +3,7 @@
 import { WORLD_W, MARBLE_R, WALL } from './track.js';
 import { makeMarbleTexture } from './teams.js';
 import { ruleText } from './track.js';
+import { drawTerrainRail, bodyAsRail, waterLevel, drawBush, drawSky, drawWaterLine, drawMachines, drawCartoonBody, isCartoonBody } from './cartoon.js';
 import { themeStyle, shade } from './themes.js';
 import { TUNNEL_R, tunnelAt } from './track.js';
 
@@ -668,12 +669,12 @@ export class Renderer {
     // podklad dráhy – jen v oknech trati (široká trať se posouvá do stran), mimo ně tma
     const th = this.theme;
     const wins = tr.wins || [{ x0: 0, x1: WORLD_W, y0: tr.top, y1: tr.bottom }];
-    ctx.fillStyle = 'rgba(4,6,12,0.92)'; ctx.fillRect(x0, y0, WORLD_W, TILE_H);
+    if (!tr.pieceMode) { ctx.fillStyle = 'rgba(4,6,12,0.92)'; ctx.fillRect(x0, y0, WORLD_W, TILE_H); }
     ctx.save();
     ctx.beginPath();
     for (const wn of wins) if (wn.y1 > y0 - 40 && wn.y0 < y1 + 40 && wn.x1 > x0 && wn.x0 < x1) ctx.rect(wn.x0, wn.y0 - 1, wn.x1 - wn.x0, wn.y1 - wn.y0 + 2);
     ctx.clip();
-    pixelBackdrop(ctx, x0, y0, WORLD_W, TILE_H, tr, th, this.sectionHue);
+    if (!tr.pieceMode) pixelBackdrop(ctx, x0, y0, WORLD_W, TILE_H, tr, th, this.sectionHue);
     tr.sections.forEach((s, k) => {
       if (s.y1 < y0 || s.y0 > y1 || true) return;
       const hue = this.sectionHue[k];
@@ -770,11 +771,14 @@ export class Renderer {
       let mnx = 1e9, mxx = -1e9, mny = 1e9, mxy = -1e9;
       for (const p of rl.pts) { mnx = Math.min(mnx, p.x); mxx = Math.max(mxx, p.x); mny = Math.min(mny, p.y); mxy = Math.max(mxy, p.y); }
       if (mxy < y0 - 60 || mny > y1 + 60 || mxx < x0 - 60 || mnx > x1 + 60) continue;
-      drawRail(ctx, rl, 'blur', res, this.style, this.theme);
+      if (rl.pc) drawTerrainRail(ctx, rl); else drawRail(ctx, rl, 'blur', res, this.style, this.theme);
     }
-    for (const j of tr.joints || []) if (j.y > y0 - 60 && j.y < y1 + 60 && j.x > x0 - 60 && j.x < x1 + 60) drawJoint(ctx, j);
+    for (const j of tr.joints || []) if (j.y > y0 - 60 && j.y < y1 + 60 && j.x > x0 - 60 && j.x < x1 + 60) { if (tr.pieceMode) drawBush(ctx, j); else drawJoint(ctx, j); }
     for (const body of this.staticBodies) {
       if (body.hide || body.bounds.max.y < y0 - 40 || body.bounds.min.y > y1 + 40 || body.bounds.max.x < x0 - 40 || body.bounds.min.x > x1 + 40) continue;
+      if (isCartoonBody(body)) { drawCartoonBody(ctx, body); continue; }
+      const asR = tr.pieceMode ? bodyAsRail(body) : null;
+      if (asR) { drawTerrainRail(ctx, asR); continue; }
       drawBody(ctx, body, 'blur', res, this.style, this.theme);
     }
     // čísla startovních pozic na roštu
@@ -831,10 +835,12 @@ export class Renderer {
     this.time = race.time;
 
     const c = this.cam;
-    if (this.theme) this.drawAmbient(W, H, dpr);
+    const pm = race.track.pieceMode;
+    if (pm) drawSky(ctx, W, H, c.x * c.scale, c.y * c.scale, this.theme, performance.now() / 1000);
+    else if (this.theme) this.drawAmbient(W, H, dpr);
     // pomalé „polární záře“ v pozadí
     const tt = performance.now() / 1000;
-    for (let k = 0; k < (this.theme ? 0 : 3); k++) {
+    for (let k = 0; k < (this.theme || pm ? 0 : 3); k++) {
       const ax = W * (0.5 + 0.38 * Math.sin(tt * 0.07 + k * 2.1)), ay = H * (0.5 + 0.4 * Math.cos(tt * 0.05 + k * 1.3));
       const ar = Math.max(W, H) * 0.55;
       const ag = ctx.createRadialGradient(ax, ay, 0, ax, ay, ar);
@@ -842,7 +848,7 @@ export class Renderer {
       ctx.fillStyle = ag; ctx.fillRect(0, 0, W, H);
     }
     // světélka v pozadí (paralaxa)
-    for (const b of this.theme ? [] : this.bokeh) {
+    for (const b of this.theme || pm ? [] : this.bokeh) {
       const x = b.x * W, y = ((b.y * 3000 - c.y * b.d * 0.4) % H + H) % H;
       const r = b.r * dpr;
       const bh = (b.hue + hue - 225 + 360) % 360;
@@ -883,6 +889,11 @@ export class Renderer {
     if (this.theme) this.drawChase(viewTop, viewBot);
     this.drawMagic(viewTop, viewBot, realDt);
 
+    const view = { x0: c.x - W / 2 / c.scale, x1: c.x + W / 2 / c.scale, y0: viewTop, y1: viewBot };
+    if (pm) {
+      drawWaterLine(ctx, view.x0 - 50, view.x1 + 50, waterLevel(tr), performance.now() / 1000, this.theme);
+      drawMachines(ctx, tr, race.time, 'back', view);
+    }
     // pohyblivá tělesa
     const all = this.movingBodies.slice();
     for (const body of all) {
@@ -893,6 +904,7 @@ export class Renderer {
     for (const body of all) {
       if (body.removed || body.bounds.max.y < viewTop || body.bounds.min.y > viewBot) continue;
       if (body.kind === 'roller') continue;
+      if (isCartoonBody(body)) { drawCartoonBody(ctx, body); continue; }
       if (body.kind === 'droptarget') { this.drawDropTarget(body); continue; }
       if (body.mach) { drawBody(ctx, body, 'cheap', 1, this.style, this.theme); this.drawMachinery(body, false); continue; }
       if (body.deco) { this.drawDeco(body, true); if (body.deco.type !== 'flipper') drawBody(ctx, body, 'cheap', 1, this.style, this.theme); this.drawDeco(body, false); continue; }
@@ -944,6 +956,7 @@ export class Renderer {
     this.drawCoilFront(viewTop, viewBot);
     for (const m of race.marbles) if (!behind(m)) this.drawMarble(m, standings.indexOf(m) + 1);
     this.drawTunnels(viewTop, viewBot, true, realDt);
+    if (pm) drawMachines(ctx, tr, race.time, 'front', view);
     this.drawPenGlass(viewTop, viewBot, true);
     this.drawWater(viewTop, viewBot, true);
 

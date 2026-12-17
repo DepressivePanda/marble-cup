@@ -817,6 +817,10 @@ class Builder {
     this.paths = [];        // osy tras v sekci (pořadí podle ujeté dráhy, ne jen podle výšky)
     this.live = { bodies: [] }; // kuličky (doplní závod) – závory na ně nesjedou
     this.currents = [];     // proudy na kolejích (akvadukt, řeka, dopravník) – postrkují kuličky po směru
+    this.lifts = [];        // výtahy z editoru dílů (kabina, semafor, šachta)
+    this.ptubes = [];       // sací tuby z editoru dílů (osa = střed kuličky)
+    this.launchers = [];    // katapulty z editoru dílů
+    this.semas = [];        // semafory / dveře (stav pro vykreslení)
   }
 
   add(body, kind) {
@@ -2526,6 +2530,106 @@ function polyYAt(pts, x) {
   }
   return null;
 }
+// závora, která sjede shora na kolej (zavřeno shut s z periody P); vrací stav pro semafor (cur: −up = nahoře/otevřeno, 0 = dole)
+function railGate(b, rng, gx, yRail, h, P, shut, phase = null) {
+  const ySurf = yRail, y0 = ySurf - 9 - h / 2 - 6;
+  const bar = Bodies.rectangle(gx, y0, 12, h, { isStatic: true, chamfer: { radius: 5 }, restitution: 0 });
+  b.add(bar, 'semabar');
+  const off = phase == null ? rng.range(0, P) : phase * P, up = h + 10;
+  const st = { cur: -up, up, want: 0 };
+  const k = { body: bar, update: (t) => {
+    st.want = 1 - timedOpen(t, P, Math.min(shut, P * 0.8), off, 0.3);
+    const target = -up * (1 - st.want);
+    if (target > st.cur) {
+      const bottom = y0 + st.cur + h / 2;
+      const blocked = b.live.bodies.some((m) => Math.abs(m.position.x - gx) < m.circleRadius + 12 && m.position.y > bottom - 4 && m.position.y < ySurf + 4);
+      if (!blocked) st.cur = Math.min(target, st.cur + 4);
+    } else st.cur = target;
+    Body.setPosition(bar, { x: gx, y: y0 + st.cur }, true);
+  } };
+  k.update(0);
+  b.kinematic.push(k);
+  return st;
+}
+// výtah: q = střed šachty na úrovni konce přívodní koleje; kabina se šikmou podlahou (k výjezdu), semafor u vstupu
+function pieceLift(b, xc, yE, e) {
+  const d = e.d || 1, W = e.W, H = e.H, X = (u) => xc + d * u; // u > 0 = strana výjezdu
+  const sl = 0.08, ySurfL = yE - 6;                            // horní plocha kabiny u vstupu (dole)
+  const yFloor = ySurfL + W * sl + 46, yTopR = ySurfL + W * sl - H, yCeil = ySurfL - H - 84;
+  // stěny šachty
+  b.line(X(-W / 2 - 7), yE - 9 - 64, X(-W / 2 - 7), yCeil, 14, 'wall', { noFillet: true });
+  b.line(X(W / 2 + 7), yFloor, X(W / 2 + 7), yTopR + 13, 14, 'wall', { noFillet: true });
+  b.line(X(W / 2 + 7), yTopR - 9 - 62, X(W / 2 + 7), yCeil, 14, 'wall', { noFillet: true });
+  b.line(X(-W / 2 - 7), yCeil, X(W / 2 + 7), yCeil, 14, 'wall', { noFillet: true });
+  b.line(X(-W / 2 - 7), yFloor, X(W / 2 + 7), yFloor, 14, 'wall', { noFillet: true });
+  // kabina: výklopná – otáčí se kolem horního rohu na straně výjezdu (ten zůstává v rovině s výjezdovou kolejí)
+  const a0 = Math.atan(sl), aDump = 0.36, ex0 = X(W / 2 - 2), ey0 = ySurfL + W * sl;
+  const cab = Bodies.rectangle(xc, ySurfL + (W * sl) / 2 + 7, W - 4, 14, { isStatic: true, angle: d * a0, chamfer: { radius: 5 }, restitution: 0.05, friction: 0 });
+  b.add(cab, 'liftcab');
+  const st = { s: 'load', t0: 0, off: 0, ang: a0, last: null, closed: false, W, H, sl, d, xc, yE, ySurfL, yCeil, yFloor };
+  cab.lift = st;
+  const place = () => {
+    const a = d * st.ang, c = Math.cos(a), sn = Math.sin(a), lx = -d * (W - 4) / 2, ly = 7;
+    Body.setAngle(cab, a, true);
+    Body.setPosition(cab, { x: ex0 + lx * c - ly * sn, y: ey0 - st.off + lx * sn + ly * c }, true);
+  };
+  const onCab = () => b.live.bodies.some((m) => Math.abs(m.position.x - xc) < W / 2 + 4 && m.position.y < cab.position.y && m.position.y > cab.position.y - 70);
+  b.kinematic.push({ body: cab, update: (t) => {
+    if (st.last == null || t < st.last - 0.001) { st.s = 'load'; st.t0 = t; st.off = 0; st.ang = a0; }
+    const dt = st.last == null ? 0 : Math.max(0, t - st.last);
+    st.last = t;
+    if (st.s === 'load') { if (t - st.t0 > e.load && st.closed) st.s = 'up'; }
+    else if (st.s === 'up') { st.off += e.spd * dt; if (st.off >= H) { st.off = H; st.s = 'top'; st.t0 = t; } }
+    else if (st.s === 'top') { if ((t - st.t0 > 1.2 && !onCab()) || t - st.t0 > 6) { st.s = 'down'; st.t0 = t; } }
+    else { st.off -= e.spd * 1.4 * dt; if (st.off <= 0) { st.off = 0; st.s = 'load'; st.t0 = t; } }
+    const want = st.s === 'top' && t - st.t0 > 0.15 ? aDump : a0;
+    st.ang += Math.max(-dt * 1.2, Math.min(dt * 1.2, want - st.ang));
+    place();
+    // kulička pod kabinou (propadla, když kabina nebyla dole) → posadit ji na kabinu
+    if (st.s === 'down' || st.s === 'load') {
+      for (const m of b.live.bodies) {
+        const p = m.position;
+        if (Math.abs(p.x - xc) < W / 2 && p.y > cab.position.y + 6 && p.y < yFloor) Body.setPosition(m, { x: p.x, y: cab.position.y - 9 - m.circleRadius - 2 });
+      }
+    }
+  } });
+  // vstupní závora se semaforem: otevřeno jen při nakládání
+  const gx = X(-W / 2 - 30), h = 58, y0 = yE - 9 - h / 2 - 6, up = h + 10;
+  const bar = Bodies.rectangle(gx, y0, 12, h, { isStatic: true, chamfer: { radius: 5 }, restitution: 0 });
+  b.add(bar, 'semabar');
+  const gs = { cur: 0, up, want: 1 };
+  b.kinematic.push({ body: bar, update: (t) => {
+    const open = st.s === 'load' && t - st.t0 < e.load - 0.35;
+    gs.want = open ? 0 : 1;
+    const target = open ? -up : 0;
+    if (target > gs.cur) {
+      const bottom = y0 + gs.cur + h / 2;
+      const blocked = b.live.bodies.some((m) => Math.abs(m.position.x - gx) < m.circleRadius + 12 && m.position.y > bottom - 4 && m.position.y < yE + 4);
+      if (!blocked) gs.cur = Math.min(target, gs.cur + 4);
+    } else gs.cur = Math.max(target, gs.cur - 4);
+    st.closed = gs.cur >= -0.5;
+    Body.setPosition(bar, { x: gx, y: y0 + gs.cur }, true);
+  } });
+  b.semas.push({ x: X(-W / 2 - 58), y: yE - 9, st: gs, d });
+  const x0 = Math.min(X(-W / 2 - 200), X(W / 2 + 30)), x1 = Math.max(X(-W / 2 - 200), X(W / 2 + 30));
+  b.lifts.push({ x0, x1, y0: yCeil, y1: yFloor, st, cab });
+  return { x0, x1, y0: yCeil - 30, y1: yFloor + 20 };
+}
+// sací tuba: skleněné stěny podél osy (střed kuličky); v závodě kuličku táhne po ose
+function pieceTube(b, pts, spd) {
+  const off = (sgn, dist) => pts.map((p, i) => {
+    const a = pts[Math.max(0, i - 1)], c = pts[Math.min(pts.length - 1, i + 1)];
+    const l = Math.hypot(c.x - a.x, c.y - a.y) || 1, nx = -(c.y - a.y) / l, ny = (c.x - a.x) / l;
+    return { x: p.x + nx * dist * sgn, y: p.y + ny * dist * sgn };
+  });
+  for (const sg of [-1, 1]) {
+    const wp = off(sg, 37);
+    for (let i = 1; i < wp.length; i++) { const bd = b.line(wp[i - 1].x, wp[i - 1].y, wp[i].x, wp[i].y, 10, 'tubewall', { noFillet: true }); bd.hide = true; }
+  }
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  b.ptubes.push({ pts, cum, len: cum[cum.length - 1], spd });
+}
 function piece(b, rng, p) {
   const ox = b.portX, oy = b.portY;
   const W = (q) => ({ x: ox + q[0], y: oy + q[1] });
@@ -2535,6 +2639,13 @@ function piece(b, rng, p) {
   const pathA = [{ x: ox, y: oy - OFF }], pathB = [{ x: ox, y: oy - OFF }];
   let lanes = false;
   for (const e of p.els) {
+    if (e.t === 'path' || e.t === 'tube') {
+      // osa trasy (střed kuličky) – výtah, tuba, oblouk katapultu
+      const pts = e.pts.map(W);
+      pts.forEach((q) => grow(q.x, q.y));
+      pathA.push(...pts); pathB.push(...pts);
+      continue;
+    }
     if (e.t !== 'rail') continue;
     const pts = e.pts.map(W);
     pts.forEach((q) => grow(q.x, q.y));
@@ -2563,7 +2674,8 @@ function piece(b, rng, p) {
     return best && bd < 260 ? best : null;
   };
   for (const e of p.els) {
-    if (e.t === 'rail') continue;
+    if (e.t === 'rail' || e.t === 'path') continue;
+    if (e.t === 'tube') { pieceTube(b, e.pts.map(W), e.spd); continue; }
     const q = W([e.x, e.y]);
     grow(q.x, q.y);
     const r = railAt(q.x, q.y);
@@ -2655,6 +2767,46 @@ function piece(b, rng, p) {
       case 'spinner': addSpinner(b, rng, q.x, q.y, e.r, !!e.cross, e.spd); grow(q.x - e.r, q.y - e.r); grow(q.x + e.r, q.y + e.r); break;
       case 'switch': hingeFlap(b, q.x, q.y, e.len, e.d, [e.d * e.a0, e.d * e.a1]); grow(q.x + e.d * e.len, q.y + e.len); break;
       case 'text': b.text(e.text, q.x, q.y, e.color); break;
+      case 'lift': { const g = pieceLift(b, q.x, q.y, e); grow(g.x0, g.y0); grow(g.x1, g.y1); break; }
+      case 'launch': {
+        b.launchers.push({ x: q.x, y: q.y, tx: q.x + e.tx, ty: q.y + e.ty, apex: e.apex, d: e.d || 1, x0: Math.min(q.x - 50 * (e.d || 1), q.x + 112 * (e.d || 1)), x1: Math.max(q.x - 50 * (e.d || 1), q.x + 112 * (e.d || 1)), fireT: -9 });
+        grow(q.x, q.y - 80);
+        break;
+      }
+      case 'door': {
+        // dveře na pantu nahoře: zavřené visí svisle, v intervalech se vyklopí po směru jízdy
+        const ySurf = yAt(q.x) - 9, h = e.h, hy = ySurf - h - 4;
+        const body = Bodies.rectangle(q.x, hy + h / 2, 14, h, { isStatic: true, chamfer: { radius: 6 }, restitution: 0.05, friction: 0 });
+        b.add(body, 'pdoor');
+        const P = e.per, off = rng.range(0, P), st = { a: 0 };
+        body.door = { hx: q.x, hy, h, d, st };
+        b.kinematic.push({ body, update: (t) => {
+          const target = -d * 1.45 * timedOpen(t, P, Math.min(e.open, P * 0.7), off, 0.35);
+          const closing = Math.abs(target) < Math.abs(st.a);
+          // nezavírat na kuličku pod dveřmi
+          const blocked = closing && b.live.bodies.some((m) => Math.abs(m.position.x - q.x) < m.circleRadius + h * Math.abs(Math.sin(st.a)) + 10 && m.position.y > hy && m.position.y < ySurf + 4);
+          if (!blocked) st.a += Math.max(-0.05, Math.min(0.05, target - st.a));
+          const c = Math.cos(st.a), sn = Math.sin(st.a);
+          Body.setAngle(body, st.a, true);
+          Body.setPosition(body, { x: q.x - sn * h / 2, y: hy + c * h / 2 }, true);
+        } });
+        b.circle(q.x, hy, 8, 'hub');
+        b.line(q.x - 70, hy - 8, q.x + 70, hy - 8, 12, 'wall', { noFillet: true });
+        grow(q.x, hy - 30);
+        break;
+      }
+      case 'sema': {
+        const ySurf = yAt(q.x), g = railGate(b, rng, q.x, ySurf, 92, e.per, Math.max(0.3, e.per - e.green), 0.6);
+        b.semas.push({ x: q.x - d * 46, y: ySurf - 9, st: g, d });
+        b.line(q.x - 80, ySurf - 9 - 120, q.x + 80, ySurf - 9 - 120, 12, 'wall', { noFillet: true });
+        grow(q.x, ySurf - 220);
+        break;
+      }
+      case 'block': {
+        const top = yAt(q.x) - 9, sl = (yAt(q.x + 2) - yAt(q.x - 2)) / 4;
+        b.add(Bodies.rectangle(q.x, top + 9 - e.h / 2 + 2, e.w, e.h + 18, { isStatic: true, chamfer: { radius: Math.min(e.h, e.w / 2) * 0.7 }, angle: Math.atan(sl), restitution: 0.15, friction: 0 }), 'pblock');
+        break;
+      }
       default: break;
     }
   }
@@ -2827,12 +2979,12 @@ function courseY(track, x, y) {
         const a = P.pts[i - 1], c = P.pts[i], dx = c.x - a.x, dy = c.y - a.y, l2 = dx * dx + dy * dy || 1;
         const u = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / l2));
         const d = Math.hypot(a.x + dx * u - x, a.y + dy * u - y);
-        if (d < best) { best = d; res = s.y0 + ((P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len) * (s.y1 - s.y0); }
+        if (d < best) { best = d; const f = (P.cum[i - 1] + u * (P.cum[i] - P.cum[i - 1])) / P.len; res = s.v0 != null ? s.v0 + f * (s.v1 - s.v0) : s.y0 + f * (s.y1 - s.y0); }
       }
     }
     if (!s.wy) break; // staré tratě: úseky se nepřekrývají
   }
-  return best < 110 ? res : y;
+  return best < 110 ? res : track.pieceMode ? NaN : y;
 }
 // směr trasy v místě kuličky (tečna nejbližší osy trasy) – pro „inteligenci" kuliček; null mimo trasy
 function courseDir(track, x, y) {
@@ -2948,8 +3100,12 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
   // dílková mapa: cíl pod koncem posledního dílu; navazující kolejnice stejného povrchu = jeden plynulý kus
   if (st) {
     b.ox = Math.round(b.portX - WORLD_W / 2); setWin(b.ox);
-    b.y += 60;
+    b.y = b.portY + 60;
     mergeRails(b);
+    // virtuální postup (díly mohou vést i nahoru – výtah, tuba): každý díl = úsek délky své trasy
+    let v = gridInfo.exitY;
+    for (const s of b.sections) { const L = s.paths ? s.paths[0].len : 200; s.v0 = v; s.v1 = v + L; v = s.v1; }
+    b.vEnd = v + 400;
   }
   // cílový trychtýř
   const y0 = b.y;
@@ -2980,13 +3136,15 @@ function buildTrack(sequence, rng, count = 8, theme = null) {
 
   // tajné prvky na rampách: tajná chodba (propadne na další frontu), past (zdržení), zrychlovač
   const zones = st ? [] : placeZones(b, rng, finishY, y0, top);
+  const topAll = st ? Math.min(top, ...wins.map((w) => w.y0)) - 200 : top;
 
   return {
     bodies: b.bodies, dynamic: b.dynamic, constraints: b.constraints, kinematic: b.kinematic,
-    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top, bottom,
+    sections: b.sections, labels: b.labels, decor: b.decor, pens: b.pens, scales: b.scales, rollers: b.rollers, winds: b.winds, magnets: b.magnets, zones, gate: null, finishY, top: topAll, bottom,
     grid: gridInfo, tubes: b.tubes, bends: b.bends, waters: b.waters,
     wells: b.wells, portals: b.portals, orbits: b.orbits, crystals: b.crystals, geysers: b.geysers,
     saucers: b.saucers, drops: b.drops, wires: b.wires, noHop: b.noHop, rails: b.rails, joints: b.joints || [], wins, xMin, xMax, finishX0: b.ox, finishX1: b.ox + WORLD_W, live: b.live, currents: b.currents,
+    pieceMode: !!st, vEnd: b.vEnd, lifts: b.lifts, ptubes: b.ptubes, launchers: b.launchers, semas: b.semas,
   };
 }
 
@@ -3269,8 +3427,17 @@ const OBST = {
   peg: { name: 'Kolík', icon: '•', p: [['r', 'poloměr', 4, 20, 1, 8]] },
   spinner: { name: 'Vrtule', icon: '✢', p: [['r', 'poloměr', 40, 200, 5, 90], ['spd', 'rychlost', -4, 4, 0.1, 1.2], ['cross', 'křížová (0/1)', 0, 1, 1, 0]] },
   switch: { name: 'Výhybka (klapka)', icon: '⤵', p: [['len', 'délka', 60, 200, 2, 116], ['a0', 'úhel rovně', -0.5, 0.5, 0.01, 0.06], ['a1', 'úhel dolů', 0.4, 1.6, 0.01, 1.15], ['d', 'směr (−1/1)', -1, 1, 2, 1]] },
+  door: { name: 'Dveře', icon: '🚪', rail: true, p: [['h', 'výška', 50, 180, 5, 90], ['per', 'perioda (s)', 2, 12, 0.5, 4], ['open', 'otevřeno (s)', 0.5, 6, 0.1, 1.6]] },
+  sema: { name: 'Semafor', icon: '🚦', rail: true, p: [['per', 'perioda (s)', 3, 14, 0.5, 6], ['green', 'zelená (s)', 1, 8, 0.1, 2.6]] },
+  block: { name: 'Blok (hrbol)', icon: '▬', rail: true, p: [['w', 'šířka', 30, 220, 5, 70], ['h', 'výška', 6, 36, 1, 16]] },
   text: { name: 'Popisek', icon: '🏷', p: [] },
+  // stroje dílů (vznikají ze šablon výtah / tuba / katapult, v nabídce prvků nejsou)
+  lift: { name: 'Výtah', icon: '🛗', hidden: true, p: [['W', 'šířka kabiny', 100, 300, 5, 150], ['H', 'výška', 100, 2500, 10, 500], ['spd', 'rychlost', 60, 500, 5, 170], ['load', 'nakládání (s)', 0.5, 8, 0.1, 2.5], ['d', 'směr', -1, 1, 2, 1]] },
+  tube: { name: 'Tuba', icon: '◎', hidden: true, p: [['spd', 'rychlost', 2, 9, 0.1, 5]] },
+  launch: { name: 'Katapult', icon: '⤴', hidden: true, p: [['tx', 'dálka', -3000, 3000, 1, 600], ['ty', 'výška', -1500, 400, 1, -260], ['apex', 'oblouk', 100, 400, 5, 150], ['d', 'směr', -1, 1, 2, 1]] },
+  path: { name: 'Osa trasy', icon: '·', hidden: true, p: [] },
 };
+const PTS_EL = { tube: 1, path: 1 }; // prvky s body (osa = střed kuličky)
 
 // ---------------------------------------------------------------- šablony dílů
 // gen(p) → { els, exit: [x, y] } pro jízdu doprava; zrcadlí se podle směru
@@ -3290,10 +3457,32 @@ const waveRail = (len, sl, bumps, amp = 9) => {
   return pts;
 };
 
+const G = 0.001 * (1000 / 180) ** 2; // gravitace za krok fyziky (px/krok²)
+const clampP = (tpl, k, v) => { const q = TEMPLATES[tpl].p.find((a) => a[0] === k); return q ? Math.min(q[3], Math.max(q[2], Math.round(v / q[4]) * q[4])) : v; };
+const lenSl = (tpl) => (p, ex, ey) => { const len = clampP(tpl, 'len', Math.max(1, ex)); return { ...p, len, sl: clampP(tpl, 'sl', ey / len) }; };
+
 const TEMPLATES = {
+  straight: {
+    name: 'Rovinka', icon: '━', grp: 'track', desc: 'Skoro rovná kolej. Táhni za konec – změníš délku i sklon.',
+    p: [['len', 'délka', 150, 5000, 10, 700], ['sl', 'sklon', -0.05, 0.3, 0.005, 0.03], ['k', 'povrch', 'surf', null, null, 'grass']],
+    gen: (p) => ({ els: [R([[0, 0], [p.len, p.len * p.sl]], p.k)], exit: [p.len, p.len * p.sl] }),
+    drag: lenSl('straight'),
+  },
+  waves: {
+    name: 'Vlnky', icon: '∿', grp: 'track', desc: 'Kolej s hrboly – kuličky poskakují nahoru a dolů.',
+    p: [['len', 'délka', 300, 5000, 10, 1000], ['sl', 'sklon', 0.02, 0.3, 0.005, 0.07], ['n', 'počet vln', 1, 14, 1, 4], ['amp', 'výška vln', 5, 90, 1, 28], ['k', 'povrch', 'surf', null, null, 'grass']],
+    gen: (p) => {
+      const pts = [];
+      for (let x = 0; x < p.len; x += 14) pts.push([x, x * p.sl - p.amp * Math.sin((Math.PI * p.n * x) / p.len) ** 2]);
+      pts.push([p.len, p.len * p.sl]);
+      return { els: [R(pts, p.k)], exit: [p.len, p.len * p.sl] };
+    },
+    drag: lenSl('waves'),
+  },
   slope: {
-    name: 'Svah', icon: '╲', desc: 'Rovná kolej z kopce. Povrch, sklon, strop i vlnky jdou nastavit.',
-    p: [['len', 'délka', 200, 4000, 20, 1200], ['sl', 'sklon', 0.02, 0.4, 0.005, 0.06], ['k', 'povrch', 'surf', null, null, 'grass'], ['ceil', 'strop (0 = bez)', 0, 220, 2, 0], ['bumps', 'vlnky', 0, 8, 1, 0]],
+    name: 'Svah', icon: '╲', grp: 'track', desc: 'Kolej z kopce. Povrch, sklon, strop i vlnky jdou nastavit.',
+    drag: lenSl('slope'),
+    p: [['len', 'délka', 200, 4000, 20, 1000], ['sl', 'sklon', 0.02, 0.4, 0.005, 0.12], ['k', 'povrch', 'surf', null, null, 'grass'], ['ceil', 'strop (0 = bez)', 0, 220, 2, 0], ['bumps', 'vlnky', 0, 8, 1, 0]],
     gen: (p) => {
       const els = [R(p.bumps ? waveRail(p.len, p.sl, p.bumps) : [[0, 0], [p.len, p.len * p.sl]], p.k)];
       if (p.ceil) els.push(R([[40, 40 * p.sl - p.ceil], [p.len - 20, (p.len - 20) * p.sl - p.ceil]], 'wall'));
@@ -3301,7 +3490,11 @@ const TEMPLATES = {
     },
   },
   turn: {
-    name: 'Otočka', icon: '↩', desc: 'Oblouk dolů a zpět opačným směrem (o patro níž).',
+    name: 'Otočka', icon: '↩', grp: 'track', desc: 'Oblouk dolů a zpět opačným směrem (o patro níž).',
+    drag: (p, ex, ey) => {
+      const ra = p.rp + OFF + 14, cy = -OFF + p.rp, y1 = cy + ra, tail = clampP('turn', 'tail', 10 - ex);
+      return { ...p, tail, sl: clampP('turn', 'sl', (ey - y1) / tail) };
+    },
     p: [['rp', 'poloměr', 36, 140, 2, 56], ['tail', 'kolej za obloukem', 100, 2000, 20, 500], ['sl', 'sklon', 0.02, 0.3, 0.005, 0.06], ['k', 'povrch', 'surf', null, null, 'grass']],
     gen: (p) => {
       const ra = p.rp + OFF + 14, cx = 10, cy = -OFF + p.rp;
@@ -3318,7 +3511,8 @@ const TEMPLATES = {
     },
   },
   steps: {
-    name: 'Vlnovka', icon: '〰', desc: 'Kolej ze schodků – střídá prudší a mírnější kousky.',
+    name: 'Schody', icon: '⌇', grp: 'track', desc: 'Kolej ze schodků – střídá prudší a mírnější kousky.',
+    drag: lenSl('steps'),
     p: [['len', 'délka', 300, 3000, 20, 1000], ['sl', 'sklon', 0.03, 0.3, 0.005, 0.08], ['n', 'schodů', 3, 30, 1, 10], ['k', 'povrch', 'surf', null, null, 'grass']],
     gen: (p) => {
       const pts = [[0, 0]], tot = p.len * p.sl, w = [];
@@ -3330,7 +3524,8 @@ const TEMPLATES = {
     },
   },
   jump: {
-    name: 'Skok', icon: '⤴', desc: 'Můstek a mezera. Kdo nedoskočí, spadne do písku pod ní a jede pomaleji.',
+    name: 'Skok', icon: '⤼', grp: 'track', desc: 'Můstek a mezera. Kdo nedoskočí, spadne do písku pod ní a jede pomaleji.',
+    drag: (p, ex) => ({ ...p, land: clampP('jump', 'land', ex - p.len - p.gap - 260) }),
     p: [['len', 'rozjezd', 300, 2000, 20, 800], ['gap', 'mezera', 40, 260, 2, 90], ['lift', 'můstek', 0, 30, 1, 9], ['drop', 'doskok níž o', 0, 80, 1, 16], ['land', 'doskok – délka', 200, 2000, 20, 700], ['sl', 'sklon', 0.02, 0.2, 0.005, 0.05], ['k', 'povrch', 'surf', null, null, 'grass']],
     gen: (p) => {
       const yA = p.len * p.sl, x1 = p.len + p.gap, y1 = yA + p.drop, x2 = x1 + p.land, y2 = y1 + p.land * p.sl;
@@ -3349,7 +3544,8 @@ const TEMPLATES = {
     },
   },
   lanes: {
-    name: 'Dvě dráhy', icon: '⇉', desc: 'Výhybka pošle kuličku nahoru na rychlý led, nebo dolů do pomalejšího písku. Na konci se dráhy spojí.',
+    name: 'Rozdvojení', icon: '⑂', grp: 'track', desc: 'Výhybka pošle kuličku nahoru na rychlý led, nebo dolů do pomalejšího písku. Na konci se dráhy spojí.',
+    drag: (p, ex) => ({ ...p, len: clampP('lanes', 'len', ex) }),
     p: [['len', 'délka', 1500, 6000, 50, 3000], ['up', 'sklon ledu', 0.015, 0.08, 0.001, 0.028], ['lo', 'sklon písku', 0.05, 0.16, 0.001, 0.099], ['gap', 'mezera mezi drahami', 110, 220, 2, 135], ['ku', 'horní povrch', 'surf', null, null, 'ice'], ['kl', 'dolní povrch', 'surf', null, null, 'sand']],
     gen: (p) => {
       const uJ = 500, yJ = uJ * 0.08, CEIL = 112, uS = uJ + 130, uM = p.len - 600;
@@ -3371,7 +3567,8 @@ const TEMPLATES = {
     },
   },
   shaft: {
-    name: 'Šachta s kolíky', icon: '⁘', desc: 'Kulička spadne do šachty plné kolíků, trychtýř ji pošle na další kolej.',
+    name: 'Šachta s kolíky', icon: '⁘', grp: 'track', desc: 'Kulička spadne do šachty plné kolíků, trychtýř ji pošle na další kolej.',
+    drag: (p, ex, ey) => ({ ...p, tail: clampP('shaft', 'tail', ex - p.w / 2), drop: clampP('shaft', 'drop', ey - 60 - (ex - p.w / 2) * 0.06) }),
     p: [['w', 'šířka', 240, 900, 10, 420], ['drop', 'hloubka', 300, 2000, 20, 700], ['rows', 'řad kolíků', 0, 14, 1, 4], ['tail', 'kolej pod šachtou', 200, 2000, 20, 600], ['k', 'povrch koleje', 'surf', null, null, 'grass']],
     gen: (p) => {
       const w = p.w, D = p.drop, mid = w / 2, els = [];
@@ -3390,9 +3587,89 @@ const TEMPLATES = {
     },
   },
   free: {
-    name: 'Prázdný díl', icon: '✏', desc: 'Jedna krátká kolej – zbytek si nakresli sám.',
+    name: 'Prázdný díl', icon: '✏', grp: 'track', desc: 'Jedna krátká kolej – zbytek si nakresli sám.',
+    drag: lenSl('free'),
     p: [['len', 'délka', 100, 3000, 20, 600], ['sl', 'sklon', 0, 0.5, 0.005, 0.06], ['k', 'povrch', 'surf', null, null, 'grass']],
     gen: (p) => ({ els: [R([[0, 0], [p.len, p.len * p.sl]], p.k)], exit: [p.len, p.len * p.sl] }),
+  },
+  lift: {
+    name: 'Výtah', icon: '🛗', grp: 'lift', desc: 'Kabina naloží kuličky, vyveze je nahoru a vyklopí na další kolej. Semafor u vstupu hlídá, kdy se smí nastoupit.',
+    p: [['H', 'výška zdvihu', 100, 2500, 10, 520], ['W', 'šířka kabiny', 100, 300, 5, 190], ['spd', 'rychlost', 60, 500, 5, 190], ['load', 'nakládání (s)', 0.5, 8, 0.1, 2.5],
+      ['lin', 'kolej před výtahem', 120, 2000, 10, 320], ['lout', 'kolej za výtahem', 200, 4000, 10, 600], ['k', 'povrch', 'surf', null, null, 'grass']],
+    gen: (p) => {
+      const yE = p.lin * 0.04, xc = p.lin + 6 + p.W / 2;
+      const yTopR = yE - 6 + p.W * 0.08 - p.H, x0 = xc + p.W / 2 + 4, y0 = yTopR + 13;
+      const xe = xc + p.W / 2 + p.lout, ye = y0 + (xe - x0) * 0.05;
+      return {
+        els: [
+          R([[0, 0], [p.lin, yE]], p.k),
+          { t: 'lift', x: Math.round(xc), y: Math.round(yE), W: p.W, H: p.H, spd: p.spd, load: p.load, d: 1 },
+          { t: 'path', pts: [[Math.round(xc), Math.round(yE - OFF)], [Math.round(xc), Math.round(yE - OFF - p.H)]] },
+          R([[x0, y0], [xe, ye]], p.k),
+        ],
+        exit: [Math.round(xe), Math.round(ye)],
+      };
+    },
+    drag: (p, ex, ey) => {
+      const yE = p.lin * 0.04, xc = p.lin + 6 + p.W / 2, lout = clampP('lift', 'lout', ex - xc - p.W / 2);
+      const H = clampP('lift', 'H', yE - 6 + p.W * 0.08 + 13 + lout * 0.05 - ey);
+      return { ...p, lout, H };
+    },
+  },
+  tube: {
+    name: 'Tuba', icon: '◎', grp: 'lift', desc: 'Skleněná trubka se sáním – kuličky vystřelí nahoru a vypadnou na další kolej.',
+    p: [['H', 'výška', 80, 2500, 10, 460], ['dx', 'dopředu nahoře', 0, 2500, 10, 220], ['spd', 'rychlost', 2, 9, 0.1, 5],
+      ['lin', 'kolej před tubou', 100, 2000, 10, 260], ['lout', 'kolej za tubou', 200, 4000, 10, 600], ['k', 'povrch', 'surf', null, null, 'grass']],
+    gen: (p) => {
+      const yE = p.lin * 0.03, rr = Math.min(110, Math.max(60, p.H / 3)), ya = yE - OFF, yT = ya - p.H;
+      const pts = [[p.lin - 20, ya], [p.lin + 50, ya]];
+      pts.push(...arc(p.lin + 50, ya - rr, rr, Math.PI / 2, 0).slice(1));
+      pts.push(...arc(p.lin + 50 + 2 * rr, yT + rr, rr, Math.PI, Math.PI * 1.5));
+      const xEnd = p.lin + 50 + 2 * rr + Math.max(40, p.dx);
+      pts.push([xEnd, yT]);
+      const x0 = xEnd - 50, y0 = yT + OFF + 6, xe = xEnd + p.lout, ye = y0 + (xe - x0) * 0.04;
+      return {
+        els: [
+          R([[0, 0], [p.lin, yE]], p.k),
+          { t: 'tube', pts: pts.map(([x, y]) => [Math.round(x), Math.round(y)]), spd: p.spd },
+          R([[x0, y0], [xe, ye]], p.k),
+        ],
+        exit: [Math.round(xe), Math.round(ye)],
+      };
+    },
+    drag: (p, ex, ey) => {
+      const rr = Math.min(110, Math.max(60, p.H / 3)), xEnd = p.lin + 50 + 2 * rr + Math.max(40, p.dx);
+      const lout = clampP('tube', 'lout', ex - xEnd), ya = p.lin * 0.03 - OFF;
+      return { ...p, lout, H: clampP('tube', 'H', ya + OFF + 6 + (lout + 50) * 0.04 - ey) };
+    },
+  },
+  launch: {
+    name: 'Katapult', icon: '⤴', grp: 'lift', desc: 'Pružina na konci koleje vystřelí kuličku obloukem nahoru na kolej o kus dál.',
+    p: [['up', 'výš o', 0, 550, 10, 240], ['far', 'dálka skoku', 250, 1400, 10, 620], ['apex', 'oblouk nad cílem', 100, 320, 5, 150],
+      ['lin', 'kolej před pružinou', 150, 2000, 10, 420], ['lout', 'kolej po dopadu', 300, 4000, 10, 700], ['k', 'povrch', 'surf', null, null, 'grass']],
+    gen: (p) => {
+      const yE = p.lin * 0.05, cx = p.lin + 40, cy = yE - OFF;
+      const Tx = cx + p.far, Ty = cy - p.up;
+      // přibližná dráha (bez odporu) – kvůli kreslení a začátku dopadové koleje
+      const vy = Math.sqrt(2 * G * (p.up + p.apex)), tu = vy / G, td = Math.sqrt((2 * p.apex) / G), vx = p.far / (tu + td);
+      const arcPts = [];
+      for (let i = 0; i <= 16; i++) { const t = ((tu + td) * i) / 16; arcPts.push([Math.round(cx + vx * t), Math.round(cy - vy * t + 0.5 * G * t * t)]); }
+      const xL = Tx - Math.min(220, 0.5 * vx * td), yAt = (x) => Ty + OFF + (x - Tx) * 0.04, xe = Tx + p.lout;
+      return {
+        els: [
+          R([[0, 0], [p.lin + 70, yE + 70 * 0.05]], p.k),
+          R([[p.lin + 150, yE + 8], [p.lin + 150, yE - 45]], 'wall'),
+          { t: 'launch', x: Math.round(cx), y: Math.round(cy), tx: Math.round(p.far), ty: Math.round(-p.up), apex: p.apex, d: 1 },
+          { t: 'path', pts: arcPts },
+          R([[xL, yAt(xL)], [xe, yAt(xe)]], p.k),
+        ],
+        exit: [Math.round(xe), Math.round(yAt(xe))],
+      };
+    },
+    drag: (p, ex, ey) => {
+      const cy = p.lin * 0.05 - OFF, cx = p.lin + 40, lout = clampP('launch', 'lout', ex - cx - p.far);
+      return { ...p, lout, up: clampP('launch', 'up', cy + OFF + lout * 0.04 - ey) };
+    },
   },
 };
 
@@ -3421,7 +3698,8 @@ function mirrorPiece(pc) {
   for (const e of pc.els) {
     if (e.pts) e.pts = e.pts.map(([x, y]) => [-x, y]);
     if (e.x != null) e.x = -e.x;
-    if (e.t === 'switch') e.d = -(e.d || 1);
+    if (e.t === 'switch' || e.t === 'lift' || e.t === 'launch') e.d = -(e.d || 1);
+    if (e.t === 'launch') e.tx = -e.tx;
   }
   pc.exit = [-pc.exit[0], pc.exit[1]];
   pc.dOut = -pc.dOut;
@@ -3457,12 +3735,19 @@ function sanitizeEl(e) {
     if (e.lane === 'a' || e.lane === 'b') o.lane = e.lane;
     return o;
   }
+  if (PTS_EL[e.t]) {
+    const pts = Array.isArray(e.pts) ? e.pts.slice(0, 600).map((q) => [P(q?.[0]), P(q?.[1])]) : [];
+    if (pts.length < 2) return null;
+    const o = { t: e.t, pts };
+    for (const [k, , mn, mx, , d] of OBST[e.t].p) o[k] = num(e[k], mn, mx, d);
+    return o;
+  }
   if (e.t === 'text') return { t: 'text', x: P(e.x), y: P(e.y), text: String(e.text || '').slice(0, 60), color: /^#[0-9a-f]{3,8}$/i.test(e.color) ? e.color : '#ffd166' };
   const O = OBST[e.t];
   if (!O) return null;
   const o = { t: e.t, x: P(e.x), y: P(e.y) };
   for (const [k, , mn, mx, , d] of O.p) o[k] = num(e[k], mn, mx, d);
-  if (e.t === 'switch') o.d = o.d < 0 ? -1 : 1;
+  if (o.d != null && (e.t === 'switch' || e.t === 'lift' || e.t === 'launch')) o.d = o.d < 0 ? -1 : 1;
   return o;
 }
 function sanitizePiece(pc) {
