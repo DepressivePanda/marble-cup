@@ -8,6 +8,7 @@ import { NATIONS, NATION_IDS, NAT_SHARE, natDev, hostWeight } from './nations.js
 import { ALL, addFlow, MAPS, WORLD_MAPS, mapById, mapSequence } from './maps.js';
 import { THEMES, THEME_IDS } from './themes.js';
 import { pieceMapForSlot, pieceSequence } from './pieces.js';
+import { freeMapForSlot, freeSequence } from './free.js';
 
 export const WORLD_KEY = 'marble-world-v1'; // starý formát (localStorage)
 const DB_NAME = 'marble-world', DB_STORE = 'world';
@@ -377,9 +378,11 @@ export const seqKey = (it) => (typeof it === 'string' ? it : it.type);
 export function mapTrack(id, venue = '', queues = null) {
   const m = mapById(id) || WORLD_MAPS[0];
   // trať postavená v editoru může nahradit trať světa (editor: „Trať světa")
-  let cm = null;
-  try { cm = typeof localStorage !== 'undefined' ? pieceMapForSlot(m.id) : null; } catch { cm = null; }
-  const seq = cm ? pieceSequence(cm) : queues != null && m.theme ? mapSequence({ id: m.id, theme: m.theme, len: m.len }, queues) : MAPS.find((q) => q.id === m.id).sequence;
+  let cm = null, fm = null;
+  try { fm = typeof localStorage !== 'undefined' ? freeMapForSlot(m.id) : null; } catch { fm = null; }
+  try { cm = !fm && typeof localStorage !== 'undefined' ? pieceMapForSlot(m.id) : null; } catch { cm = null; }
+  if (fm) cm = fm;
+  const seq = fm ? freeSequence(fm) : cm ? pieceSequence(cm) : queues != null && m.theme ? mapSequence({ id: m.id, theme: m.theme, len: m.len }, queues) : MAPS.find((q) => q.id === m.id).sequence;
   return { venue: `${m.icon} ${m.name}${venue ? ' · ' + venue : ''}`, theme: (cm && cm.theme) || m.theme, seq, seed: 'mapa:' + m.id + (queues != null ? ':q' + queues : ''), map: m.id, t: m.t };
 }
 const mapsOf = (f) => WORLD_MAPS.filter(f).map((m) => m.id);

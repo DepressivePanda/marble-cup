@@ -2,6 +2,7 @@
 import { makeRng } from './rng.js';
 import { buildTrack, tunnelAt, courseY, courseDir, MARBLE_R, WALL, WORLD_W } from './track.js';
 import { resolveSequence } from './maps.js';
+import { buildFreeTrack, freeTick, freeCourseOf, freeWatch, freeFinishOk } from './free.js';
 
 const { Engine, Composite, Bodies, Body, Events, Query } = Matter;
 
@@ -16,7 +17,7 @@ const SWAP_MARGIN = 40;                // px – hystereze, ať pořadí neblik�
 // takže má menší odpor a silnější tah (setrvačnost), malá naopak
 const sizeDrag = (r) => (MARBLE_R / r) ** 1.6;
 const sizePush = (r) => 1 + ((r / MARBLE_R) ** 1.8 - 1) * 0.12; // velká kulička trochu silnější tah (setrvačnost)
-const SAND_K = 0.998, ICE_K = 1.0006; // násobek rychlosti za krok na písku / ledu
+const SAND_K = 0.998, ICE_K = 1.0006, MUD_K = 0.991; // násobek rychlosti za krok na písku / ledu
 const PERF_G = 0.45; // o kolik % silnější „gravitace" na každých 0,1 výkonu nad průměr (×4,5 %)
 const sizeCap = (r) => (r / MARBLE_R) ** 0.7 * (1 + Math.max(0, r - 21) * 0.035);
 const V_SOFT = 3.2;
@@ -56,7 +57,8 @@ export class Race {
     const rng = this.rng;
     const trng = this.trackSeed ? makeRng(this.trackSeed) : rng;
     this.sequence = this.seqOverride || resolveSequence(this.map, trng);
-    this.track = buildTrack(this.sequence, trng, this.fieldSize || this.teams.length, this.theme);
+    const fr = this.sequence[0] && this.sequence[0].type === 'free' ? this.sequence[0].map : null;
+    this.track = fr ? buildFreeTrack(fr, trng, this.fieldSize || this.teams.length) : buildTrack(this.sequence, trng, this.fieldSize || this.teams.length, this.theme);
     // kvalifikace má být férová: bez tajných chodeb a pastí (zrychlovače zůstávají)
     if (this.qual) {
       this.track.zones = this.track.zones.filter((z) => z.kind === 'boost');
@@ -126,6 +128,8 @@ export class Race {
       body.marble = m;
       return m;
     });
+    // volná trať: bez předčasných startů, skoků a poskoků (start je jen plošina)
+    if (t.freeMode) for (const m of this.marbles) { m.react = Math.max(0.02, m.react); m.leapPlan = null; m.risky = false; m.hopAt = Infinity; }
     Composite.add(engine.world, this.marbles.map((m) => m.body));
     if (t.live) t.live.bodies = this.marbles.map((m) => m.body);
     // nebezpečí, která kuličky „vidí" před sebou: závory a kladiva
@@ -142,7 +146,7 @@ export class Race {
         const fl = a.flip ? a : c.flip ? c : null;
         if (!fl || (a.kind !== 'marble' && c.kind !== 'marble')) continue;
         const f = fl.flip;
-        if (this.time - f.last > 0.35) { f.i = (f.i + 1) % f.states.length; f.last = this.time; }
+        if (this.time - f.last > 0.35) { f.i = f.rand ? (this.rng.chance(0.5) ? 0 : 1) : (f.i + 1) % f.states.length; f.last = this.time; }
       }
     });
     Events.on(engine, 'collisionActive', (ev) => {
@@ -150,7 +154,9 @@ export class Race {
         const a = pair.bodyA.parent, c = pair.bodyB.parent;
         // povrch kolejnice (led / písek) pod kuličkou
         const sf = a.surf ? a : c.surf ? c : null;
-        if (sf) { const mm = (a.kind === 'marble' ? a : c.kind === 'marble' ? c : null)?.marble; if (mm) { mm.surf = sf.surf; mm.surfT = this.time; mm.surfDh = sf.dh; } }
+        if (sf) { const mm = (a.kind === 'marble' ? a : c.kind === 'marble' ? c : null)?.marble; if (mm) { mm.surf = sf.surf; mm.surfT = this.time; mm.surfDh = sf.dh; mm.surfB = sf; } }
+        if (a.kind === 'marble' && c.kind !== 'marble' && a.marble) a.marble.touchT = this.time;
+        else if (c.kind === 'marble' && a.kind !== 'marble' && c.marble) c.marble.touchT = this.time;
         const cr = a.kind === 'crystal' ? a : c.kind === 'crystal' ? c : null;
         if (cr && (a.kind === 'marble' || c.kind === 'marble')) cr.touchT = this.time;
       }
@@ -175,6 +181,12 @@ export class Race {
         pair.isActive = false; // terč zapadne – kulička jede dál, neodrazí se zpátky (jinak by se točila mezi terči a stěnou)
         this.events.push({ type: 'dropHit', x: other.base.x, y: other.base.y, hue: other.bank.hue });
         this.addScore(marble.marble, 250, other.base.x, other.base.y - 40);
+        continue;
+      }
+      if (other.kind === 'plinkpeg' && marble.marble) {
+        // plinko: kulička se od kolíku odrazí náhodně doleva nebo doprava
+        marble.positionPrev.x += this.rng.range(-0.35, 0.35);
+        other.flash = 1;
         continue;
       }
       if (other.kind === 'bumper') {
@@ -486,7 +498,7 @@ export class Race {
         m.held = false;
         const ln = this.track.grid.lanes[m.lane];
         const k = 0.35 / Math.hypot(1, ln.slope);
-        b.positionPrev.x = b.position.x - k; b.positionPrev.y = b.position.y - k * ln.slope;
+        b.positionPrev.x = b.position.x - k * (ln.d || 1); b.positionPrev.y = b.position.y - k * ln.slope;
         if (m.react < 0 && !this.qual) {
           // předčasný start: čidlo zaznamená pohyb před zhasnutím → kulička jde do boxu a startuje poslední
           m.jumped = true;
@@ -637,6 +649,7 @@ export class Race {
     this.updateGrid();
     this.updateScales(dt);
     for (const k of this.track.kinematic) k.update(this.time);
+    if (this.track.freeMode) freeTick(this);
     this.updateRollers();
     this.updateFields();
     this.updateMagic(dt);
@@ -664,18 +677,19 @@ export class Race {
       const v = Math.hypot(vx, vy);
       m.roll += vx / m.r;
       if (this.track.pieceMode && !m.finished) this.pieceMachines(m, vx, vy);
+      const free = this.track.freeMode;
       if (!m.finished && !m.waiting && !m.trapped && !m.held && !m.captured && !m.tunnel && !m.penHold && !m.mach) this.propel(m);
       if (this.track.currents?.length && !m.finished) this.currentPush(m, vx);
-      if ((this.steps + m.slot) % AI_EVERY === 0 && this.time > 0 && !m.mach) this.think(m);
+      if (!free && (this.steps + m.slot) % AI_EVERY === 0 && this.time > 0 && !m.mach) this.think(m);
       // led: skoro bez odporu (klouže, zrychluje); písek: brzdí
       if (m.surf && this.time - m.surfT < 0.06) {
         // led zrychluje jen z kopce – odražená kulička nesmí po ledu ujet zpátky nahoru
         // chytrá kulička v písku líp drží rychlost a na ledu líp využije skluz
-        const k = m.surf === 'sand' ? SAND_K + (1 - SAND_K) * 0.45 * m.ai : Math.sign(vx) === m.surfDh ? ICE_K + 0.0003 * m.ai : 1;
+        const k = m.surf === 'sand' ? SAND_K + (1 - SAND_K) * 0.45 * m.ai : m.surf === 'mud' ? MUD_K + (1 - MUD_K) * 0.3 * m.ai : m.surf === 'boost' ? 1 : Math.sign(vx) === m.surfDh ? ICE_K + 0.0003 * m.ai : 1;
         b.positionPrev.x = b.position.x - vx * k; b.positionPrev.y = b.position.y - vy * k;
       }
       if (!this.qual && this.time >= m.hopAt) { if (m.mach) m.hopAt = this.time + 1; else this.hop(m, vx, vy, v); }
-      if (m.onGrid && b.position.y > this.track.grid.exitY) m.onGrid = false;
+      if (m.onGrid && (free ? !m.held && Math.hypot(b.position.x - m.holdPos.x, b.position.y - m.holdPos.y) > 70 : b.position.y > this.track.grid.exitY)) m.onGrid = false;
       // strop rychlosti: rychlejší kulička (vlastnost rychlost, únava podle výdrže) smí jet rychleji
       const vs = V_SOFT * sizeCap(m.r) * Math.sqrt(m.gk || 1);
       if (v > vs && !(m.kickUntil > this.time)) {
@@ -689,8 +703,8 @@ export class Race {
         b.positionPrev.y = b.position.y - vy * s;
       }
       // mimo okno trati (trať se může posouvat do stran – každý úsek má svoje okno)
-      const wn = this.winAt(b.position.y, b.position.x);
-      if (b.position.x < wn.x0 + WALL - 5 || b.position.x > wn.x1 - WALL + 5 || b.position.y < this.track.top) {
+      const wn = free ? null : this.winAt(b.position.y, b.position.x);
+      if (wn && (b.position.x < wn.x0 + WALL - 5 || b.position.x > wn.x1 - WALL + 5 || b.position.y < this.track.top)) {
         const x = Math.min(Math.max(b.position.x, wn.x0 + WALL + m.r + 20), wn.x1 - WALL - m.r - 20);
         Body.setPosition(b, { x, y: Math.max(b.position.y, this.track.top + 60) });
         Body.setVelocity(b, { x: 0, y: 0 });
@@ -698,6 +712,8 @@ export class Race {
 
       if (m.finished) continue;
 
+      if (free) freeWatch(this, m);
+      else {
       if (this.track.pieceMode && (this.steps + m.slot) % 6 === 0) { const c = courseY(this.track, b.position.x, b.position.y); if (c === c) m.lastCY = Math.max(m.lastCY ?? -1e9, c); }
       if (b.position.y > m.best + 30 || m.waiting || m.mach) { m.best = Math.max(m.best, b.position.y); m.lastProgress = this.time; m.stuckN = 0; }
       // na vodorovných úsecích se postup měří po trase (výška tam skoro neroste) – jinak by kuličku zbytečně šťouchal
@@ -731,6 +747,7 @@ export class Race {
         m.lastProgress = this.time;
         m.nudges++;
         this.events.push({ type: 'nudge', x: b.position.x, y: b.position.y });
+      }
       }
 
       if (!m.dnf && (this.qualEndV != null ? (m.lastCY ?? -1e9) >= this.qualEndV : b.position.y > (this.qualEndY ?? this.track.finishY) && this.finishOk(m))) {
@@ -883,6 +900,7 @@ export class Race {
   // díly z editoru: cíl platí jen v okně cíle a po projetí posledního dílu (trať se může vracet nahoru i dolů)
   finishOk(m) {
     const t = this.track;
+    if (t.freeMode) return freeFinishOk(this, m);
     if (!t.pieceMode) return true;
     const x = m.body.position.x;
     if (x < t.finishX0 - 10 || x > t.finishX1 + 10) return false;
@@ -1298,7 +1316,7 @@ export class Race {
     const done = this.finishOrder.slice();
     const rest = this.order.filter((m) => !m.finished);
     for (const m of rest) {
-      const y = courseY(this.track, m.body.position.x, m.body.position.y);
+      const y = this.courseOf(m);
       if (y !== y) continue; // díly: mimo trasu (pád mezi díly) – pořadí drží
       m.pv = m.pv == null ? y : m.pv + (y - m.pv) * 0.12;
     }
@@ -1323,9 +1341,12 @@ export class Race {
 
   standings() { return this.order; }
 
+  courseOf(m) { return this.track.freeMode ? freeCourseOf(this, m) : courseY(this.track, m.body.position.x, m.body.position.y); }
+
   progress(m) {
     if (m.finished) return 1;
     const t = this.track;
+    if (t.freeMode) { const c = this.courseOf(m), D = t.free.D0 * t.free.field.C; return Math.max(0, Math.min(1, 1 + (c === c ? c : m.pv ?? -D) / D)); }
     if (t.pieceMode) { const c = courseY(t, m.body.position.x, m.body.position.y); return Math.max(0, Math.min(1, ((c === c ? c : m.pv) - t.grid.exitY) / ((this.qualEndV ?? t.vEnd) - t.grid.exitY))); }
     return Math.max(0, Math.min(1, (courseY(t, m.body.position.x, m.body.position.y) - t.grid.exitY) / ((this.qualEndY ?? t.finishY) - t.grid.exitY)));
   }

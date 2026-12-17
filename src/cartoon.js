@@ -14,6 +14,8 @@ const PAL = {
   sand: { base: '#a87b38', st: ['#e4bb6c', '#d9ae5f', '#edc77e', '#d4a758'], edge: '#8c6427' },
   ice: { base: '#4f8fbd', st: ['#acdcf4', '#9dd2ee', '#bfe6f9', '#94cbea'], edge: '#3f78a3' },
   wall: { base: '#353845', st: ['#6c7180', '#636877', '#777c8b', '#5d6271'], edge: '#2a2c37' },
+  mud: { base: '#2e1a0b', st: ['#5a3a1e', '#4f3219', '#654324', '#553620'], edge: '#24140a' },
+  metal: { base: '#3c4150', st: ['#8d95a6', '#838b9c', '#99a1b1', '#7d8596'], edge: '#2c303b' },
 };
 function makeTex(kind) {
   const N = 240, c = document.createElement('canvas');
@@ -39,7 +41,7 @@ function makeTex(kind) {
   }
   return c;
 }
-function pattern(ctx, kind) {
+export function pattern(ctx, kind) {
   if (!TEX.has(kind)) TEX.set(kind, makeTex(kind));
   return ctx.createPattern(TEX.get(kind), 'repeat');
 }
@@ -52,12 +54,16 @@ const MAT = {
   ice: { tex: 'ice', depth: 34, edge: '#1d4f72', cap: 'snow' },
   wood: { tex: null, depth: 6, edge: '#3a1d08', cap: 'wood' },
   wall: { tex: 'wall', depth: 10, edge: '#1c1d25', cap: null },
+  mud: { tex: 'mud', depth: 44, edge: '#1e1006', cap: 'mud' },
+  boost: { tex: 'metal', depth: 24, edge: '#22252e', cap: 'boost' },
 };
 const CAP = {
   grass: { fill: '#72c52c', hi: '#b2ea5c', line: '#2c5e12', h: 15, lobe: 7 },
   snow: { fill: '#f3fbff', hi: '#ffffff', line: '#6e9fc0', h: 13, lobe: 6 },
   sand: { fill: '#efcd82', hi: '#fff0c4', line: '#a27530', h: 9, lobe: 4 },
   stone: { fill: '#b8bcc8', hi: '#e2e5ee', line: '#4f5362', h: 7, lobe: 3 },
+  mud: { fill: '#6b4423', hi: '#9a6a3c', line: '#2a170a', h: 12, lobe: 6 },
+  boost: { fill: '#3a3f4c', hi: '#6c7384', line: '#15171d', h: 9, lobe: 0 },
 };
 export const isCartoonRail = (rl) => !!rl.pc;
 // rovné těleso (rošt, trychtýř cíle, stěny startu, dno výtahu) jako kus krajiny
@@ -146,6 +152,8 @@ export function drawTerrainRail(ctx, rail, opt = {}) {
   shape(); ctx.strokeStyle = M.edge; ctx.lineWidth = 4; ctx.stroke();
   if (CAP[M.cap]) cap(ctx, S, top, CAP[M.cap], M.cap);
   if (M.cap === 'snow') icicles(ctx, S, bot);
+  if (M.cap === 'mud') mudBubbles(ctx, S, top);
+  if (M.cap === 'boost') chevrons(ctx, S, top, rail.dir || 1);
   if ((M.cap === 'grass' || M.cap === 'stone') && (rail.over ?? 0.6) > 0.05) vines(ctx, S, bot, rail.over ?? 0.6);
   ctx.restore();
 }
@@ -177,6 +185,29 @@ function cap(ctx, S, top, C, kind) {
     }
   }
 }
+function mudBubbles(ctx, S, top) {
+  for (let i = 0; i < S.length; i++) {
+    const p = S[i], h = hash(p.x / 7 + 2, p.y / 7);
+    if (h < 0.8) continue;
+    const q = top[i], r = 2.5 + (h - 0.8) * 25, x = q.x - p.snx * 6, y = q.y - p.sny * 6;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fillStyle = '#7d5230'; ctx.fill(); ctx.strokeStyle = '#2a170a'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.beginPath(); ctx.arc(x - r * 0.35, y - r * 0.35, r * 0.3, 0, TAU); ctx.fillStyle = 'rgba(255,230,190,0.5)'; ctx.fill();
+  }
+}
+// šipky zrychlovače (směr od začátku kolejnice ke konci)
+function chevrons(ctx, S, top, dir) {
+  let last = -99;
+  for (let i = 0; i < S.length; i++) {
+    const p = S[i];
+    if (p.s - last < 34 || p.s < 14 || p.s > S[S.length - 1].s - 14) continue;
+    last = p.s;
+    const q = top[i], cx = q.x - p.snx * 4.5, cy = q.y - p.sny * 4.5, tx = p.tx * dir, ty = p.ty * dir, nx = p.snx, ny = p.sny;
+    ctx.beginPath();
+    ctx.moveTo(cx - tx * 7 + nx * 4, cy - ty * 7 + ny * 4); ctx.lineTo(cx + tx * 3, cy + ty * 3); ctx.lineTo(cx - tx * 7 - nx * 4, cy - ty * 7 - ny * 4);
+    ctx.lineTo(cx - tx * 2 - nx * 4, cy - ty * 2 - ny * 4); ctx.lineTo(cx + tx * 8, cy + ty * 8); ctx.lineTo(cx - tx * 2 + nx * 4, cy - ty * 2 + ny * 4); ctx.closePath();
+    ctx.fillStyle = '#ffd23a'; ctx.fill(); ctx.strokeStyle = '#6a4a00'; ctx.lineWidth = 1.2; ctx.stroke();
+  }
+}
 function icicles(ctx, S, bot) {
   for (let i = 0; i < bot.length; i++) {
     const p = S[i], q = bot[i], h = hash(p.x / 9 + 5, p.y / 9);
@@ -205,7 +236,7 @@ function vines(ctx, S, bot, over) {
 }
 
 // ---------------------------------------------------------------- stromy, keře, kytky, kameny
-function outlined(ctx, fn, fill, line = OUT, w = 3) { fn(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = line; ctx.lineWidth = w; ctx.stroke(); }
+export function outlined(ctx, fn, fill, line = OUT, w = 3) { fn(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = line; ctx.lineWidth = w; ctx.stroke(); }
 export function drawTree(ctx, x, y, s = 1) {
   outlined(ctx, () => { ctx.beginPath(); ctx.moveTo(x - 6 * s, y + 2); ctx.lineTo(x - 4 * s, y - 34 * s); ctx.lineTo(x + 4 * s, y - 34 * s); ctx.lineTo(x + 6 * s, y + 2); ctx.closePath(); }, '#8a4f22');
   const blobs = [[0, -62, 24], [-17, -48, 17], [17, -48, 17], [-9, -76, 15], [11, -74, 15]];
@@ -221,7 +252,7 @@ export function drawShrub(ctx, x, y, s = 1) {
   for (const [dx, dy, r] of blobs) { ctx.beginPath(); ctx.arc(x + dx * s, y + dy * s, r * s, 0, TAU); ctx.fillStyle = '#4fae24'; ctx.fill(); }
   for (const [dx, dy, r] of blobs) { ctx.beginPath(); ctx.arc(x + dx * s - 3, y + dy * s - 4, r * s * 0.5, 0, TAU); ctx.fillStyle = '#86d84a'; ctx.fill(); }
 }
-function flowers(ctx, x, y, h) {
+export function flowers(ctx, x, y, h) {
   for (let k = 0; k < 3; k++) {
     const fx = x + (k - 1) * 9, fy = y - 9 - (k % 2) * 5;
     ctx.strokeStyle = '#2c6e12'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(fx, y); ctx.lineTo(fx, fy); ctx.stroke();
@@ -338,7 +369,7 @@ export function drawWaterLine(ctx, x0, x1, y, time) {
 }
 
 // ---------------------------------------------------------------- cedule START a CÍL
-function board(ctx, x, y, text, col = '#c27a3a') {
+export function board(ctx, x, y, text, col = '#c27a3a') {
   ctx.save();
   ctx.font = '900 28px Segoe UI, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const w = ctx.measureText(text).width + 34, h = 46;
@@ -350,7 +381,7 @@ function board(ctx, x, y, text, col = '#c27a3a') {
   ctx.fillStyle = '#ffffff'; ctx.fillText(text, x, y + 1);
   ctx.restore();
 }
-function flag(ctx, x, y) {
+export function flag(ctx, x, y) {
   outlined(ctx, () => { ctx.beginPath(); ctx.rect(x - 4, y - 120, 8, 122); }, '#c9a06a');
   ctx.save();
   ctx.beginPath(); ctx.rect(x + 4, y - 118, 66, 44); ctx.clip();

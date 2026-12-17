@@ -5,6 +5,7 @@ import { makeMarbleTexture } from './teams.js';
 import { ruleText } from './track.js';
 import { drawTerrainRail, bodyAsRail, waterLevel, drawSigns, cartoonStyle, drawBush, drawSky, drawWaterLine, drawMachines, drawCartoonBody, isCartoonBody } from './cartoon.js';
 import { themeStyle, shade } from './themes.js';
+import { drawFreeStatic, drawFreeDynamic, drawStartLights } from './free-draw.js';
 import { TUNNEL_R, tunnelAt } from './track.js';
 
 // materiály: [světlá hrana, tělo, tmavá hrana, obrys]
@@ -573,6 +574,7 @@ export class Renderer {
     const race = this.race;
     if (!race) return;
     const W = this.canvas.width, H = this.canvas.height;
+    if (race.track.freeMode) { this.freeCamera(realDt, W, H); return; }
     let targetY, wantH = 850, focusY = null;
 
     const running = race.marbles.filter((m) => !m.finished);
@@ -644,6 +646,87 @@ export class Renderer {
     this.cam.x += (tx - this.cam.x) * k;
   }
 
+  // volná trať: kamera jede s vedoucí skupinkou do všech stran
+  freeCamera(realDt, W, H) {
+    const race = this.race, tr = race.track, st = tr.free.map.start, fin = tr.fin;
+    let cx, cy, sw = 900, sh = 640;
+    const run = race.standings().filter((m) => !m.finished);
+    const box = (ms) => {
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const m of ms) { const p = m.body.position; x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
+      return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, w: x1 - x0, h: y1 - y0 };
+    };
+    if (this.mode === 'free' && this.freeY !== null) { cx = this.freeX ?? this.cam.x; cy = this.freeY; sw = W / this.cam.scale; sh = H / this.cam.scale; }
+    else if (race.state === 'ready' || race.time < 0.7) { const d = st.fl ? -1 : 1; cx = st.x - d * st.w / 2; cy = st.y - 90; sw = st.w + 380; sh = 560; }
+    else if (race.state === 'finished' || !run.length) { cx = fin.x; cy = fin.y - 80; sw = fin.w + 600; sh = 600; }
+    else if (this.mode === 'team' && this.followTeam) {
+      const m = race.marbles.find((q) => q.team.id === this.followTeam || q.teamKey === this.followTeam) || run[0];
+      cx = m.body.position.x; cy = m.body.position.y; sw = 760; sh = 560;
+    } else if (this.mode === 'pack') { const b = box(run); cx = b.cx; cy = b.cy; sw = b.w + 500; sh = b.h + 420; }
+    else {
+      const lead = run[0], lp = lead.body.position;
+      const grp = run.slice(0, 4).filter((m) => Math.hypot(m.body.position.x - lp.x, m.body.position.y - lp.y) < 620);
+      const b = box(grp);
+      const vx = lp.x - lead.body.positionPrev.x, vy = lp.y - lead.body.positionPrev.y;
+      cx = b.cx + Math.max(-140, Math.min(140, vx * 40)); cy = b.cy + Math.max(-100, Math.min(120, vy * 30)) - 20;
+      sw = Math.max(860, b.w + 460); sh = Math.max(620, b.h + 380);
+    }
+    const targetScale = Math.max(0.12, Math.min(W / sw, H / sh));
+    const k = Math.min(1, Math.max(0, 1 - Math.pow(0.04, realDt || 0)));
+    if (!(this.cam.scale > 0) || !isFinite(this.cam.scale + this.cam.x + this.cam.y)) { this.cam.scale = targetScale; this.cam.x = cx; this.cam.y = cy; }
+    this.cam.x += (cx - this.cam.x) * k;
+    this.cam.y += (cy - this.cam.y) * k;
+    this.cam.scale += (targetScale - this.cam.scale) * k;
+  }
+
+  // volná trať: obloha, dlaždice se statickou tratí, pohyblivé prvky, kuličky
+  drawFreeFrame(realDt, W, H) {
+    const { ctx, race } = this, c = this.cam, tr = race.track, F = tr.free;
+    const now = performance.now() / 1000;
+    drawSky(ctx, W, H, c.x * c.scale, c.y * c.scale, this.theme, now);
+    const res = this.tileResFor(c.scale);
+    if (res !== this.tileRes) { this.tileRes = res; this.tiles = new Map(); }
+    let sx = 0, sy = 0;
+    if (this.shake > 0) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake = Math.max(0, this.shake - realDt * 40); }
+    ctx.save();
+    ctx.translate(W / 2 + sx, H / 2 + sy);
+    ctx.scale(c.scale, c.scale);
+    ctx.translate(-c.x, -c.y);
+    const view = { x0: c.x - W / 2 / c.scale, x1: c.x + W / 2 / c.scale, y0: c.y - H / 2 / c.scale, y1: c.y + H / 2 / c.scale };
+    drawWaterLine(ctx, view.x0 - 50, view.x1 + 50, tr.waterY, now);
+    const xm = tr.xMin, nJ = Math.ceil((tr.xMax - xm) / WORLD_W);
+    const i0 = Math.max(0, Math.floor((view.y0 - tr.top) / TILE_H)), i1 = Math.floor((Math.min(view.y1, tr.bottom) - tr.top) / TILE_H);
+    const j0 = Math.max(0, Math.floor((view.x0 - xm) / WORLD_W)), j1 = Math.min(nJ - 1, Math.floor((view.x1 - xm) / WORLD_W));
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const t = this.getTile(i, j);
+      ctx.drawImage(t.c, xm + j * WORLD_W, tr.top + i * TILE_H, WORLD_W, TILE_H);
+    }
+    drawFreeDynamic(ctx, F.map, F.st, race.time, view, 'back', F);
+    drawStartLights(ctx, F.map.start, F.count, race.lightsOn(), race.time >= 0 && race.time < 1.5);
+    // stopy
+    ctx.globalCompositeOperation = 'lighter';
+    for (const m of race.marbles) {
+      if (m.trail.length < 2 || m.ride) continue;
+      ctx.strokeStyle = m.team.color; ctx.lineCap = 'round';
+      for (let i = 1; i < m.trail.length; i++) {
+        ctx.globalAlpha = (i / m.trail.length) * 0.2;
+        ctx.lineWidth = (i / m.trail.length) * m.r * 1.2;
+        ctx.beginPath(); ctx.moveTo(m.trail[i - 1].x, m.trail[i - 1].y); ctx.lineTo(m.trail[i].x, m.trail[i].y); ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    const standings = race.standings();
+    for (const m of race.marbles) this.drawMarble(m, standings.indexOf(m) + 1);
+    drawFreeDynamic(ctx, F.map, F.st, race.time, view, 'front', F);
+    this.handleEvents();
+    this.drawParticles(realDt);
+    ctx.restore();
+    const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.4, W / 2, H / 2, Math.max(W, H) * 0.8);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,20,40,0.28)');
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, W, H);
+    this.drawMinimap();
+  }
+
   worldToScreen(x, y) {
     const c = this.cam;
     return [(x - c.x) * c.scale + this.canvas.width / 2, (y - c.y) * c.scale + this.canvas.height / 2];
@@ -667,6 +750,13 @@ export class Renderer {
     const x0 = (tr.xMin ?? 0) + j * WORLD_W, x1 = x0 + WORLD_W;
     ctx.scale(res, res);
     ctx.translate(-x0, -y0);
+    if (tr.freeMode) {
+      drawFreeStatic(ctx, tr.free.map, { x0, y0, x1, y1 }, { count: tr.free.count });
+      t = { c, used: performance.now() };
+      this.tiles.set(key, t);
+      if (this.tiles.size > 24) { const old = [...this.tiles.entries()].sort((a, b) => a[1].used - b[1].used)[0]; this.tiles.delete(old[0]); }
+      return t;
+    }
     // podklad dráhy – jen v oknech trati (široká trať se posouvá do stran), mimo ně tma
     const th = this.theme;
     const wins = tr.wins || [{ x0: 0, x1: WORLD_W, y0: tr.top, y1: tr.bottom }];
@@ -835,6 +925,7 @@ export class Renderer {
     if (!race) return;
     this.updateCamera(realDt);
     this.time = race.time;
+    if (race.track.freeMode) { this.drawFreeFrame(realDt, W, H); return; }
 
     const c = this.cam;
     const pm = race.track.pieceMode;

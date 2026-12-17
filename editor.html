@@ -4,12 +4,12 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Marble Cup – stavebnice tratí</title>
-  <link rel="stylesheet" href="pieces.css?v=30" />
+  <link rel="stylesheet" href="pieces.css?v=31" />
   <script src="vendor/matter.min.js"></script>
 </head>
 <body>
   <header id="top">
-    <a class="logo" href="index.html" title="Zpět do hry">🏁 <b>Marble Cup</b> <span>stavebnice</span></a>
+    <a class="logo" href="index.html" title="Zpět do hry">🎢 <b>Marble Cup</b> <span>stavebnice</span></a>
     <div class="grp mapbox">
       <select id="mapSel" title="Vyber trať"></select>
       <input id="mapName" maxlength="40" title="Název trati" />
@@ -21,8 +21,8 @@
       <button id="fit" title="Ukázat celou trať (F)">⤢</button>
     </div>
     <div class="grp play">
-      <button id="play" class="go">▶ Pustit kuličky</button>
-      <select id="testN" title="Kolik kuliček"><option value="1">1 kulička</option><option value="4">4 kuličky</option><option value="8" selected>8 kuliček</option><option value="16">16 kuliček</option></select>
+      <button id="play" class="go" title="Mezerník">▶ Pustit kuličky</button>
+      <select id="testN" title="Kolik kuliček"><option value="1">1 kulička</option><option value="4">4 kuličky</option><option value="8" selected>8 kuliček</option><option value="12">12 kuliček</option><option value="16">16 kuliček</option></select>
       <select id="testSpeed" title="Rychlost"><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select>
     </div>
     <span id="testInfo"></span>
@@ -35,7 +35,6 @@
         <button data-m="settings">⚙ Nastavení trati</button>
         <button data-m="dup">⧉ Kopie trati</button>
         <button data-m="export">⬇ Uložit trať do souboru</button>
-        <button data-m="exportStart">⬇ Uložit start do souboru</button>
         <button data-m="import">⬆ Načíst ze souboru</button>
         <button data-m="del" class="danger">🗑 Smazat trať</button>
         <a href="editor-sekce.html">Starý editor sekcí</a>
@@ -48,14 +47,19 @@
     <aside id="pal"></aside>
     <div id="stage">
       <canvas id="pc"></canvas>
+      <canvas id="mini"></canvas>
+      <div id="tools">
+        <button data-tool="select" class="on" title="Vybírat a posouvat (V)">🖐 Vybrat</button>
+        <button data-tool="rail" title="Nakreslit kolej tahem myši (K)">✏️ Kreslit kolej</button>
+        <button data-tool="tube" title="Nakreslit tubu tahem myši (T)">🧪 Kreslit tubu</button>
+      </div>
       <div id="hint"></div>
       <div id="zoom"><button data-z="1.25" title="Přiblížit">＋</button><button data-z="0.8" title="Oddálit">－</button></div>
-      <div id="strip"></div>
     </div>
     <aside id="side"></aside>
   </main>
   <div id="ghost"></div>
   <div id="toast"></div>
-  <script src="dist/editor.js?v=30"></script>
+  <script src="dist/editor.js?v=31"></script>
 </body>
 </html>

@@ -8,6 +8,7 @@ import { randomSeed, makeRng } from './rng.js';
 import { pickTheme } from './themes.js';
 import { loadCustomMaps, importFromHash } from './custom-maps.js';
 import { loadPieceMaps, pieceSequence } from './pieces.js';
+import { loadFreeMaps, freeSequence } from './free.js';
 import { Music } from './music.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,7 +61,9 @@ const sharedId = importFromHash(); // mapa ze sdíleného odkazu
 const customMaps = loadCustomMaps();
 // tratě z editoru dílů: start + díly (pevná podoba – trackSeed nezávislý na seedu závodu)
 const pieceMaps = loadPieceMaps().map((m) => ({ id: m.id, name: m.name, desc: m.desc || 'Trať z editoru dílů.', theme: m.theme || undefined, sequence: pieceSequence(m), trackSeed: 'dil:' + m.id, pieces: true, wide: true, flow: false }));
-const allMaps = () => MAPS.concat(customMaps, pieceMaps);
+// tratě z nové volné stavebnice
+const freeMaps = loadFreeMaps().map((m) => ({ id: m.id, name: m.name, desc: m.desc || 'Trať ze stavebnice.', theme: m.theme || undefined, sequence: freeSequence(m), trackSeed: 'vol:' + m.id, freeMap: true, wide: true, flow: false }));
+const allMaps = () => MAPS.concat(customMaps, pieceMaps, freeMaps);
 
 function fillMapSelect() {
   const sel = $('mapSelect');
@@ -76,6 +79,11 @@ function fillMapSelect() {
     pieceMaps.forEach((m) => add(g3, { ...m, name: '🧩 ' + m.name }));
     sel.insertBefore(g3, sel.firstChild);
   }
+  if (freeMaps.length) {
+    const g4 = document.createElement('optgroup'); g4.label = 'Moje tratě ze stavebnice';
+    freeMaps.forEach((m) => add(g4, { ...m, name: '🎢 ' + m.name }));
+    sel.insertBefore(g4, sel.firstChild);
+  }
   if (customMaps.length) {
     const g2 = document.createElement('optgroup'); g2.label = 'Moje mapy';
     customMaps.forEach((m) => add(g2, { ...m, name: '★ ' + m.name }));
@@ -89,7 +97,7 @@ const wantedMap = sharedId || params.get('map');
 if (wantedMap && allMaps().some((m) => m.id === wantedMap)) $('mapSelect').value = wantedMap;
 $('editorLink').onclick = () => {
   const m = allMaps().find((q) => q.id === $('mapSelect').value);
-  location.href = m?.custom ? 'editor-sekce.html?map=' + encodeURIComponent(m.id) : 'editor.html' + (m?.pieces ? '?map=' + encodeURIComponent(m.id) : '');
+  location.href = m?.custom ? 'editor-sekce.html?map=' + encodeURIComponent(m.id) : 'editor.html' + (m?.freeMap ? '?map=' + encodeURIComponent(m.id) : '');
 };
 if (params.get('seed')) $('seedInput').value = params.get('seed');
 

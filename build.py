@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent
 SRC = ROOT / "src"
 DIST = ROOT / "dist"
-ENTRIES = {"game.js": "main.js", "editor.js": "piece-editor.js", "editor-sekce.js": "editor.js", "world.js": "world-ui.js"}
+ENTRIES = {"game.js": "main.js", "editor.js": "free-editor.js", "editor-sekce.js": "editor.js", "world.js": "world-ui.js"}
 MAPS_DIR = ROOT / "maps"
 
 IMPORT_RE = re.compile(r"^import\s*\{([^}]*)\}\s*from\s*['\"]\./([\w\-]+)\.js['\"];?\s*$", re.M)
@@ -96,7 +96,7 @@ def gen_map_data():
             data = json.loads(f.read_text(encoding="utf-8"))
             if f.name == "start.json":
                 start = data
-            elif isinstance(data, dict) and isinstance(data.get("pieces"), list):
+            elif isinstance(data, dict) and (isinstance(data.get("pieces"), list) or isinstance(data.get("items"), list)):
                 maps.append(data)
     code = ("// VYGENEROVÁNO skriptem build.py ze složky maps/ – neupravuj ručně.\n"
             f"export const MAP_DATA = {json.dumps(maps, ensure_ascii=False)};\n"
